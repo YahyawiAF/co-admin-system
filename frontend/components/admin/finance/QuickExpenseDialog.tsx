@@ -70,6 +70,7 @@ export function QuickExpenseDialog({
   const [category, setCategory] = useState<ExpenseCategory | null>(null);
   /** "this" | "last" | number of months to spread over */
   const [forWhen, setForWhen] = useState<"this" | "last" | number>("this");
+  const [isPersonal, setIsPersonal] = useState(false);
   const labelRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -79,6 +80,7 @@ export function QuickExpenseDialog({
     setSource("CAISSE");
     setCategory(null);
     setForWhen("this");
+    setIsPersonal(false);
   }, [open]);
 
   const thisMonth = date.slice(0, 7);
@@ -118,13 +120,15 @@ export function QuickExpenseDialog({
         category: cat,
         forMonth: forWhen === "last" ? lastMonth : thisMonth,
         spreadMonths: typeof forWhen === "number" ? forWhen : 1,
+        isPersonal,
       }),
     onSuccess: (row) => {
-      toast.success(`${row.label} · −${dt(row.amount)}`);
+      toast.success(`${row.label} · −${dt(row.amount)}${row.isPersonal ? " · perso" : ""}`);
       setAmount("");
       setLabel("");
       setCategory(null);
       setForWhen("this");
+      setIsPersonal(false);
       invalidateMoney(queryClient);
       queryClient.invalidateQueries({ queryKey: ["coffre"] });
     },
@@ -299,6 +303,34 @@ export function QuickExpenseDialog({
           </div>
 
           <div className="space-y-2">
+            <Label>Type</Label>
+            <button
+              type="button"
+              onClick={() => setIsPersonal((v) => !v)}
+              className={cn(
+                "flex w-full items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                isPersonal ? "border-amber-500 bg-amber-50 ring-1 ring-amber-500 dark:bg-amber-950/30" : "hover:bg-muted/60",
+              )}
+            >
+              <span
+                className={cn(
+                  "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold",
+                  isPersonal ? "border-amber-600 bg-amber-600 text-white" : "border-muted-foreground/40",
+                )}
+                aria-hidden
+              >
+                {isPersonal ? "✓" : ""}
+              </span>
+              <span>
+                <span className="block text-sm font-medium">Dépense perso</span>
+                <span className="block text-[11px] text-muted-foreground">
+                  Sort de la caisse, mais ne compte pas dans le bénéfice du business.
+                </span>
+              </span>
+            </button>
+          </div>
+
+          <div className="space-y-2">
             <Label>Payé avec</Label>
             <div className="grid grid-cols-3 gap-1.5">
               {SOURCES.map((s) => (
@@ -344,6 +376,7 @@ export function QuickExpenseDialog({
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{r.label}</div>
                     <div className="text-xs text-muted-foreground">
+                      {r.isPersonal ? "Perso · " : ""}
                       {r.kind === "MENSUEL" ? "Charge du mois · " : ""}
                       {r.categoryLabel ? `${r.categoryLabel} · ` : ""}
                       {r.otherMonth && r.months?.length ? `pour ${r.months.length > 1 ? `${r.months.length} mois` : monthName(r.months[0])} · ` : ""}

@@ -229,6 +229,8 @@ export type DailyExpense = {
   otherMonth?: boolean;
   /** Declared after the cash was counted (contrôle du mois) */
   afterCount?: boolean;
+  /** Perso : sort de la caisse, hors bénéfice business */
+  isPersonal?: boolean;
   /** In a month overview: the part of the expense that counts in this month */
   share?: number;
   /** In a month overview: the full amount paid */
@@ -283,6 +285,8 @@ export type ExpenseMonthOverview = {
     byCategory?: Array<{ category: ExpenseCategory; label: string; total: number; count: number }>;
     /** Paid this month for another month */
     paidForOtherMonths?: number;
+    /** Perso du mois (hors bénéfice business) */
+    personal?: number;
   };
   paidForOther?: Array<{ id: string; label: string; amount: number; share: number; months: string[]; date: string; source: ExpenseSource }>;
 };
@@ -1168,6 +1172,8 @@ export type DailyExpenseInput = {
   forMonth?: string | null;
   spreadMonths?: number;
   category?: ExpenseCategory | null;
+  /** Perso : sort de la caisse, hors bénéfice business */
+  isPersonal?: boolean;
 };
 
 export const dailyExpensesApi = {
