@@ -702,6 +702,8 @@ model DailyExpense {
   category      String?
   /// Declared after the cash was counted (« déclarée après coup »): the money is already gone, so it moves neither the caisse nor the coffre
   afterCount    Boolean        @default(false)
+  /// Dépense perso : sort de la caisse mais ne compte pas dans le bénéfice du business
+  isPersonal    Boolean        @default(false)
   coffreEntry   CoffreEntry?
   stockPurchase StockPurchase?
   moneyGapLine  MoneyGapLine?

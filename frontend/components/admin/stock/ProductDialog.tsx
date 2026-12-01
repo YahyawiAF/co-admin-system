@@ -152,84 +152,87 @@ export function ProductDialog({
           eyebrow={mode === "RECIPE" ? "Produit préparé" : mode === "UNIT" ? "Produit acheté à l’unité" : "Produit"}
           title={name.trim() || (product ? "Modifier le produit" : "Nouveau produit")}
           icon={Coffee}
-        >
-          <div className="grid grid-cols-3 gap-2">
-            <GlassChip label="Vente" value={dt3(sell)} />
-            <GlassChip label="Coût" value={dt3(cost)} />
-            <GlassChip label="Marge" value={dt3(margin)} hint={sell > 0 ? `${Math.round((margin / sell) * 100)} %` : undefined} />
-          </div>
-        </GradientHeader>
+        />
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-          <section className="grid gap-3 sm:grid-cols-[1fr_140px]">
+          <section className="space-y-3">
             <label className="text-[11px] font-semibold text-muted-foreground">
               Nom
               <Input className="mt-0.5 h-10" value={name} onChange={(e) => setName(e.target.value)} placeholder="Express" />
             </label>
-            <label className="text-[11px] font-semibold text-muted-foreground">
-              Prix de vente (DT)
-              <Input inputMode="decimal" className="mt-0.5 h-10 tabular-nums" value={price} onChange={(e) => setPrice(e.target.value)} />
-            </label>
-          </section>
-
-          <section>
-            <SectionTitle aside="pour filtrer et ranger">Catégorie</SectionTitle>
-            <div className="flex flex-wrap items-center gap-2">
-              {categories.map((c) => {
-                const on = !customCategory && category.toLowerCase() === c.toLowerCase();
-                return (
+            <div>
+              <SectionTitle aside="pour filtrer et ranger">Catégorie</SectionTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                {categories.map((c) => {
+                  const on = !customCategory && category.toLowerCase() === c.toLowerCase();
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => {
+                        setCustomCategory(false);
+                        setCategory(on ? "" : c);
+                      }}
+                      className={cn(
+                        "rounded-full border px-3 py-1 text-sm font-semibold transition-all duration-200 motion-reduce:transition-none",
+                        on ? "border-indigo-600 bg-indigo-600 text-white shadow-sm" : "bg-card text-muted-foreground hover:border-indigo-300"
+                      )}
+                    >
+                      {c}
+                    </button>
+                  );
+                })}
+                {customCategory ? (
+                  <Input
+                    autoFocus
+                    aria-label="Nouvelle catégorie"
+                    className="h-8 w-44 animate-in fade-in-0 duration-200 motion-reduce:animate-none"
+                    placeholder="Ex. Glace, Papeterie…"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                  />
+                ) : (
                   <button
-                    key={c}
                     type="button"
-                    aria-pressed={on}
                     onClick={() => {
-                      setCustomCategory(false);
-                      setCategory(on ? "" : c);
+                      setCustomCategory(true);
+                      setCategory("");
                     }}
-                    className={cn(
-                      "rounded-full border px-3 py-1 text-sm font-semibold transition-all duration-200 motion-reduce:transition-none",
-                      on ? "border-indigo-600 bg-indigo-600 text-white shadow-sm" : "bg-card text-muted-foreground hover:border-indigo-300"
-                    )}
+                    className="inline-flex items-center gap-1 rounded-full border border-dashed px-3 py-1 text-sm font-semibold text-muted-foreground transition-colors duration-200 hover:border-indigo-300 hover:text-indigo-600"
                   >
-                    {c}
+                    <Plus className="h-3.5 w-3.5" /> Autre
                   </button>
-                );
-              })}
-              {customCategory ? (
-                <Input
-                  autoFocus
-                  aria-label="Nouvelle catégorie"
-                  className="h-8 w-44 animate-in fade-in-0 duration-200 motion-reduce:animate-none"
-                  placeholder="Ex. Glace, Papeterie…"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomCategory(true);
-                    setCategory("");
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full border border-dashed px-3 py-1 text-sm font-semibold text-muted-foreground transition-colors duration-200 hover:border-indigo-300 hover:text-indigo-600"
-                >
-                  <Plus className="h-3.5 w-3.5" /> Autre
-                </button>
-              )}
+                )}
+              </div>
             </div>
           </section>
 
-          <section>
-            <SectionTitle>Stock et coût</SectionTitle>
+          <section className="rounded-2xl border bg-card/60 p-4 space-y-2">
+            <SectionTitle aside="ce que le client paie">1 · Vente</SectionTitle>
+            <label className="block text-[11px] font-semibold text-muted-foreground">
+              Prix de vente (DT)
+              <Input inputMode="decimal" className="mt-0.5 h-11 max-w-[180px] text-lg font-bold tabular-nums" value={price} onChange={(e) => setPrice(e.target.value)} />
+            </label>
+          </section>
+
+          <section className="rounded-2xl border bg-card/60 p-4 space-y-3">
+            <SectionTitle aside="ce que tu as payé">2 · Achat</SectionTitle>
+            <p className="text-xs text-muted-foreground">
+              {mode === "UNIT"
+                ? "Pour l’eau / canettes : le coût vient des Achats (ex. pack de 6). Pas besoin de le retaper ici."
+                : mode === "RECIPE"
+                  ? "Le coût = dose de chaque ingrédient × son prix d’achat moyen."
+                  : "Tu saisis le coût à la main (pas de suivi stock)."}
+            </p>
             <div className="grid gap-2 sm:grid-cols-3">
               <ChoiceCard active={mode === "RECIPE"} onClick={() => setMode("RECIPE")} icon={FlaskConical} title="Recette" hint="Café, lait, gobelet…" />
               <ChoiceCard active={mode === "UNIT"} onClick={() => setMode("UNIT")} icon={Package} title="À l’unité" hint="Eau, canette, gâteau" />
               <ChoiceCard active={mode === "NONE"} onClick={() => setMode("NONE")} icon={Hand} title="À la main" hint="Sans suivi" />
             </div>
-          </section>
 
           {mode === "RECIPE" ? (
-            <section key="recipe" className="animate-in fade-in-0 slide-in-from-bottom-1 duration-200 motion-reduce:animate-none">
+            <div key="recipe" className="animate-in fade-in-0 slide-in-from-bottom-1 duration-200 motion-reduce:animate-none">
               <SectionTitle aside="dose pour 1 vendu">Recette</SectionTitle>
               <div className="space-y-2">
                 {lines.map((l) => {
@@ -324,11 +327,12 @@ export function ProductDialog({
                   Un ingrédient n’a encore aucun achat : ajoute son stock de départ (Nouvel achat → Stock de départ), sinon ce produit sera en rupture.
                 </p>
               ) : null}
-            </section>
+              <p className="mt-2 text-xs text-muted-foreground">Le prix d’achat est la somme des ingrédients (coût moyen de leurs achats).</p>
+            </div>
           ) : mode === "UNIT" ? (
-            <section key="unit" className="grid animate-in fade-in-0 gap-3 duration-200 motion-reduce:animate-none sm:grid-cols-[1fr_180px]">
+            <div key="unit" className="grid animate-in fade-in-0 gap-3 duration-200 motion-reduce:animate-none sm:grid-cols-[1fr_180px]">
               <p className="rounded-xl bg-muted/60 px-4 py-3 text-sm text-muted-foreground">
-                Le stock vient des achats de « {name.trim() || "ce produit"} » (par exemple un pack de 24 bouteilles).
+                Le stock vient des achats de « {name.trim() || "ce produit"} » (par exemple un pack de 6 bouteilles).
                 {unitItem ? ` Il en reste ${qty(unitRow?.left ?? 0, "pc")}.` : " Il apparaîtra dans « Nouvel achat » après l’enregistrement."}
               </p>
               <label className="text-[11px] font-semibold text-muted-foreground">
@@ -336,7 +340,7 @@ export function ProductDialog({
                 {unitFromLots ? (
                   <>
                     <Input className="mt-0.5 h-10 tabular-nums" value={dt3(unitRow!.unitCost)} disabled />
-                    <span className="mt-1 block font-normal">Coût moyen de tous les achats. Pour le changer, corrige un achat dans « Achats ».</span>
+                    <span className="mt-1 block font-normal">Coût moyen des achats. Pour le changer → onglet Achats.</span>
                   </>
                 ) : (
                   <>
@@ -345,9 +349,9 @@ export function ProductDialog({
                   </>
                 )}
               </label>
-            </section>
+            </div>
           ) : (
-            <section key="none" className="grid animate-in fade-in-0 grid-cols-2 gap-3 duration-200 motion-reduce:animate-none">
+            <div key="none" className="grid animate-in fade-in-0 grid-cols-2 gap-3 duration-200 motion-reduce:animate-none">
               <label className="text-[11px] font-semibold text-muted-foreground">
                 Stock
                 <Input type="number" className="mt-0.5 h-10" value={manualStock} onChange={(e) => setManualStock(e.target.value)} />
@@ -356,11 +360,21 @@ export function ProductDialog({
                 Prix d’achat (DT)
                 <Input inputMode="decimal" className="mt-0.5 h-10" value={manualCost} onChange={(e) => setManualCost(e.target.value)} />
               </label>
-            </section>
+            </div>
           )}
-          {mode === "RECIPE" ? (
-            <p className="-mt-2 text-xs text-muted-foreground">Le prix d’achat est la somme des ingrédients ci-dessus (au coût moyen de leurs achats).</p>
-          ) : null}
+          </section>
+
+          <section className="rounded-2xl border border-emerald-200/70 bg-emerald-50/50 p-4 dark:border-emerald-900/40 dark:bg-emerald-950/20">
+            <SectionTitle aside="vente − achat">3 · Marge</SectionTitle>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              <GlassChip label="Vente" value={dt3(sell)} />
+              <GlassChip label="Achat" value={dt3(cost)} />
+              <GlassChip label="Marge" value={dt3(margin)} hint={sell > 0 ? `${Math.round((margin / sell) * 100)} %` : undefined} />
+            </div>
+            {mode === "UNIT" && unitFromLots ? (
+              <p className="mt-2 text-xs text-muted-foreground">Pour changer l’achat : ouvre <b>Achats</b> (pas ce formulaire).</p>
+            ) : null}
+          </section>
 
           <section className="space-y-3">
             <label className="block text-[11px] font-semibold text-muted-foreground">

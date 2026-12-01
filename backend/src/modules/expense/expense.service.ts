@@ -47,6 +47,8 @@ export type QuickExpenseInput = {
   /** Spread over N months from forMonth */
   spreadMonths?: number | null;
   category?: string | null;
+  /** Dépense perso : ne compte pas dans le bénéfice du business */
+  isPersonal?: boolean | null;
 };
 
 /** « Pour quel mois » input: yyyy-MM or null; throws on anything else. */
@@ -153,6 +155,7 @@ export class ExpensesService {
           forMonth: monthInput(data.forMonth),
           spreadMonths: spreadInput(data.spreadMonths),
           category: data.category ? normalizeCategory(data.category, label) : null,
+          isPersonal: data.isPersonal === true,
         },
       });
       await this.syncCoffre(tx, de);
@@ -180,6 +183,7 @@ export class ExpensesService {
           forMonth: data.forMonth !== undefined ? monthInput(data.forMonth) : undefined,
           spreadMonths: data.spreadMonths !== undefined ? spreadInput(data.spreadMonths) : undefined,
           category: data.category !== undefined ? (data.category ? normalizeCategory(data.category, data.label ?? current.label) : null) : undefined,
+          isPersonal: data.isPersonal != null ? data.isPersonal === true : undefined,
         },
       });
       await this.syncCoffre(tx, de);
@@ -306,9 +310,13 @@ export class ExpensesService {
 
     const oneOff = rows.filter((r) => r.kind === 'MENSUEL' && !templates.some((t) => t.id === r.expenseId));
     const daily = rows.filter((r) => r.kind === 'JOURNALIER');
+    /** Business only: perso leaves cash but is not a business charge */
+    const businessDaily = daily.filter((r) => !r.isPersonal);
+    const businessRows = rows.filter((r) => !r.isPersonal);
+    const personalTotal = round2(rows.filter((r) => r.isPersonal).reduce((a, r) => a + r.amount, 0));
 
     const byLabel = new Map<string, { label: string; total: number; count: number }>();
-    for (const r of daily) {
+    for (const r of businessDaily) {
       const key = r.label.trim().toLowerCase();
       const cur = byLabel.get(key) ?? { label: r.label, total: 0, count: 0 };
       cur.total = round2(cur.total + r.amount);
@@ -316,7 +324,7 @@ export class ExpensesService {
       byLabel.set(key, cur);
     }
     const byDay = new Map<string, { date: string; total: number; count: number }>();
-    for (const r of daily) {
+    for (const r of businessDaily) {
       const key = localDayKey(r.date ?? r.createdAt);
       const cur = byDay.get(key) ?? { date: key, total: 0, count: 0 };
       cur.total = round2(cur.total + r.amount);
@@ -326,16 +334,16 @@ export class ExpensesService {
     const bySource = { CAISSE: 0, COFFRE: 0, AUTRE: 0 } as Record<string, number>;
     for (const r of all.filter(inMonth)) bySource[r.source] = round2((bySource[r.source] || 0) + r.amount);
     const byCategory = new Map<ExpenseCategory, { category: ExpenseCategory; label: string; total: number; count: number }>();
-    for (const r of rows) {
+    for (const r of businessRows) {
       const cur = byCategory.get(r.category) ?? { category: r.category, label: r.categoryLabel, total: 0, count: 0 };
       cur.total = round2(cur.total + r.amount);
       cur.count += 1;
       byCategory.set(r.category, cur);
     }
 
-    const dailyTotal = round2(daily.reduce((a, r) => a + r.amount, 0));
+    const dailyTotal = round2(businessDaily.reduce((a, r) => a + r.amount, 0));
     const chargesPaid = round2(
-      recurring.reduce((a, r) => a + r.paid, 0) + oneOff.reduce((a, r) => a + r.amount, 0),
+      recurring.reduce((a, r) => a + r.paid, 0) + oneOff.filter((r) => !r.isPersonal).reduce((a, r) => a + r.amount, 0),
     );
     const chargesRemaining = round2(
       recurring.filter((r) => r.status !== 'paid').reduce((a, r) => a + r.amount, 0),
@@ -347,7 +355,7 @@ export class ExpensesService {
       oneOff,
       daily: {
         total: dailyTotal,
-        count: daily.length,
+        count: businessDaily.length,
         byLabel: [...byLabel.values()].sort((a, b) => b.total - a.total),
         byDay: [...byDay.values()].sort((a, b) => b.date.localeCompare(a.date)),
         rows: daily,
@@ -363,6 +371,8 @@ export class ExpensesService {
         byCategory: [...byCategory.values()].sort((a, b) => b.total - a.total),
         /** Paid this month for another month */
         paidForOtherMonths: round2(paidForOther.reduce((a, r) => a + r.amount - r.share, 0)),
+        /** Dépenses perso du mois : sorties d'argent, mais pas des charges du business */
+        personal: personalTotal,
       },
       paidForOther: paidForOther.map((r) => ({ id: r.id, label: r.label, amount: r.amount, share: r.share, months: r.months, date: localDayKey(r.date ?? r.createdAt), source: r.source })),
     };
