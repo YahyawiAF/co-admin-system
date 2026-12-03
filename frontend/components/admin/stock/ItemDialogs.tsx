@@ -161,7 +161,7 @@ export function ItemDialog({
 }
 
 /** Inventory count: what is really left. The gap becomes a loss (or a correction up). */
-const COUNT_REASONS: { id: StockCountReason; label: string }[] = [
+export const COUNT_REASONS: { id: StockCountReason; label: string }[] = [
   { id: "CASSE", label: "Casse / perte" },
   { id: "VENTE_OUBLIEE", label: "Vente oubliée" },
   { id: "ERREUR", label: "Erreur de saisie" },
@@ -265,7 +265,9 @@ export function CountDialog({
               gap > 1e-6 ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300" : "bg-muted text-muted-foreground"
             )}
           >
-            {gap > 1e-6 ? (
+            {gap > 1e-6 && reason === "ERREUR" ? (
+              `${qty(gap, item.unit)} en moins → stock corrigé, pas compté en perte`
+            ) : gap > 1e-6 ? (
               <>
                 {qty(gap, item.unit)} en moins → <b>perte de {dt(gap * item.unitCost)}</b>
               </>

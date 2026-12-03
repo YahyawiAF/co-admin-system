@@ -358,6 +358,10 @@ export default function ProductsPage() {
               }}
               onPay={setPayId}
               onWhy={setWhyItem}
+              onOpenLots={() => {
+                setStockSub("paquets");
+                setTab("stock");
+              }}
               onChanged={refresh}
             />
           ) : tab === "ventes" ? (
@@ -427,7 +431,19 @@ export default function ProductsPage() {
           />
         </>
       ) : null}
-      <HistorySheet item={histItem} onOpenChange={(o) => !o && setHistItem(null)} />
+      {overview ? (
+        <HistorySheet
+          item={histItem}
+          overview={overview}
+          onOpenChange={(o) => !o && setHistItem(null)}
+          onOpenSales={() => {
+            setHistItem(null);
+            setSaleFilter("all");
+            setTab("ventes");
+          }}
+          onChanged={refresh}
+        />
+      ) : null}
       <ItemDialog open={itemOpen} onOpenChange={setItemOpen} item={item} onDone={refresh} />
       <CountDialog
         open={!!countItem}

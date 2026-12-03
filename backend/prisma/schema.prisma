@@ -630,6 +630,9 @@ model StockAdjustment {
   stockItem   StockItem @relation(fields: [stockItemId], references: [id], onDelete: Cascade)
   date        DateTime  @default(now())
   quantity    Float
+  /// What was really counted (base unit). Set: the gap is recomputed from it, so fixing an older line
+  /// never moves the stock after this count. Null: old rows, `quantity` is the gap.
+  counted     Float?
   /// CASSE | VENTE_OUBLIEE | ERREUR | AUTRE
   reason      String?
   note        String?

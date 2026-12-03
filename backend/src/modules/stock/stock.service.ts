@@ -108,7 +108,7 @@ export class StockService {
         qty: o.quantite,
         unitPrice: o.unitPrice ?? priceOf.get(o.productId) ?? 0,
       })),
-      adjustments: adjustments.map((a) => ({ id: a.id, itemId: a.stockItemId, date: a.date, quantity: a.quantity })),
+      adjustments: adjustments.map((a) => ({ id: a.id, itemId: a.stockItemId, date: a.date, quantity: a.quantity, counted: a.counted })),
     });
     return { items, purchases, products, adjustments, result, orders };
   }
@@ -238,7 +238,8 @@ export class StockService {
         itemName: itemById.get(l.itemId)?.name ?? '?',
         unit: itemById.get(l.itemId)?.unit ?? 'pc',
         quantity: l.quantity,
-        amount: round2(l.amount),
+        // A typing mistake fixes the stock but is not money lost
+        amount: adjById.get(l.adjustmentId)?.reason === 'ERREUR' ? 0 : round2(l.amount),
         reason: adjById.get(l.adjustmentId)?.reason ?? null,
         note: adjById.get(l.adjustmentId)?.note ?? null,
       }))
@@ -340,7 +341,8 @@ export class StockService {
           purchaseId: pu.id,
           date: pu.date,
           quantity: l.quantity,
-          note: [pu.supplier, `${round2(l.price)} DT`, pu.source === 'NONE' ? 'stock de départ' : paid].filter(Boolean).join(' · '),
+          price: l.price,
+          note: [pu.supplier, `${l.price.toFixed(2).replace('.', ',')} DT`, pu.source === 'NONE' ? 'stock de départ' : paid].filter(Boolean).join(' · '),
         }));
       }),
       sales: orders.map((o) => {
@@ -348,7 +350,7 @@ export class StockService {
         return { productId: o.productId, productName: productName.get(o.productId) ?? '?', date, day: format(date, 'yyyy-MM-dd'), qty: o.quantite };
       }),
       recipes,
-      adjustments: adjustments.map((a) => ({ id: a.id, itemId: a.stockItemId, date: a.date, quantity: a.quantity, reason: a.reason, note: a.note })),
+      adjustments: adjustments.map((a) => ({ id: a.id, itemId: a.stockItemId, date: a.date, quantity: a.quantity, counted: a.counted, reason: a.reason, note: a.note })),
     });
     const known = new Set(items.map((i) => i.id));
     return moves.filter((m) => known.has(m.itemId)).reverse();
@@ -397,6 +399,7 @@ export class StockService {
       data: {
         stockItemId: id,
         quantity: gap,
+        counted: remaining,
         reason: REASONS.includes(body.reason as (typeof REASONS)[number]) ? body.reason! : null,
         note: body.note?.trim() || null,
         date: new Date(),
@@ -404,6 +407,27 @@ export class StockService {
     });
     await this.syncProductStock();
     return { gap };
+  }
+
+  /**
+   * Fix an old count. `counted` = what was really counted that day (the gap follows from it);
+   * `quantity` + `counted: null` sets the gap itself (0 = cancelled; also used by « Rétablir »).
+   */
+  async updateAdjustment(id: string, body: { counted?: number | null; quantity?: number; reason?: string | null; note?: string | null }) {
+    const adj = await this.prisma.stockAdjustment.findUnique({ where: { id } });
+    if (!adj) throw new NotFoundException('Correction introuvable');
+    const counted = body.counted === undefined ? adj.counted : body.counted === null ? null : Number(body.counted);
+    if (counted != null && (!Number.isFinite(counted) || counted < 0)) throw new BadRequestException('Quantité invalide');
+    const quantity = body.quantity === undefined ? adj.quantity : Number(body.quantity);
+    if (!Number.isFinite(quantity)) throw new BadRequestException('Quantité invalide');
+    const reason =
+      body.reason === undefined ? adj.reason : REASONS.includes(body.reason as (typeof REASONS)[number]) ? body.reason : null;
+    await this.prisma.stockAdjustment.update({
+      where: { id },
+      data: { quantity, counted, reason, note: body.note === undefined ? adj.note : body.note?.trim() || null },
+    });
+    await this.syncProductStock();
+    return { id, quantity, counted, reason };
   }
 
   async removeAdjustment(id: string) {

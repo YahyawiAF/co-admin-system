@@ -27,7 +27,8 @@ export type StockLotInput = {
 };
 export type RecipeLine = { itemId: string; quantity: number };
 export type SaleInput = { productId: string; date: Date; qty: number; unitPrice: number };
-export type AdjustmentInput = { id: string; itemId: string; date: Date; quantity: number };
+/** `counted` set: the gap is « what was left then − counted » (a count fixes the level); else `quantity` is the gap. */
+export type AdjustmentInput = { id: string; itemId: string; date: Date; quantity: number; counted?: number | null };
 
 export type LotStatus = 'OPEN' | 'RESERVE' | 'DONE';
 /** What a lot fed: product units made with it (fractions when a unit spans two lots). */
@@ -196,9 +197,15 @@ export function computeStock(input: {
     }
     const st = state.get(e.adj.itemId);
     if (!st || t < st.firstDay) continue;
-    if (e.adj.quantity < 0) {
+    const quantity =
+      e.adj.counted != null
+        ? st.lots.reduce((s, x) => s + (x.lot.date.getTime() <= t ? Math.max(0, x.lot.quantity - x.used) : 0), 0) - e.adj.counted
+        : e.adj.quantity;
+    if (Math.abs(quantity) <= EPS) {
+      losses.push({ adjustmentId: e.adj.id, itemId: e.adj.itemId, date: e.date, quantity: 0, amount: 0 });
+    } else if (quantity < 0) {
       // More than expected: give it back to the lot in use (or the last one emptied).
-      let back = -e.adj.quantity;
+      let back = -quantity;
       for (let i = st.lots.length - 1; i >= 0 && back > EPS; i--) {
         const s = st.lots[i];
         if (s.used <= EPS) continue;
@@ -207,10 +214,10 @@ export function computeStock(input: {
         s.finishedAt = null;
         back -= take;
       }
-      losses.push({ adjustmentId: e.adj.id, itemId: e.adj.itemId, date: e.date, quantity: e.adj.quantity, amount: 0 });
+      losses.push({ adjustmentId: e.adj.id, itemId: e.adj.itemId, date: e.date, quantity, amount: 0 });
     } else {
-      const amount = consume(st, e.adj.quantity, e.date, 0);
-      losses.push({ adjustmentId: e.adj.id, itemId: e.adj.itemId, date: e.date, quantity: e.adj.quantity, amount });
+      const amount = consume(st, quantity, e.date, 0);
+      losses.push({ adjustmentId: e.adj.id, itemId: e.adj.itemId, date: e.date, quantity, amount });
     }
   }
 

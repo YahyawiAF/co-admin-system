@@ -1354,6 +1354,13 @@ export type StockMove = {
   after: number;
   note: string;
   refId?: string;
+  /** ACHAT: purchase line and price paid for it */
+  lotId?: string;
+  price?: number;
+  /** CORRECTION / PERTE */
+  reason?: StockCountReason | null;
+  /** CORRECTION / PERTE: what was really counted (null = only the gap is known) */
+  counted?: number | null;
 };
 export type StockOverview = {
   sales?: StockSales;
@@ -1405,6 +1412,10 @@ export const stockApi = {
   },
   removeAdjustment(id: string) {
     return http.delete(`/stock/adjustments/${id}`);
+  },
+  /** Fix an old count: `counted` = what was really counted; `quantity` + `counted: null` = the gap itself (0 = cancelled) */
+  updateAdjustment(id: string, data: { counted?: number | null; quantity?: number; reason?: StockCountReason | null; note?: string | null }) {
+    return http.patch<{ id: string; quantity: number; counted: number | null; reason: StockCountReason | null }>(`/stock/adjustments/${id}`, data);
   },
   moves() {
     return http.get<StockMove[]>(withOrgQuery("/stock/moves"));

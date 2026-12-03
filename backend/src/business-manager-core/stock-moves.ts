@@ -17,15 +17,23 @@ export type StockMove = {
   note: string;
   /** Purchase or count to open from the history */
   refId?: string;
+  /** ACHAT: the purchase line and what was paid for it */
+  lotId?: string;
+  price?: number;
+  /** CORRECTION / PERTE: CASSE | VENTE_OUBLIEE | ERREUR | AUTRE */
+  reason?: string | null;
+  /** CORRECTION / PERTE: what was really counted (null = only the gap is known) */
+  counted?: number | null;
 };
 
 type MoveInput = {
-  lots: { id: string; itemId: string; purchaseId: string; date: Date; quantity: number; note: string }[];
+  lots: { id: string; itemId: string; purchaseId: string; date: Date; quantity: number; price: number; note: string }[];
   /** One row per order line; `day` groups them */
   sales: { productId: string; productName: string; date: Date; day: string; qty: number }[];
   recipes: Map<string, { itemId: string; quantity: number }[]>;
   /** quantity > 0 = missing (loss), < 0 = more than expected */
-  adjustments: { id: string; itemId: string; date: Date; quantity: number; reason: string | null; note: string | null }[];
+  /** `counted` set: the count fixes the level (the gap is recomputed); null: `quantity` is the gap */
+  adjustments: { id: string; itemId: string; date: Date; quantity: number; counted?: number | null; reason: string | null; note: string | null }[];
 };
 
 const REASON_LABEL: Record<string, string> = {
@@ -42,7 +50,7 @@ export function stockMoves({ lots, sales, recipes, adjustments }: MoveInput): St
   const moves: Omit<StockMove, 'after'>[] = [];
 
   for (const l of lots) {
-    moves.push({ id: `lot-${l.id}`, itemId: l.itemId, date: l.date, type: 'ACHAT', delta: l.quantity, note: l.note, refId: l.purchaseId });
+    moves.push({ id: `lot-${l.id}`, itemId: l.itemId, date: l.date, type: 'ACHAT', delta: l.quantity, note: l.note, refId: l.purchaseId, lotId: l.id, price: l.price });
   }
 
   // item|day → used quantity, last sale time, units sold per product
@@ -63,7 +71,8 @@ export function stockMoves({ lots, sales, recipes, adjustments }: MoveInput): St
   }
 
   for (const a of adjustments) {
-    const reason = a.reason ? REASON_LABEL[a.reason] ?? a.reason : 'Compté';
+    const cancelled = a.quantity === 0 && a.counted == null;
+    const reason = cancelled ? 'Correction annulée' : a.reason ? REASON_LABEL[a.reason] ?? a.reason : 'Compté';
     moves.push({
       id: `adj-${a.id}`,
       itemId: a.itemId,
@@ -72,6 +81,8 @@ export function stockMoves({ lots, sales, recipes, adjustments }: MoveInput): St
       delta: -a.quantity,
       note: a.note ? `${reason} · ${a.note}` : reason,
       refId: a.id,
+      reason: a.reason,
+      counted: a.counted ?? null,
     });
   }
 
@@ -81,9 +92,11 @@ export function stockMoves({ lots, sales, recipes, adjustments }: MoveInput): St
 
   const left = new Map<string, number>();
   return moves.map((m) => {
-    // Sales with nothing bought yet do not make the stock negative (same as the lot math)
-    const after = Math.max(0, (left.get(m.itemId) ?? 0) + m.delta);
+    const before = left.get(m.itemId) ?? 0;
+    // A count sets the level; sales with nothing bought yet do not make the stock negative (same as the lot math)
+    const delta = m.counted != null ? m.counted - before : m.delta;
+    const after = Math.max(0, before + delta);
     left.set(m.itemId, after);
-    return { ...m, delta: r3(m.delta), after: r3(after) };
+    return { ...m, delta: r3(delta), after: r3(after) };
   });
 }
