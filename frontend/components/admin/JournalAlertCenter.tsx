@@ -11,6 +11,7 @@ import {
   CalendarClock,
   ChevronRight,
   CreditCard,
+  PackageX,
   TimerOff,
   Wallet,
 } from "lucide-react";
@@ -61,7 +62,8 @@ export type JournalAlertItem = {
     | "reservation_tomorrow"
     | "payment_remind_today"
     | "payment_remind_tomorrow"
-    | "payment_remind_overdue";
+    | "payment_remind_overdue"
+    | "stock_out";
   title: string;
   detail: string;
   severity: "urgent" | "warning" | "info";
@@ -75,6 +77,7 @@ type BuildInput = {
   subByMember: Map<string, Abonnement>;
   tomorrowReservations: Journal[];
   paymentRemindAbos?: Abonnement[];
+  outOfStock?: { id: string; name: string }[];
   now: number;
 };
 
@@ -83,6 +86,7 @@ export function buildJournalAlerts({
   subByMember,
   tomorrowReservations,
   paymentRemindAbos = [],
+  outOfStock = [],
   now,
 }: BuildInput): JournalAlertItem[] {
   const items: JournalAlertItem[] = [];
@@ -259,6 +263,16 @@ export function buildJournalAlerts({
     }
   }
 
+  for (const p of outOfStock) {
+    items.push({
+      id: `stock-out-${p.id}`,
+      kind: "stock_out",
+      title: p.name,
+      detail: "Rupture de stock · caché sur l'appli mobile",
+      severity: "warning",
+    });
+  }
+
   const order = { urgent: 0, warning: 1, info: 2 };
   return items.sort((a, b) => order[a.severity] - order[b.severity]);
 }
@@ -284,6 +298,7 @@ const KIND_LABEL: Record<JournalAlertItem["kind"], string> = {
   payment_remind_today: "Relance auj.",
   payment_remind_tomorrow: "Relance demain",
   payment_remind_overdue: "Relance en retard",
+  stock_out: "Rupture",
 };
 
 function useJournalAlertData() {
@@ -333,6 +348,9 @@ function AlertIcon({ kind }: { kind: JournalAlertItem["kind"] }) {
   if (kind.startsWith("payment_remind")) {
     return <Wallet className="h-4 w-4 text-orange-700" />;
   }
+  if (kind === "stock_out") {
+    return <PackageX className="h-4 w-4 text-rose-700" />;
+  }
   if (kind.startsWith("sub")) {
     return <CreditCard className="h-4 w-4 text-violet-700" />;
   }
@@ -370,6 +388,11 @@ function useHandleAlertItem() {
       } else {
         router.push("/impayes");
       }
+      setOpen(false);
+      return;
+    }
+    if (item.kind === "stock_out") {
+      router.push("/products?tab=stock");
       setOpen(false);
       return;
     }

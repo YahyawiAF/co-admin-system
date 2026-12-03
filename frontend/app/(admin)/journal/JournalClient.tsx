@@ -112,6 +112,7 @@ import {
   opsEventsApi,
   pricesApi,
   dailyExpensesApi,
+  productsApi,
 } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
 import {
@@ -353,6 +354,18 @@ export default function JournalClient() {
     queryFn: () => dailyExpensesApi.list(selectedDayKey),
   });
   const dayExpensesTotal = dayExpenses.reduce((a, e) => a + e.amount, 0);
+
+  // Out of stock = hidden on the mobile app; shown in the alerts so it gets bought again
+  const { data: products } = useQuery({
+    queryKey: ["products"],
+    queryFn: () => productsApi.list(),
+    refetchInterval: 60_000,
+  });
+  // No `= []` default: a new array each render would re-send the alerts forever
+  const outOfStock = useMemo(
+    () => (products ?? []).filter((p) => p.stock <= 0).map((p) => ({ id: p.id, name: p.name })),
+    [products],
+  );
 
   const { data: dailyProducts = [] } = useQuery({
     queryKey: ["daily-products"],
@@ -604,9 +617,10 @@ export default function JournalClient() {
       subByMember,
       tomorrowReservations,
       paymentRemindAbos,
+      outOfStock,
       now,
     }),
-    [rows, subByMember, tomorrowReservations, paymentRemindAbos, now],
+    [rows, subByMember, tomorrowReservations, paymentRemindAbos, outOfStock, now],
   );
 
   actionsRef.current = {

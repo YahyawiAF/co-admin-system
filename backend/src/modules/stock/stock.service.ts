@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ProductOrderStatus, StockItemKind } from '@prisma/client';
 import { PrismaService } from 'database/prisma.service';
+import { format } from 'date-fns';
 import { computeStock, monthOf, type RecipeLine } from '../../business-manager-core/stock-lots';
+import { stockMoves } from '../../business-manager-core/stock-moves';
 import { orderUnitPrice } from '../product/order-price';
 import { parseLocalDay } from '../../../common/parse-local-day';
 import { ExpensesService } from '../expense/expense.service';
@@ -320,6 +322,36 @@ export class StockService {
       purchases: purchaseRows,
       losses,
     };
+  }
+
+  /** Every purchase, sale (per day) and count of each item, newest first. */
+  async moves(organizationId?: string) {
+    const { items, purchases, products, adjustments, orders } = await this.compute(organizationId);
+    const recipes = new Map(
+      products.filter((p) => p.recipeLines.length).map((p) => [p.id, p.recipeLines.map((l) => ({ itemId: l.stockItemId, quantity: l.quantity }))]),
+    );
+    const productName = new Map(products.map((p) => [p.id, p.name]));
+    const moves = stockMoves({
+      lots: purchases.flatMap((pu) => {
+        const paid = pu.paid ? 'payé' : 'à payer';
+        return pu.lots.map((l) => ({
+          id: l.id,
+          itemId: l.stockItemId,
+          purchaseId: pu.id,
+          date: pu.date,
+          quantity: l.quantity,
+          note: [pu.supplier, `${round2(l.price)} DT`, pu.source === 'NONE' ? 'stock de départ' : paid].filter(Boolean).join(' · '),
+        }));
+      }),
+      sales: orders.map((o) => {
+        const date = o.date ?? o.createdAt;
+        return { productId: o.productId, productName: productName.get(o.productId) ?? '?', date, day: format(date, 'yyyy-MM-dd'), qty: o.quantite };
+      }),
+      recipes,
+      adjustments: adjustments.map((a) => ({ id: a.id, itemId: a.stockItemId, date: a.date, quantity: a.quantity, reason: a.reason, note: a.note })),
+    });
+    const known = new Set(items.map((i) => i.id));
+    return moves.filter((m) => known.has(m.itemId)).reverse();
   }
 
   /* ---------- Items ---------- */

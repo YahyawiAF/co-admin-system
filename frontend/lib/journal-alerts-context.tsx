@@ -17,6 +17,8 @@ export type JournalAlertsData = {
   subByMember: Map<string, Abonnement>;
   tomorrowReservations: Journal[];
   paymentRemindAbos: Abonnement[];
+  /** Café products with no stock left (hidden on the mobile app) */
+  outOfStock?: { id: string; name: string }[];
   now: number;
 };
 

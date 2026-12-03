@@ -15,6 +15,11 @@ export class StockController {
     return this.stock.overview(organizationId);
   }
 
+  @Get('moves')
+  moves(@Query('organizationId') organizationId?: string) {
+    return this.stock.moves(organizationId);
+  }
+
   @Post('items')
   createItem(@Body() body: Parameters<S['createItem']>[0]) {
     return this.stock.createItem(body);

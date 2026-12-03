@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ClipboardCheck, Info, LayoutGrid, Pencil, Plus, ShoppingBasket, Table2 } from "lucide-react";
+import { ClipboardCheck, History, Info, LayoutGrid, Pencil, Plus, ShoppingBasket, Table2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ListPager, usePaged } from "@/components/ui/list-pager";
 import { cn } from "@/lib/utils";
@@ -37,6 +37,7 @@ export function StockView({
   onEditItem,
   onNewItem,
   onWhy,
+  onHistory,
   onOpenProduct,
   onNewProduct,
   onChanged,
@@ -49,6 +50,7 @@ export function StockView({
   onEditItem: (i: StockItemRow) => void;
   onNewItem: () => void;
   onWhy: (itemId: string) => void;
+  onHistory: (i: StockItemRow) => void;
   onOpenProduct: (p: StockProductRow) => void;
   onNewProduct: () => void;
   onChanged: () => void;
@@ -91,14 +93,14 @@ export function StockView({
           view === "cards" ? (
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
               <div className="min-w-0">
-                <IngredientsTab overview={overview} onCount={onCount} onBuy={(i) => onBuy(i.id)} onEdit={onEditItem} onWhy={onWhy} />
+                <IngredientsTab overview={overview} onCount={onCount} onBuy={(i) => onBuy(i.id)} onEdit={onEditItem} onWhy={onWhy} onHistory={onHistory} />
               </div>
               <aside className="space-y-3">
                 <Losses losses={overview.losses} total={overview.totals.losses} onChanged={onChanged} />
               </aside>
             </div>
           ) : (
-            <StockTable overview={overview} onCount={onCount} onBuy={onBuy} onEdit={onEditItem} onWhy={onWhy} onChanged={onChanged} />
+            <StockTable overview={overview} onCount={onCount} onBuy={onBuy} onEdit={onEditItem} onWhy={onWhy} onHistory={onHistory} onChanged={onChanged} />
           )
         ) : sub === "produits" ? (
           <ProductsTab overview={overview} onOpen={onOpenProduct} />
@@ -118,6 +120,7 @@ function StockTable({
   onBuy,
   onEdit,
   onWhy,
+  onHistory,
   onChanged,
 }: {
   overview: StockOverview;
@@ -125,6 +128,7 @@ function StockTable({
   onBuy: (itemId: string) => void;
   onEdit: (i: StockItemRow) => void;
   onWhy: (itemId: string) => void;
+  onHistory: (i: StockItemRow) => void;
   onChanged: () => void;
 }) {
   const paged = usePaged(overview.items, 20);
@@ -133,7 +137,7 @@ function StockTable({
       <section className="min-w-0 overflow-hidden rounded-2xl border bg-card">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 p-4 pb-3">
           <h2 className="text-base font-extrabold">Ce qu’il reste</h2>
-          <p className="text-[13px] text-muted-foreground">Le stock baisse à chaque vente. Si le compte réel est différent, clique « Compter ».</p>
+          <p className="text-[13px] text-muted-foreground">Le stock baisse à chaque vente. Si le compte réel est différent, clique « Corriger ».</p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[860px] text-[13px]">
@@ -200,8 +204,11 @@ function StockTable({
                     <td className="px-3 py-2.5 text-right tabular-nums">{dt(it.left * it.unitCost)}</td>
                     <td className="px-4 py-2.5">
                       <div className="flex justify-end gap-1.5">
+                        <Button size="sm" variant="outline" className="h-8 rounded-lg" onClick={() => onHistory(it)}>
+                          <History className="h-3.5 w-3.5" /> Historique
+                        </Button>
                         <Button size="sm" variant="outline" className="h-8 rounded-lg" disabled={!it.hasLots} onClick={() => onCount(it)}>
-                          <ClipboardCheck className="h-3.5 w-3.5" /> Compter
+                          <ClipboardCheck className="h-3.5 w-3.5" /> Corriger
                         </Button>
                         <Button size="sm" className="h-8 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700" onClick={() => onBuy(it.id)}>
                           <ShoppingBasket className="h-3.5 w-3.5" /> Acheter
