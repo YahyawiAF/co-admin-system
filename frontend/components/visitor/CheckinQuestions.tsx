@@ -39,9 +39,9 @@ const SOURCES: { value: HeardFrom; title: string; icon: typeof Users }[] = [
 type Step = "profile" | "install" | "source";
 
 /**
- * After a fresh check-in (once the welcome / reward closes): 1 tap for the profile
- * when missing, the app install with the welcome gift on the first visit, and
- * "how did you find us" from the 2nd visit (once, skippable).
+ * After a fresh check-in (once the welcome / reward closes):
+ * 1st visit — "how did you find us" (1 tap) then install / welcome gift;
+ * 2nd visit — profile (étudiant / élève / pro), once missing.
  */
 export function CheckinQuestions({ memberId, active }: { memberId: string; active: boolean }) {
   const { slug } = useOrg();
@@ -72,9 +72,10 @@ export function CheckinQuestions({ memberId, active }: { memberId: string; activ
   useEffect(() => {
     if (!active || !status || queue) return;
     const steps: Step[] = [];
-    if (status.askProfile) steps.push("profile");
-    if (status.firstVisit && !status.hasApp && !isStandalonePwa()) steps.push("install");
+    // Source first on day 1 — short, then install; profile waits for a return visit
     if (status.askSource) steps.push("source");
+    if (status.firstVisit && !status.hasApp && !isStandalonePwa()) steps.push("install");
+    if (status.askProfile) steps.push("profile");
     setQueue(steps);
   }, [active, status, queue]);
 
@@ -170,8 +171,9 @@ export function CheckinQuestions({ memberId, active }: { memberId: string; activ
           next();
         }}
         tone="violet"
-        eyebrow="Content de te revoir"
+        eyebrow="Bienvenue"
         title="Comment tu nous as connus ?"
+        subtitle="1 tap — pour savoir ce qui marche."
         footer={
           <button
             type="button"
