@@ -110,7 +110,7 @@ export class MemberOnboardingService {
     return m;
   }
 
-  /** What to ask after check-in: profile when missing, source from the 2nd visit day (once). */
+  /** What to ask after check-in: source on 1st visit (once), profile from the 2nd visit day. */
   async status(memberId: string, now = new Date()) {
     const m = await this.member(memberId);
     const visits = await this.prisma.journal.findMany({
@@ -124,8 +124,10 @@ export class MemberOnboardingService {
       firstVisit,
       visitDays: days.size,
       hasApp: !!m.pwaInstalledAt,
-      askProfile: !m.profileType,
-      askSource: !m.heardFrom && !m.heardFromAskedAt && days.size >= 2,
+      /** Profile can wait — less to fill on first login */
+      askProfile: !m.profileType && days.size >= 2,
+      /** How they found us: first visit, once (before they skip everything) */
+      askSource: !m.heardFrom && !m.heardFromAskedAt,
       profileType: m.profileType,
     };
   }
