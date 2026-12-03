@@ -143,6 +143,8 @@ export default function CafePage() {
     const needle = q.trim().toLowerCase();
     return products
       .filter((p) => {
+        // Out of stock: hidden, the admin sees it in the Journal
+        if (p.stock <= 0) return false;
         if (tab !== "all" && kindOf(p.name, p.description) !== tab) return false;
         if (needle && !textOf(p.name, p.description).includes(needle)) return false;
         return true;

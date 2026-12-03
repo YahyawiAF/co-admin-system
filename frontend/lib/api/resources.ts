@@ -1341,6 +1341,20 @@ export type StockLossRow = {
   note: string | null;
 };
 export type StockCountReason = "CASSE" | "VENTE_OUBLIEE" | "ERREUR" | "AUTRE";
+
+/** One change of an item's stock (GET /stock/moves, newest first) */
+export type StockMove = {
+  id: string;
+  itemId: string;
+  date: string;
+  type: "ACHAT" | "VENTE" | "CORRECTION" | "PERTE";
+  /** + added, − taken out (base unit) */
+  delta: number;
+  /** Left of the item after this change */
+  after: number;
+  note: string;
+  refId?: string;
+};
 export type StockOverview = {
   sales?: StockSales;
   totals: {
@@ -1391,6 +1405,9 @@ export const stockApi = {
   },
   removeAdjustment(id: string) {
     return http.delete(`/stock/adjustments/${id}`);
+  },
+  moves() {
+    return http.get<StockMove[]>(withOrgQuery("/stock/moves"));
   },
   setRecipe(
     productId: string,

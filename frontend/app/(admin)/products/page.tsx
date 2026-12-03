@@ -6,13 +6,13 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Beaker, CircleAlert, Coffee, Hourglass, Plus, ShoppingBasket } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Beaker, CircleAlert, Coffee, Hourglass, Package, Plus, ShoppingBasket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { mobileApi, salesApi, stockApi, type SaleFilter, type StockItemRow, type StockProductRow } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
-import { GlassChip, dt } from "@/components/admin/stock/stock-ui";
+import { dt } from "@/components/admin/stock/stock-ui";
 import { ProductDialog } from "@/components/admin/stock/ProductDialog";
 import { PurchaseDialog } from "@/components/admin/stock/PurchaseDialog";
 import { CountDialog, ItemDialog } from "@/components/admin/stock/ItemDialogs";
@@ -20,13 +20,16 @@ import { AchatsTab } from "@/components/admin/stock/AchatsTab";
 import { AvgCostDialog, BuyDialog, PayDialog, type BuyTarget } from "@/components/admin/stock/BuyDialogs";
 import { SaleDialog, VentesTab, salesKey, type SaleTarget } from "@/components/admin/stock/VentesTab";
 import { StockView, type StockSub } from "@/components/admin/stock/StockView";
+import { HistorySheet, MovesTab, movesKey } from "@/components/admin/stock/StockMoves";
 
-type Tab = "achats" | "ventes" | "stock";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "achats", label: "Achats" },
-  { id: "ventes", label: "Ventes" },
-  { id: "stock", label: "Stock" },
+type Tab = "achats" | "ventes" | "stock" | "moves";
+const TABS: { id: Tab; label: string; dot: string }[] = [
+  { id: "achats", label: "Achats", dot: "bg-orange-500" },
+  { id: "ventes", label: "Ventes", dot: "bg-emerald-500" },
+  { id: "stock", label: "Stock", dot: "bg-indigo-500" },
+  { id: "moves", label: "Mouvements", dot: "bg-slate-500" },
 ];
+const TAB_IDS = TABS.map((x) => x.id);
 const monthKey = () => format(new Date(), "yyyy-MM");
 
 export default function ProductsPage() {
@@ -46,6 +49,12 @@ export default function ProductsPage() {
   const [item, setItem] = useState<StockItemRow | null>(null);
   const [itemOpen, setItemOpen] = useState(false);
   const [countItem, setCountItem] = useState<StockItemRow | null>(null);
+  const [histItem, setHistItem] = useState<StockItemRow | null>(null);
+  // ?tab=stock (from a Journal « Rupture » alert)
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab") as Tab | null;
+    if (t && TAB_IDS.includes(t)) setTab(t);
+  }, []);
   // Opened from a Directeur draft (« Préparer le produit »): name and price ready to check
   const conseil = useConseilDraft("PRODUCT");
   const conseilDraft = conseil.draft as { name?: string; price?: number } | null;
@@ -77,6 +86,7 @@ export default function ProductsPage() {
     queryClient.invalidateQueries({ queryKey: ["stock-overview"] });
     queryClient.invalidateQueries({ queryKey: ["products"] });
     queryClient.invalidateQueries({ queryKey: salesKey });
+    queryClient.invalidateQueries({ queryKey: movesKey });
   };
   const openBuy = (itemId: string | null) => {
     setBuyEdit(null);
@@ -107,10 +117,12 @@ export default function ProductsPage() {
   const mk = monthKey();
   const monthBuys = (overview?.purchases ?? []).filter((p) => format(new Date(p.date), "yyyy-MM") === mk);
   const monthSales = (overview?.sales?.products ?? []).reduce((s, p) => s + (p.months[mk]?.revenue ?? 0), 0);
+  const monthName = format(new Date(), "MMMM", { locale: fr });
   const hints: Record<Tab, string> = {
-    achats: t?.dueCount ? `${t.dueCount} à payer` : `${overview?.purchases.length ?? 0} achats`,
-    ventes: unpaidSales ? `${unpaidSales.totals.unpaidCount} non payées` : "",
-    stock: `${overview?.items.length ?? 0} articles`,
+    achats: "argent sorti",
+    ventes: "argent entré",
+    stock: "ce qu’il reste",
+    moves: "historique",
   };
   type Alert = { id: string; tone: "bad" | "warn"; text: string };
   const alerts = (overview?.items ?? []).flatMap((i): Alert[] => {
@@ -187,57 +199,54 @@ export default function ProductsPage() {
             </Button>
           </div>
         </div>
-        <div className="relative mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-          {t ? (
-            <>
-              <HeroChip onClick={() => setTab("achats")}>
-                <GlassChip
-                  label={`Achats de ${format(new Date(), "MMMM", { locale: fr })}`}
-                  value={dt(monthBuys.reduce((s, p) => s + p.invested, 0))}
-                  hint={`${monthBuys.length} achat${monthBuys.length > 1 ? "s" : ""}, payés ou non`}
-                />
-              </HeroChip>
-              <HeroChip onClick={() => setTab("achats")}>
-                <GlassChip
-                  label="À payer aux fournisseurs"
-                  value={<span className={t.due ? "text-orange-200" : undefined}>{dt(t.due ?? 0)}</span>}
-                  hint={t.dueCount ? `${t.dueCount} achat${t.dueCount > 1 ? "s" : ""} pas encore payé${t.dueCount > 1 ? "s" : ""}` : "rien à payer"}
-                />
-              </HeroChip>
-              <HeroChip
-                onClick={() => {
-                  setSaleFilter("all");
-                  setTab("ventes");
-                }}
-              >
-                <GlassChip label={`Ventes de ${format(new Date(), "MMMM", { locale: fr })}`} value={dt(monthSales)} hint="produits vendus ce mois" />
-              </HeroChip>
-              <HeroChip
-                onClick={() => {
-                  setSaleFilter("unpaid");
-                  setTab("ventes");
-                }}
-              >
-                <GlassChip
-                  label="Ventes non payées"
-                  value={unpaidSales ? dt(unpaidSales.totals.unpaidAmount) : "…"}
-                  hint={unpaidSales ? `${unpaidSales.totals.unpaidCount} à encaisser` : ""}
-                />
-              </HeroChip>
-              <HeroChip
-                onClick={() => {
-                  setStockSub("stock");
-                  setTab("stock");
-                }}
-              >
-                <GlassChip label="Valeur du stock" value={dt(t.stockValue)} hint="au coût moyen" />
-              </HeroChip>
-            </>
-          ) : (
-            Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-[70px] rounded-2xl bg-white/15" />)
-          )}
-        </div>
       </section>
+
+      {/* Money out | money in | what is left */}
+      <div className="grid gap-3 lg:grid-cols-3">
+        {t ? (
+          <>
+            <MoneyCard
+              tone="out"
+              label={`Argent sorti · achats de ${monthName}`}
+              value={`− ${dt(monthBuys.reduce((s, p) => s + p.invested, 0))}`}
+              onClick={() => setTab("achats")}
+            >
+              {monthBuys.length} achat{monthBuys.length > 1 ? "s" : ""} ·{" "}
+              {t.dueCount ? <b>{dt(t.due ?? 0)} encore à payer au fournisseur</b> : "tout est payé"}
+            </MoneyCard>
+            <MoneyCard
+              tone="in"
+              label={`Argent entré · ventes de ${monthName}`}
+              value={`+ ${dt(monthSales)}`}
+              onClick={() => {
+                setSaleFilter(unpaidSales?.totals.unpaidCount ? "unpaid" : "all");
+                setTab("ventes");
+              }}
+            >
+              {unpaidSales?.totals.unpaidCount ? (
+                <>
+                  <b>{dt(unpaidSales.totals.unpaidAmount)} pas encore encaissés</b> ({unpaidSales.totals.unpaidCount} ventes, tous les mois)
+                </>
+              ) : (
+                "tout est encaissé"
+              )}
+            </MoneyCard>
+            <MoneyCard
+              tone="stock"
+              label="Stock aujourd’hui"
+              value={dt(t.stockValue)}
+              onClick={() => {
+                setStockSub("stock");
+                setTab("stock");
+              }}
+            >
+              {alerts.length ? <b>{alerts.length} article{alerts.length > 1 ? "s" : ""} à racheter</b> : "au coût moyen, rien ne manque"}
+            </MoneyCard>
+          </>
+        ) : (
+          Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-[104px] rounded-2xl" />)
+        )}
+      </div>
 
       {notSetUp ? (
         <div className="animate-in fade-in-0 rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900 duration-300 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
@@ -319,6 +328,7 @@ export default function ProductsPage() {
                 on ? "border-indigo-600 bg-indigo-600 text-white shadow-md" : "bg-card text-foreground hover:border-indigo-300"
               )}
             >
+              <span className={cn("h-2.5 w-2.5 rounded-[3px]", x.dot, on && "ring-2 ring-white/70")} aria-hidden />
               {x.label}
               {hints[x.id] ? (
                 <span className={cn("text-xs font-semibold transition-colors duration-200", on ? "text-indigo-100" : "text-muted-foreground")}>
@@ -352,6 +362,8 @@ export default function ProductsPage() {
             />
           ) : tab === "ventes" ? (
             <VentesTab filter={saleFilter} onFilter={setSaleFilter} onSale={setSaleTarget} onChanged={refresh} />
+          ) : tab === "moves" ? (
+            <MovesTab overview={overview} onHistory={setHistItem} />
           ) : (
             <StockView
               overview={overview}
@@ -368,6 +380,7 @@ export default function ProductsPage() {
                 setItemOpen(true);
               }}
               onWhy={setWhyItem}
+              onHistory={setHistItem}
               onOpenProduct={(p) => {
                 setProduct(p);
                 setProductOpen(true);
@@ -414,6 +427,7 @@ export default function ProductsPage() {
           />
         </>
       ) : null}
+      <HistorySheet item={histItem} onOpenChange={(o) => !o && setHistItem(null)} />
       <ItemDialog open={itemOpen} onOpenChange={setItemOpen} item={item} onDone={refresh} />
       <CountDialog
         open={!!countItem}
@@ -430,15 +444,44 @@ export default function ProductsPage() {
   );
 }
 
-/** A hero number that opens the tab it comes from */
-function HeroChip({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+const MONEY_TONE = {
+  out: { box: "border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-200", icon: "bg-orange-200 text-orange-800 dark:bg-orange-900 dark:text-orange-200", Icon: ArrowUpRight },
+  in: { box: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200", icon: "bg-emerald-200 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200", Icon: ArrowDownLeft },
+  stock: { box: "border-indigo-200 bg-indigo-50 text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-200", icon: "bg-indigo-200 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200", Icon: Package },
+};
+
+/** A big number that opens the tab it comes from: orange = money out, green = money in. */
+function MoneyCard({
+  tone,
+  label,
+  value,
+  onClick,
+  children,
+}: {
+  tone: keyof typeof MONEY_TONE;
+  label: string;
+  value: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  const c = MONEY_TONE[tone];
   return (
     <button
       type="button"
       onClick={onClick}
-      className="min-w-0 rounded-2xl text-left transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+      className={cn(
+        "flex animate-in flex-col gap-1 rounded-2xl border p-4 text-left fade-in-0 transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 motion-reduce:animate-none motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+        c.box
+      )}
     >
-      {children}
+      <span className="flex items-center gap-2 text-[13px] font-bold">
+        <span className={cn("grid h-7 w-7 place-items-center rounded-lg", c.icon)}>
+          <c.Icon className="h-4 w-4" aria-hidden />
+        </span>
+        {label}
+      </span>
+      <span className="text-[26px] font-extrabold tabular-nums">{value}</span>
+      <span className="text-[13px]">{children}</span>
     </button>
   );
 }

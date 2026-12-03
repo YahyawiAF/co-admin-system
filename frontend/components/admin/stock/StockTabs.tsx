@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronDown, ClipboardCheck, HandCoins, Info, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ClipboardCheck, HandCoins, History, Info, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ListPager, usePaged } from "@/components/ui/list-pager";
 import { cn } from "@/lib/utils";
@@ -191,6 +191,7 @@ export function IngredientsTab({
   onBuy,
   onEdit,
   onWhy,
+  onHistory,
 }: {
   overview: StockOverview;
   onCount: (i: StockItemRow) => void;
@@ -198,6 +199,8 @@ export function IngredientsTab({
   onEdit: (i: StockItemRow) => void;
   /** ⓘ how the average cost is computed */
   onWhy: (itemId: string) => void;
+  /** Every purchase, sale and count of the item */
+  onHistory: (i: StockItemRow) => void;
 }) {
   const paged = usePaged(overview.items);
   if (!overview.items.length) {
@@ -264,9 +267,12 @@ export function IngredientsTab({
               {it.uncovered > 0 ? (
                 <p className="mt-1 text-xs font-semibold text-rose-600">{qty(it.uncovered, it.unit)} vendus sans stock enregistré</p>
               ) : null}
-              <div className="mt-3 flex gap-2">
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" className="flex-1 rounded-xl" onClick={() => onHistory(it)}>
+                  <History className="h-3.5 w-3.5" /> Historique
+                </Button>
                 <Button variant="outline" size="sm" className="flex-1 rounded-xl" disabled={!it.hasLots} onClick={() => onCount(it)}>
-                  <ClipboardCheck className="h-3.5 w-3.5" /> Compter
+                  <ClipboardCheck className="h-3.5 w-3.5" /> Corriger
                 </Button>
                 <Button size="sm" className="flex-1 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700" onClick={() => onBuy(it)}>
                   <Plus className="h-3.5 w-3.5" /> Acheter
@@ -535,7 +541,7 @@ export function Losses({ losses, total, onChanged }: { losses: StockLossRow[]; t
         <p className="font-black tabular-nums text-rose-600">{dt(total)}</p>
       </div>
       {!losses.length ? (
-        <p className="mt-2 text-[13px] text-muted-foreground">Rien pour l’instant. « Compter » un ingrédient pour vérifier.</p>
+        <p className="mt-2 text-[13px] text-muted-foreground">Rien pour l’instant. « Corriger » un ingrédient pour vérifier.</p>
       ) : (
         <ul className="mt-2 space-y-2 text-[13px]">
           {paged.pageItems.map((l) => (
