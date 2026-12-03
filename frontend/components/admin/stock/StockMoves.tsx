@@ -222,7 +222,8 @@ export function HistorySheet({
   };
 
   /** New delta (and price) of the selected line under the draft, or null if nothing to save yet */
-  const planned = (m: StockMove): { delta: number; price?: number; reason?: StockCountReason | null } | null => {
+  type Change = { delta: number; price?: number; reason?: StockCountReason | null; counted?: number | null };
+  const planned = (m: StockMove): Change | null => {
     if (!draft) return null;
     if (draft.kind === "buy") {
       const q = parseNum(draft.qty) * bu.factor;
@@ -230,26 +231,28 @@ export function HistorySheet({
       return q > 0 && p >= 0 ? { delta: q, price: p } : null;
     }
     if (draft.kind === "adj") {
-      if (draft.mode === "cancel") return { delta: 0, reason: m.reason };
-      if (draft.mode === "error") return { delta: m.delta, reason: "ERREUR" };
+      if (draft.mode === "cancel") return { delta: 0, counted: null, reason: m.reason };
+      if (draft.mode === "error") return { delta: m.delta, counted: m.counted ?? null, reason: "ERREUR" };
       if (draft.mode === "recount") {
         const real = parseNum(draft.counted) * cu.factor;
         if (!Number.isFinite(real) || real < 0) return null;
-        return { delta: real - (m.after - m.delta), reason: m.reason };
+        return { delta: real - (m.after - m.delta), counted: real, reason: m.reason };
       }
     }
     return null;
   };
 
   /** Replays the item's moves with one line changed: stock today, money lost, average cost, spent. */
-  const replay = (changeId?: string, change?: { delta: number; price?: number; reason?: StockCountReason | null }) => {
+  const replay = (changeId?: string, change?: Change) => {
     let left = 0;
     let bought = 0;
     let paid = 0;
     let lost = 0;
     for (const m of [...rows].reverse()) {
       const c = m.id === changeId ? change : undefined;
-      const delta = c ? c.delta : m.delta;
+      // A count sets the level: its gap follows from what was left just before
+      const counted = c && "counted" in c ? c.counted : m.counted;
+      const delta = (m.type === "CORRECTION" || m.type === "PERTE") && counted != null ? counted - left : c ? c.delta : m.delta;
       const reason = c && "reason" in c ? c.reason : m.reason;
       left = Math.max(0, left + delta);
       if (m.type === "ACHAT") {
@@ -272,8 +275,8 @@ export function HistorySheet({
         await stockApi.updatePurchase(m.refId!, { lines: [{ lotId: m.lotId!, quantity: p.delta, price: p.price! }] });
         undo = () => stockApi.updatePurchase(m.refId!, { lines: [{ lotId: m.lotId!, quantity: m.delta, price: m.price ?? 0 }] });
       } else {
-        await stockApi.updateAdjustment(m.refId!, { quantity: -p.delta, reason: p.reason ?? null });
-        undo = () => stockApi.updateAdjustment(m.refId!, { quantity: -m.delta, reason: m.reason ?? null });
+        await stockApi.updateAdjustment(m.refId!, { counted: p.counted ?? null, quantity: -p.delta, reason: p.reason ?? null });
+        undo = () => stockApi.updateAdjustment(m.refId!, { counted: m.counted ?? null, quantity: -m.delta, reason: m.reason ?? null });
       }
       const before = replay();
       const after = replay(m.id, p);

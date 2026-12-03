@@ -206,4 +206,26 @@ describe('computeStock', () => {
     // before the 2nd purchase: 5/6 each; after: 11/12 each
     expect(oct.cost).toBeCloseTo(2 * (5 / 6) + 3 * (11 / 12));
   });
+
+  it('a count with the counted number sets what is left, whatever older lines say', () => {
+    const run = (oldGap: number) =>
+      computeStock({
+        items,
+        lots,
+        recipes,
+        sales: [{ productId: 'express', date: d(2), qty: 10, unitPrice: 1.5 }],
+        adjustments: [
+          { id: 'old', itemId: 'cafe', date: d(3), quantity: oldGap },
+          { id: 'count', itemId: 'cafe', date: d(5), quantity: 0, counted: 900 },
+        ],
+        asOf: d(6),
+      });
+    const a = run(15);
+    const b = run(0);
+    expect(a.items.get('cafe')!.left).toBe(900);
+    expect(b.items.get('cafe')!.left).toBe(900);
+    // 920 after sales − 15 old loss = 905 → the count finds 5 missing; without the old line, 20
+    expect(a.losses.find((l) => l.adjustmentId === 'count')!.quantity).toBeCloseTo(5);
+    expect(b.losses.find((l) => l.adjustmentId === 'count')!.quantity).toBeCloseTo(20);
+  });
 });
