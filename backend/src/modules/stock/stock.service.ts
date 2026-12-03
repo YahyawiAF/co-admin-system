@@ -238,7 +238,8 @@ export class StockService {
         itemName: itemById.get(l.itemId)?.name ?? '?',
         unit: itemById.get(l.itemId)?.unit ?? 'pc',
         quantity: l.quantity,
-        amount: round2(l.amount),
+        // A typing mistake fixes the stock but is not money lost
+        amount: adjById.get(l.adjustmentId)?.reason === 'ERREUR' ? 0 : round2(l.amount),
         reason: adjById.get(l.adjustmentId)?.reason ?? null,
         note: adjById.get(l.adjustmentId)?.note ?? null,
       }))
@@ -340,7 +341,8 @@ export class StockService {
           purchaseId: pu.id,
           date: pu.date,
           quantity: l.quantity,
-          note: [pu.supplier, `${round2(l.price)} DT`, pu.source === 'NONE' ? 'stock de départ' : paid].filter(Boolean).join(' · '),
+          price: l.price,
+          note: [pu.supplier, `${l.price.toFixed(2).replace('.', ',')} DT`, pu.source === 'NONE' ? 'stock de départ' : paid].filter(Boolean).join(' · '),
         }));
       }),
       sales: orders.map((o) => {
@@ -404,6 +406,34 @@ export class StockService {
     });
     await this.syncProductStock();
     return { gap };
+  }
+
+  /**
+   * Fix an old count. `remaining` = what was really counted that day (the gap is recomputed from
+   * the stock just before it); `quantity` sets the gap directly (0 = cancelled, also used by « Rétablir »).
+   */
+  async updateAdjustment(id: string, body: { remaining?: number; quantity?: number; reason?: string | null; note?: string | null }) {
+    const adj = await this.prisma.stockAdjustment.findUnique({ where: { id }, include: { stockItem: true } });
+    if (!adj) throw new NotFoundException('Correction introuvable');
+    let quantity = adj.quantity;
+    if (body.quantity !== undefined) {
+      quantity = Number(body.quantity);
+      if (!Number.isFinite(quantity)) throw new BadRequestException('Quantité invalide');
+    } else if (body.remaining !== undefined) {
+      const remaining = Number(body.remaining);
+      if (!Number.isFinite(remaining) || remaining < 0) throw new BadRequestException('Quantité invalide');
+      const move = (await this.moves(adj.stockItem.organizationId ?? undefined)).find((m) => m.id === `adj-${id}`);
+      const before = move ? move.after - move.delta : 0;
+      quantity = round3(before - remaining);
+    }
+    const reason =
+      body.reason === undefined ? adj.reason : REASONS.includes(body.reason as (typeof REASONS)[number]) ? body.reason : null;
+    await this.prisma.stockAdjustment.update({
+      where: { id },
+      data: { quantity, reason, note: body.note === undefined ? adj.note : body.note?.trim() || null },
+    });
+    await this.syncProductStock();
+    return { id, quantity, reason };
   }
 
   async removeAdjustment(id: string) {

@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ClipboardCheck, History, Info, LayoutGrid, Pencil, Plus, ShoppingBasket, Table2 } from "lucide-react";
+import { ClipboardCheck, History, Info, LayoutList, Pencil, Plus, ShoppingBasket, Table2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ListPager, usePaged } from "@/components/ui/list-pager";
 import { cn } from "@/lib/utils";
 import type { StockItemRow, StockOverview, StockProductRow } from "@/lib/api/resources";
 import { perBuyUnit } from "./buys";
-import { IngredientsTab, Losses, ProductsTab } from "./StockTabs";
+import { Losses, ProductsTab } from "./StockTabs";
+import { StockManager } from "./StockManager";
 import { LotsTab, RevenueTab } from "./SalesTabs";
 import { StatusPill, dt, qty } from "./stock-ui";
 
@@ -91,14 +92,16 @@ export function StockView({
       <div key={sub} className="animate-in fade-in-0 slide-in-from-bottom-1 duration-300 motion-reduce:animate-none">
         {sub === "stock" ? (
           view === "cards" ? (
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-              <div className="min-w-0">
-                <IngredientsTab overview={overview} onCount={onCount} onBuy={(i) => onBuy(i.id)} onEdit={onEditItem} onWhy={onWhy} onHistory={onHistory} />
-              </div>
-              <aside className="space-y-3">
-                <Losses losses={overview.losses} total={overview.totals.losses} onChanged={onChanged} />
-              </aside>
-            </div>
+            <StockManager
+              overview={overview}
+              onCount={onCount}
+              onBuy={onBuy}
+              onEdit={onEditItem}
+              onWhy={onWhy}
+              onHistory={onHistory}
+              onChanged={onChanged}
+              aside={<Losses losses={overview.losses} total={overview.totals.losses} onChanged={onChanged} />}
+            />
           ) : (
             <StockTable overview={overview} onCount={onCount} onBuy={onBuy} onEdit={onEditItem} onWhy={onWhy} onHistory={onHistory} onChanged={onChanged} />
           )
@@ -240,13 +243,13 @@ function StockTable({
   );
 }
 
-/** Cards (with progress bars) or one table */
+/** The list (with bars and the inventory / restock buttons) or one table */
 export function ViewSwitch({ view, onView }: { view: "cards" | "table"; onView: (v: "cards" | "table") => void }) {
   return (
     <div className="inline-flex rounded-xl border bg-card p-0.5" role="group" aria-label="Affichage">
       {(
         [
-          ["cards", "Cartes", LayoutGrid],
+          ["cards", "Liste", LayoutList],
           ["table", "Tableau", Table2],
         ] as const
       ).map(([id, label, Icon]) => (

@@ -44,6 +44,11 @@ export class StockController {
     return this.stock.count(id, body, organizationId);
   }
 
+  @Patch('adjustments/:id')
+  updateAdjustment(@Param('id') id: string, @Body() body: Parameters<S['updateAdjustment']>[1]) {
+    return this.stock.updateAdjustment(id, body);
+  }
+
   @Delete('adjustments/:id')
   removeAdjustment(@Param('id') id: string) {
     return this.stock.removeAdjustment(id);

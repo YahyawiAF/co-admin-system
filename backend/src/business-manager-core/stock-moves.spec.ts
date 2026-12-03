@@ -5,7 +5,7 @@ const d = (s: string) => new Date(s);
 describe('stockMoves', () => {
   it('lists purchase, grouped sales and counts with the balance after each', () => {
     const moves = stockMoves({
-      lots: [{ id: 'l1', itemId: 'lait', purchaseId: 'p1', date: d('2026-12-01T09:00:00'), quantity: 12000, note: 'Monoprix' }],
+      lots: [{ id: 'l1', itemId: 'lait', purchaseId: 'p1', date: d('2026-12-01T09:00:00'), quantity: 12000, price: 21.6, note: 'Monoprix' }],
       sales: [
         { productId: 'cap', productName: 'Cappuccino', date: d('2026-12-02T10:00:00'), day: '2026-12-02', qty: 2 },
         { productId: 'cap', productName: 'Cappuccino', date: d('2026-12-02T15:00:00'), day: '2026-12-02', qty: 3 },

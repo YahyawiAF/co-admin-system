@@ -17,10 +17,15 @@ export type StockMove = {
   note: string;
   /** Purchase or count to open from the history */
   refId?: string;
+  /** ACHAT: the purchase line and what was paid for it */
+  lotId?: string;
+  price?: number;
+  /** CORRECTION / PERTE: CASSE | VENTE_OUBLIEE | ERREUR | AUTRE */
+  reason?: string | null;
 };
 
 type MoveInput = {
-  lots: { id: string; itemId: string; purchaseId: string; date: Date; quantity: number; note: string }[];
+  lots: { id: string; itemId: string; purchaseId: string; date: Date; quantity: number; price: number; note: string }[];
   /** One row per order line; `day` groups them */
   sales: { productId: string; productName: string; date: Date; day: string; qty: number }[];
   recipes: Map<string, { itemId: string; quantity: number }[]>;
@@ -42,7 +47,7 @@ export function stockMoves({ lots, sales, recipes, adjustments }: MoveInput): St
   const moves: Omit<StockMove, 'after'>[] = [];
 
   for (const l of lots) {
-    moves.push({ id: `lot-${l.id}`, itemId: l.itemId, date: l.date, type: 'ACHAT', delta: l.quantity, note: l.note, refId: l.purchaseId });
+    moves.push({ id: `lot-${l.id}`, itemId: l.itemId, date: l.date, type: 'ACHAT', delta: l.quantity, note: l.note, refId: l.purchaseId, lotId: l.id, price: l.price });
   }
 
   // item|day → used quantity, last sale time, units sold per product
@@ -63,7 +68,7 @@ export function stockMoves({ lots, sales, recipes, adjustments }: MoveInput): St
   }
 
   for (const a of adjustments) {
-    const reason = a.reason ? REASON_LABEL[a.reason] ?? a.reason : 'Compté';
+    const reason = a.quantity === 0 ? 'Correction annulée' : a.reason ? REASON_LABEL[a.reason] ?? a.reason : 'Compté';
     moves.push({
       id: `adj-${a.id}`,
       itemId: a.itemId,
@@ -72,6 +77,7 @@ export function stockMoves({ lots, sales, recipes, adjustments }: MoveInput): St
       delta: -a.quantity,
       note: a.note ? `${reason} · ${a.note}` : reason,
       refId: a.id,
+      reason: a.reason,
     });
   }
 
