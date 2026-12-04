@@ -121,6 +121,8 @@ import { firstVisitTodayIds } from '../member/first-visit';
 export const roundsOfHashing = 10;
 /** Re-check-in this soon after a checkout resumes the same visit. */
 const REOPEN_WINDOW_MS = 59 * 60_000;
+/** Product fields the admin order replies need: the photo stays out (it can be a large inline image). */
+const ADMIN_ORDER_PRODUCT = { select: { name: true, sellingPrice: true, stock: true } } as const;
 
 /** MemberLedger source of a fee kept when an accepted booking is cancelled. */
 export const BOOKING_CANCEL_SOURCE = 'reservation-cancel';
@@ -5440,7 +5442,7 @@ export class MobileService {
         ? this.prisma.dailyProduct.update({
             where: { id: existing.id },
             data: { quantite: { increment: qty } },
-            include: { product: true },
+            include: { product: ADMIN_ORDER_PRODUCT },
           })
         : this.prisma.dailyProduct.create({
             data: {
@@ -5456,7 +5458,7 @@ export class MobileService {
               unitPrice: deal?.unitPrice ?? null,
               promotionId: deal?.promotionId ?? null,
             },
-            include: { product: true },
+            include: { product: ADMIN_ORDER_PRODUCT },
           }),
       this.prisma.product.update({
         where: { id: product.id },
@@ -5510,7 +5512,7 @@ export class MobileService {
     const qty = Math.max(0, Math.floor(Number(quantity) || 0));
     const order = await this.prisma.dailyProduct.findUnique({
       where: { id },
-      include: { product: true },
+      include: { product: ADMIN_ORDER_PRODUCT },
     });
     if (!order) throw new NotFoundException('Commande introuvable');
     if (order.status === ProductOrderStatus.CANCELLED) {
@@ -5531,7 +5533,7 @@ export class MobileService {
       this.prisma.dailyProduct.update({
         where: { id },
         data: { quantite: qty },
-        include: { product: true },
+        include: { product: ADMIN_ORDER_PRODUCT },
       }),
       this.prisma.product.update({
         where: { id: order.productId },
@@ -5701,7 +5703,7 @@ export class MobileService {
   async confirmOrder(id: string) {
     const order = await this.prisma.dailyProduct.findUnique({
       where: { id },
-      include: { product: true, member: true },
+      include: { product: ADMIN_ORDER_PRODUCT, member: true },
     });
     if (!order) throw new NotFoundException('Commande introuvable');
     if (order.status === ProductOrderStatus.CANCELLED) {
@@ -5710,7 +5712,7 @@ export class MobileService {
     const updated = await this.prisma.dailyProduct.update({
       where: { id },
       data: { status: ProductOrderStatus.CONFIRMED },
-      include: { product: true, member: true },
+      include: { product: ADMIN_ORDER_PRODUCT, member: true },
     });
     const memberId = updated.memberId || updated.externalRef;
     const productName = updated.product?.name || 'Commande';
@@ -5742,13 +5744,13 @@ export class MobileService {
   async setOrderPaid(id: string, isPayed: boolean) {
     const order = await this.prisma.dailyProduct.findUnique({
       where: { id },
-      include: { product: true },
+      include: { product: ADMIN_ORDER_PRODUCT },
     });
     if (!order) throw new NotFoundException('Commande introuvable');
     const updated = await this.prisma.dailyProduct.update({
       where: { id },
       data: { isPayed },
-      include: { product: true },
+      include: { product: ADMIN_ORDER_PRODUCT },
     });
     if (isPayed) {
       const awarded = await creditProductPaidPoints(this.prisma, id);

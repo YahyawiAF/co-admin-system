@@ -367,11 +367,36 @@ export default function JournalClient() {
     [products],
   );
 
-  const { data: dailyProducts = [] } = useQuery({
-    queryKey: ["daily-products"],
-    queryFn: () => dailyProductsApi.list(),
+  /** The selected day's orders: small, refreshed after every café action. */
+  const dayRange = useMemo(
+    () => ({
+      from: startOfDay(selectedDate).toISOString(),
+      to: addDays(startOfDay(selectedDate), 1).toISOString(),
+    }),
+    [selectedDate]
+  );
+  const { data: dayOrders = [] } = useQuery({
+    queryKey: ["daily-products", dayRange.from],
+    queryFn: () => dailyProductsApi.list(dayRange),
+    placeholderData: (prev) => prev,
     refetchInterval: 20_000,
   });
+  /** The 30 days before (popularity in the picker, older unpaid orders in Régler): loaded rarely. */
+  const { data: pastOrders = [] } = useQuery({
+    queryKey: ["daily-products-history", dayRange.from],
+    queryFn: () =>
+      dailyProductsApi.list({
+        from: addDays(startOfDay(selectedDate), -30).toISOString(),
+        to: dayRange.from,
+      }),
+    placeholderData: (prev) => prev,
+    staleTime: 5 * 60_000,
+  });
+  const dailyProducts = useMemo(
+    // undated orders come back in both lists
+    () => [...pastOrders.filter((o) => o.date), ...dayOrders],
+    [pastOrders, dayOrders]
+  );
 
   const { data: membersRaw } = useQuery({
     queryKey: queryKeys.members,
@@ -538,15 +563,15 @@ export default function JournalClient() {
     }
     return { coffeeByMember: byMember, coffeeByVisit: byVisit, counterOrders: counter };
   }, [dailyProducts, selectedDate]);
-  /** Most ordered products first in the quick-add picker */
+  /** Most ordered products first in the quick-add picker (past days only, so tiles don't jump while clicking) */
   const productPopularity = useMemo(() => {
     const map = new Map<string, number>();
-    for (const dp of dailyProducts) {
+    for (const dp of pastOrders) {
       if (dp.status === "CANCELLED") continue;
       map.set(dp.productId, (map.get(dp.productId) ?? 0) + (dp.quantite || 0));
     }
     return map;
-  }, [dailyProducts]);
+  }, [pastOrders]);
 
   const orderMoney = (orders: { unitPrice?: number | null; quantite: number; product?: { sellingPrice?: number | null } | null }[]) =>
     orders.reduce((sum, order) => sum + orderUnitPrice(order) * (order.quantite || 0), 0);

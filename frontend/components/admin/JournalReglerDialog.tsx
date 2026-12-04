@@ -367,6 +367,7 @@ export function JournalReglerDialog({
     toast.success(msg);
     queryClient.invalidateQueries({ queryKey: ["journal"] });
     queryClient.invalidateQueries({ queryKey: ["daily-products"] });
+    queryClient.invalidateQueries({ queryKey: ["daily-products-history"] });
     queryClient.invalidateQueries({ queryKey: ["mobile-orders"] });
     queryClient.invalidateQueries({ queryKey: ["caisse-summary"] });
     queryClient.invalidateQueries({ queryKey: queryKeys.members });

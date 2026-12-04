@@ -231,10 +231,32 @@ export class ProductsService {
     };
   }
 
-  async findAllDailyProduct() {
+  /**
+   * Journal orders. `from`/`to` (ISO) limit the dates, undated rows always come back.
+   * The product's `img` is left out: it can be a large inline photo, copied on every row.
+   */
+  async findAllDailyProduct(range: { from?: string; to?: string } = {}) {
+    const valid = (v?: string) => (v && !isNaN(Date.parse(v)) ? new Date(v) : undefined);
+    const from = valid(range.from);
+    const to = valid(range.to);
+    const dated = from || to ? { gte: from, lt: to } : null;
     return this.prisma.dailyProduct.findMany({
+      where: dated ? { OR: [{ date: dated }, { date: null }] } : undefined,
       include: {
-        product: true,
+        product: {
+          select: {
+            id: true,
+            organizationId: true,
+            name: true,
+            description: true,
+            category: true,
+            purchasePrice: true,
+            sellingPrice: true,
+            stock: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        },
       },
     });
   }

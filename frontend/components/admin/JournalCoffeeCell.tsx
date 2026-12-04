@@ -32,7 +32,9 @@ import {
   productsApi,
   promotionsApi,
   type DailyProduct,
+  type Product,
 } from "@/lib/api/resources";
+import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -74,6 +76,7 @@ export function JournalCoffeeCell({
   popularity,
 }: Props) {
   const queryClient = useQueryClient();
+  const { connected } = useRealtime();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [qty, setQty] = useState(1);
@@ -149,13 +152,31 @@ export function JournalCoffeeCell({
     }
   };
 
-  const refresh = () => {
+  /** Change the day's orders in the cache so the ticket updates at once; the server refresh then confirms it. */
+  const patchOrders = async (fn: (list: DailyProduct[]) => DailyProduct[]) => {
+    await queryClient.cancelQueries({ queryKey: ["daily-products"] });
+    queryClient.setQueriesData<DailyProduct[]>({ queryKey: ["daily-products"] }, (old) =>
+      old ? fn(old) : old
+    );
+  };
+  const patchStock = (productId: string, delta: number) =>
+    queryClient.setQueriesData<Product[]>({ queryKey: ["products"] }, (old) =>
+      old?.map((p) => (p.id === productId ? { ...p, stock: p.stock + delta } : p))
+    );
+
+  const refresh = (deals = false) => {
+    if (deals) queryClient.invalidateQueries({ queryKey: ["cafe-prices"] });
+    // The live connection already refreshes these once per change: reload here only without it.
+    if (connected) return;
+    for (const key of ["daily-products", "product-orders", "products", "caisse-summary", "visitor-day"]) {
+      queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  };
+  /** Server said no: show why and reload the truth over the instant change. */
+  const fail = (e: Error) => {
+    toast.error(e.message);
     queryClient.invalidateQueries({ queryKey: ["daily-products"] });
-    queryClient.invalidateQueries({ queryKey: ["product-orders"] });
     queryClient.invalidateQueries({ queryKey: ["products"] });
-    queryClient.invalidateQueries({ queryKey: ["cafe-prices"] });
-    queryClient.invalidateQueries({ queryKey: ["caisse-summary"] });
-    queryClient.invalidateQueries({ queryKey: ["visitor-day"] });
   };
 
   const add = useMutation({
@@ -167,17 +188,56 @@ export function JournalCoffeeCell({
         isPayed: paidNow,
         journalId,
       }),
+    onMutate: async ({ productId, quantity }) => {
+      const p = products.find((x) => x.id === productId);
+      if (!p) return;
+      setFlashId(productId);
+      window.setTimeout(() => setFlashId(null), 500);
+      patchStock(productId, -quantity);
+      // Mirrors the server: no deal + same product and payment state → one line with a bigger quantity
+      const deal = dealOf.get(productId);
+      const same = deal
+        ? undefined
+        : orders.find(
+            (o) =>
+              o.productId === productId &&
+              o.status === "CONFIRMED" &&
+              !!o.isPayed === paidNow &&
+              o.unitPrice == null
+          );
+      const now = new Date().toISOString();
+      await patchOrders((list) =>
+        same
+          ? list.map((o) => (o.id === same.id ? { ...o, quantite: o.quantite + quantity } : o))
+          : [
+              ...list,
+              {
+                id: `tmp-${Date.now()}-${Math.random()}`,
+                productId,
+                quantite: quantity,
+                product: p,
+                status: "CONFIRMED",
+                isPayed: paidNow,
+                memberId,
+                externalRef: memberId,
+                journalId,
+                date: null,
+                createdAt: now,
+                unitPrice: deal ? priceFor(p, quantity).total / quantity : null,
+                promotionId: deal ? "tmp" : null,
+              },
+            ]
+      );
+    },
     onSuccess: (order, vars) => {
       toast.success(
         order.quantity > vars.quantity
           ? `+${vars.quantity} ${order.productName} · ${order.quantity} au total`
           : `${order.quantity}× ${order.productName} ajouté`
       );
-      setFlashId(vars.productId);
-      window.setTimeout(() => setFlashId(null), 500);
-      refresh();
+      refresh(true);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: fail,
   });
 
   const act = useMutation({
@@ -203,23 +263,46 @@ export function JournalCoffeeCell({
           return mobileApi.rejectOrder(id);
       }
     },
-    onSuccess: (_res, { action }) => {
+    onMutate: async ({ id, action, quantity }) => {
       setConfirmingId(null);
+      const o = orders.find((x) => x.id === id);
+      if (!o) return;
+      if (action === "qty") patchStock(o.productId, o.quantite - (quantity ?? 1));
+      if (action === "reject" || action === "cancel") patchStock(o.productId, o.quantite);
+      await patchOrders((list) =>
+        list.map((x) =>
+          x.id !== id
+            ? x
+            : action === "qty"
+              ? { ...x, quantite: quantity ?? 1 }
+              : action === "pay" || action === "unpay"
+                ? { ...x, isPayed: action === "pay" }
+                : action === "confirm"
+                  ? { ...x, status: "CONFIRMED" }
+                  : { ...x, status: "CANCELLED" }
+        )
+      );
+    },
+    onSuccess: (_res, { action }) => {
       if (action === "reject") toast.message("Commande refusée · stock rendu");
       if (action === "cancel") toast.message("Commande annulée · stock rendu");
-      refresh();
+      refresh(action === "reject" || action === "cancel");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: fail,
   });
 
   const payAll = useMutation({
     mutationFn: (isPayed: boolean) =>
       mobileApi.payMemberDayOrders(memberId, isPayed, dateKey, journalId),
+    onMutate: async (isPayed) => {
+      const ids = new Set(orders.map((o) => o.id));
+      await patchOrders((list) => list.map((o) => (ids.has(o.id) ? { ...o, isPayed } : o)));
+    },
     onSuccess: (_res, isPayed) => {
       toast.success(isPayed ? "Tout est payé" : "Paiements annulés");
       refresh();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: fail,
   });
 
   useEffect(() => {
@@ -253,7 +336,8 @@ export function JournalCoffeeCell({
 
   if (!memberId && !anonymous) return badge;
 
-  const rowBusy = (id: string) => act.isPending && act.variables?.id === id;
+  const rowBusy = (id: string) =>
+    id.startsWith("tmp-") || (act.isPending && act.variables?.id === id);
 
   return (
     <div className="flex items-center gap-1">
@@ -386,14 +470,12 @@ export function JournalCoffeeCell({
                   <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
                     {filtered.map((p) => {
                       const out = p.stock < qty;
-                      const busy =
-                        add.isPending && add.variables?.productId === p.id;
                       const dealPrice = priceFor(p, qty);
                       return (
                         <button
                           key={p.id}
                           type="button"
-                          disabled={out || add.isPending}
+                          disabled={out}
                           onClick={() =>
                             add.mutate({ productId: p.id, quantity: qty })
                           }
@@ -415,12 +497,8 @@ export function JournalCoffeeCell({
                             ) : (
                               <Coffee className="h-6 w-6 text-muted-foreground/50" />
                             )}
-                            {busy ? (
-                              <div className="absolute inset-0 flex items-center justify-center bg-background/70">
-                                <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                              </div>
-                            ) : flashId === p.id ? (
-                              <div className="absolute inset-0 flex items-center justify-center bg-emerald-500/80">
+                            {flashId === p.id ? (
+                              <div className="absolute inset-0 flex items-center justify-center bg-emerald-500/80 animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none">
                                 <Check className="h-5 w-5 text-white" />
                               </div>
                             ) : null}
@@ -492,6 +570,8 @@ export function JournalCoffeeCell({
                         key={o.id}
                         className={cn(
                           "rounded-xl border bg-background p-2.5 shadow-sm transition",
+                          o.id.startsWith("tmp-") &&
+                            "animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none",
                           isPending && "border-amber-300",
                           busy && "opacity-60"
                         )}
@@ -625,11 +705,7 @@ export function JournalCoffeeCell({
                                   <Minus className="h-3 w-3" />
                                 </Button>
                                 <span className="w-6 text-center text-xs font-bold tabular-nums">
-                                  {busy && act.variables?.action === "qty" ? (
-                                    <Loader2 className="mx-auto h-3 w-3 animate-spin" />
-                                  ) : (
-                                    o.quantite
-                                  )}
+                                  {o.quantite}
                                 </span>
                                 <Button
                                   type="button"

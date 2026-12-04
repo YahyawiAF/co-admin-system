@@ -164,8 +164,8 @@ export class ProductsController {
     status: 200,
     description: 'List of all daily product',
   })
-  async findAllDailyProduct() {
-    return this.productsService.findAllDailyProduct();
+  async findAllDailyProduct(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.productsService.findAllDailyProduct({ from, to });
   }
 
   /** Produits › Ventes: confirmed sales, newest first, paginated, with totals. */
