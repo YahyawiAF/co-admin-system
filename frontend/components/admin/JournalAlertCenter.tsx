@@ -438,67 +438,143 @@ export function JournalAlertNavBell() {
   );
 }
 
-/** Compact strip under journal title — top urgent items. */
+/** Strip groups: what the admin has to do, by type. Stock lives in its own Journal card. */
+const STRIP_GROUPS: {
+  id: string;
+  label: string;
+  icon: typeof Wallet;
+  kinds: JournalAlertItem["kind"][];
+}[] = [
+  {
+    id: "argent",
+    label: "Argent",
+    icon: Wallet,
+    kinds: ["overtime_unpaid", "payment_remind_today", "payment_remind_tomorrow", "payment_remind_overdue"],
+  },
+  {
+    id: "temps",
+    label: "Temps",
+    icon: AlarmClock,
+    kinds: ["session_ending", "overstay", "tier_change_soon", "leaving_soon"],
+  },
+  { id: "abos", label: "Abonnements", icon: CreditCard, kinds: ["sub_expiring", "sub_today", "sub_expired"] },
+  { id: "demain", label: "Demain", icon: CalendarClock, kinds: ["reservation_tomorrow"] },
+];
+
+const ACTION_LABEL: Partial<Record<JournalAlertItem["kind"], string>> = {
+  overtime_unpaid: "Encaisser",
+  payment_remind_today: "Relancer",
+  payment_remind_tomorrow: "Relancer",
+  payment_remind_overdue: "Relancer",
+  overstay: "Voir",
+};
+
+const STRIP_MAX = 6;
+
+/** Journal strip: client alerts by type (tabs), each with its action button. */
 export function JournalAlertStrip() {
   const { setOpen } = useJournalAlerts();
-  const { alerts, counts } = useJournalAlertData();
+  const { alerts } = useJournalAlertData();
   const handleItem = useHandleAlertItem();
+  const [tab, setTab] = useState("all");
 
-  if (!counts.total) return null;
+  const clientAlerts = useMemo(() => alerts.filter((a) => a.kind !== "stock_out"), [alerts]);
+  if (!clientAlerts.length) return null;
 
-  const preview = alerts.slice(0, 4);
+  const inGroup = (id: string) =>
+    id === "all"
+      ? clientAlerts
+      : clientAlerts.filter((a) => STRIP_GROUPS.find((g) => g.id === id)!.kinds.includes(a.kind));
+  const shown = inGroup(tab);
+  const tabs = [{ id: "all", label: "Tout", icon: Bell }, ...STRIP_GROUPS].filter(
+    (g) => g.id === "all" || g.id === tab || inGroup(g.id).length
+  );
 
   return (
-    <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 px-4 py-3 dark:border-amber-900/50 dark:bg-amber-950/20">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-semibold text-amber-950 dark:text-amber-100">
-          <Bell className="h-4 w-4" />
-          Alertes
-          <Badge variant="secondary" className="h-5">
-            {counts.total}
-          </Badge>
-        </div>
+    <section className="min-w-0 rounded-xl border bg-card p-4 shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm font-bold">
+          <Bell className="h-4 w-4 text-amber-500" />
+          À faire maintenant
+        </p>
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          className="h-8 gap-1 text-amber-900"
+          className="h-8 gap-1 text-primary"
           onClick={() => setOpen(true)}
         >
           Tout voir
           <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {preview.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => handleItem(item)}
-            className={cn(
-              "inline-flex max-w-full items-center gap-1.5 rounded-full border bg-white/80 px-3 py-1 text-left text-xs transition-colors hover:bg-white dark:bg-background/80",
-              item.severity === "urgent" && "border-rose-300",
-              item.severity === "warning" && "border-amber-300",
-            )}
-          >
-            <AlertIcon kind={item.kind} />
-            <span className="truncate font-medium">{item.title}</span>
-            <span className="hidden text-muted-foreground sm:inline">
-              · {KIND_LABEL[item.kind]}
-            </span>
-          </button>
-        ))}
-        {counts.total > preview.length ? (
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            className="rounded-full border border-dashed px-3 py-1 text-xs text-muted-foreground hover:bg-white/60"
-          >
-            +{counts.total - preview.length} autres
-          </button>
-        ) : null}
+      <div className="-mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+        {tabs.map((g) => {
+          const on = tab === g.id;
+          const Icon = g.icon;
+          return (
+            <button
+              key={g.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setTab(g.id)}
+              className={cn(
+                "flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors duration-200",
+                on ? "border-primary bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:border-primary/40"
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {g.label}
+              <span className="tabular-nums opacity-70">{inGroup(g.id).length}</span>
+            </button>
+          );
+        })}
       </div>
-    </div>
+      <ul key={tab} className="mt-2 space-y-1.5">
+        {shown.slice(0, STRIP_MAX).map((item, i) => (
+          <li
+            key={item.id}
+            style={{ animationDelay: `${i * 30}ms` }}
+            className="animate-in fade-in-0 slide-in-from-top-1 fill-mode-both duration-200 motion-reduce:animate-none"
+          >
+            <div
+              className={cn(
+                "flex items-center gap-3 rounded-lg border border-l-4 px-3 py-1.5",
+                item.severity === "urgent"
+                  ? "border-l-rose-500"
+                  : item.severity === "warning"
+                    ? "border-l-amber-400"
+                    : "border-l-sky-400"
+              )}
+            >
+              <AlertIcon kind={item.kind} />
+              <p className="min-w-0 flex-1 truncate text-sm">
+                <span className="font-semibold">{item.title}</span>{" "}
+                <span className="text-muted-foreground">· {item.detail}</span>
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0 px-3 text-xs"
+                onClick={() => handleItem(item)}
+              >
+                {ACTION_LABEL[item.kind] ?? "Voir"}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {shown.length > STRIP_MAX ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="mt-2 w-full text-center text-xs text-muted-foreground hover:text-foreground"
+        >
+          +{shown.length - STRIP_MAX} autres · Tout voir
+        </button>
+      ) : null}
+    </section>
   );
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import {
@@ -8,11 +8,11 @@ import {
   Banknote,
   Check,
   Coffee,
-  LayoutGrid,
   Loader2,
   Minus,
   PackageX,
   Plus,
+  ShoppingCart,
   Receipt,
   Repeat,
   Search,
@@ -27,9 +27,9 @@ import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
   mobileApi,
   orderUnitPrice,
@@ -73,6 +73,10 @@ type Props = {
   people?: CafePerson[];
   /** Products of this person's last café day ("Comme d'habitude"). */
   habit?: string[];
+  /** Stock item that makes this product unavailable (empty ingredient), if any. */
+  missingItemOf?: (productId: string) => { id: string; name: string } | null;
+  /** Open the quick purchase for a stock item. */
+  onBuy?: (itemId: string) => void;
 };
 
 type OrderAction = "pay" | "unpay" | "confirm" | "reject" | "cancel" | "qty";
@@ -102,6 +106,8 @@ export function JournalCoffeeCell({
   popularity,
   people,
   habit: selfHabit,
+  missingItemOf,
+  onBuy,
 }: Props) {
   const queryClient = useQueryClient();
   const { connected } = useRealtime();
@@ -161,8 +167,6 @@ export function JournalCoffeeCell({
       ),
     [products, popularity]
   );
-  /** The 4 most sold products: big one-tap buttons in the bar. */
-  const favourites = useMemo(() => sorted.slice(0, 4), [sorted]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -192,6 +196,12 @@ export function JournalCoffeeCell({
   const unpaidAmount = unpaid.reduce((s, o) => s + lineAmount(o), 0);
   const pendingCount = orders.filter((o) => o.status === "PENDING").length;
   const allPaid = qtyTotal > 0 && unpaid.length === 0;
+  /** Slim bar: café still to collect from everyone today, and products out of stock. */
+  const dayDue = (people ?? []).reduce(
+    (s, p) => s + p.orders.filter((o) => !o.isPayed).reduce((t, o) => t + lineAmount(o), 0),
+    0
+  );
+  const outCount = products.filter((p) => p.stock < 1).length;
 
   const pickWho = (p: CafePerson) => {
     setWhoKey(p.key);
@@ -426,7 +436,7 @@ export function JournalCoffeeCell({
       if (e.key.toLowerCase() !== "c" || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = document.activeElement as HTMLElement | null;
       if (el && (/INPUT|TEXTAREA|SELECT/.test(el.tagName) || el.isContentEditable)) return;
-      if (document.querySelector("[role=dialog]")) return;
+      if (document.querySelector("[role=dialog][data-state=open]")) return;
       e.preventDefault();
       const counter = people?.find((p) => p.key === "passant");
       if (counter) pickWho(counter);
@@ -512,6 +522,26 @@ export function JournalCoffeeCell({
     </div>
   ) : null;
 
+  // The bar opens a large side panel (Journal table stays visible); row cells open a centred window.
+  const Title = trigger === "bar" ? SheetTitle : DialogTitle;
+  const frame = (content: ReactNode) =>
+    trigger === "bar" ? (
+      <Sheet open={open} onOpenChange={toggle}>
+        <SheetContent
+          side="right"
+          className="flex w-full flex-col gap-0 overflow-hidden p-0 data-[state=open]:duration-300 sm:max-w-[min(900px,94vw)]"
+        >
+          {content}
+        </SheetContent>
+      </Sheet>
+    ) : (
+      <Dialog open={open} onOpenChange={toggle}>
+        <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+          {content}
+        </DialogContent>
+      </Dialog>
+    );
+
   const paidSwitch = (
     <label className="flex shrink-0 items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
       Payé
@@ -522,98 +552,32 @@ export function JournalCoffeeCell({
   return (
     <div className={cn(trigger === "bar" ? "block" : "flex items-center gap-1")}>
       {trigger === "bar" ? (
-        <section className="rounded-xl border bg-card p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="flex items-center gap-2 text-sm font-bold">
-              <Coffee className="h-4 w-4 text-primary" />
+        <button
+          type="button"
+          onClick={() => toggle(true)}
+          className="flex w-full flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left shadow-sm transition-colors duration-200 hover:border-primary/40"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Coffee className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2 text-sm font-bold">
               Café rapide
               <kbd className="hidden rounded border bg-muted px-1.5 text-[10px] font-medium text-muted-foreground sm:inline">
                 C
               </kbd>
-            </p>
-            <div className="flex items-center gap-1 text-sm">
-              {qtyTotal ? (
-                <>
-                  <span className="text-muted-foreground">
-                    {isCounter ? "Comptoir" : cur.name.split(" ")[0]} · {qtyTotal} art.
-                  </span>
-                  {unpaidAmount > 0 ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="ml-1 h-8 bg-emerald-600 hover:bg-emerald-700"
-                      disabled={payAll.isPending}
-                      onClick={() => payAllNow(true)}
-                    >
-                      Encaisser {unpaidAmount.toFixed(1)} DT
-                    </Button>
-                  ) : (
-                    <span className="ml-1 font-semibold text-emerald-600">Tout payé</span>
-                  )}
-                  <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => toggle(true)}>
-                    Ticket
-                  </Button>
-                </>
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {dayDue > 0 ? (
+                <span className="font-semibold text-red-600">{dayDue.toFixed(1)} DT café à encaisser</span>
               ) : (
-                <span className="text-muted-foreground">Rien pour l’instant</span>
+                "Rien à encaisser"
               )}
-            </div>
-          </div>
-          <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            1 · Pour qui ?
-          </p>
-          <div className="mt-1.5">{chips}</div>
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              2 · Quoi ?
-            </p>
-            {paidSwitch}
-          </div>
-          <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-            {favourites.map((p) => {
-              const out = p.stock < 1;
-              const price = priceFor(p, 1);
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  disabled={out}
-                  onClick={() => addProduct(p.id, 1)}
-                  className={cn(
-                    "flex min-h-16 items-center gap-3 rounded-xl border bg-background px-3 py-2 text-left transition duration-200 disabled:cursor-not-allowed disabled:opacity-50",
-                    "hover:-translate-y-0.5 hover:border-primary hover:shadow-sm active:translate-y-0 motion-reduce:transform-none",
-                    flashId === p.id && "border-emerald-400 ring-2 ring-emerald-200"
-                  )}
-                >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary/10 text-primary">
-                    {flashId === p.id ? (
-                      <Check className="h-5 w-5 text-emerald-600 animate-in zoom-in-50 duration-150 motion-reduce:animate-none" />
-                    ) : p.img ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={p.img} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <Coffee className="h-5 w-5" />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">{p.name}</span>
-                    <span className="text-xs font-medium tabular-nums text-primary">
-                      {out ? "Rupture" : `${price.total.toFixed(1)} DT`}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => toggle(true)}
-              className="flex min-h-16 items-center justify-center gap-2 rounded-xl border border-dashed text-sm font-semibold text-muted-foreground transition-colors duration-200 hover:border-primary hover:text-foreground"
-            >
-              <LayoutGrid className="h-4 w-4" />
-              Autres produits
-            </button>
-          </div>
-        </section>
+              {outCount ? ` · ${outCount} produit${outCount > 1 ? "s" : ""} en rupture` : ""}
+            </span>
+          </span>
+          <span className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground">Ouvrir</span>
+        </button>
       ) : trigger === "button" ? (
         <Button
           type="button"
@@ -659,15 +623,15 @@ export function JournalCoffeeCell({
         </button>
       )}
 
-      <Dialog open={open} onOpenChange={toggle}>
-        <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
-          <DialogHeader className="shrink-0 border-b bg-muted/30 px-5 py-4">
+      {frame(
+        <>
+          <div className="shrink-0 border-b bg-muted/30 px-5 py-4">
             <div className="flex items-center gap-3 pr-6">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">
                 {isCounter ? <Store className="h-5 w-5" /> : initialsOf(cur.name)}
               </span>
               <div className="min-w-0 flex-1 text-left">
-                <DialogTitle className="truncate text-base">{title}</DialogTitle>
+                <Title className="truncate text-base">{title}</Title>
                 <p className="text-xs text-muted-foreground">
                   Café / boutique · {qtyTotal} article{qtyTotal > 1 ? "s" : ""}
                   {pendingCount ? ` · ${pendingCount} en attente` : ""}
@@ -683,7 +647,7 @@ export function JournalCoffeeCell({
                 </Badge>
               ) : null}
             </div>
-          </DialogHeader>
+          </div>
 
           <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_340px] md:overflow-hidden">
             {/* Add products */}
@@ -771,6 +735,23 @@ export function JournalCoffeeCell({
                     {filtered.map((p) => {
                       const out = p.stock < qty;
                       const dealPrice = priceFor(p, qty);
+                      const missing = out && onBuy ? missingItemOf?.(p.id) : null;
+                      if (missing) {
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => onBuy!(missing.id)}
+                            className="flex min-h-[5.5rem] flex-col justify-center gap-1 rounded-xl border border-dashed border-red-300 bg-red-50/50 px-3 text-left transition-colors duration-200 hover:bg-red-50 dark:border-red-900 dark:bg-red-950/20"
+                          >
+                            <span className="truncate text-xs font-semibold text-muted-foreground">{p.name}</span>
+                            <span className="flex items-center gap-1 text-[11px] font-semibold text-red-600">
+                              <ShoppingCart className="h-3 w-3 shrink-0" />
+                              Manque {missing.name} · Acheter
+                            </span>
+                          </button>
+                        );
+                      }
                       return (
                         <button
                           key={p.id}
@@ -1071,8 +1052,8 @@ export function JournalCoffeeCell({
               )
             ) : null}
           </div>
-        </DialogContent>
-      </Dialog>
+        </>
+      )}
     </div>
   );
 }
