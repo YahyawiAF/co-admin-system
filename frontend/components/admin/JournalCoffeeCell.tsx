@@ -685,9 +685,9 @@ export function JournalCoffeeCell({
             </div>
           </DialogHeader>
 
-          <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[1fr_340px] md:overflow-hidden">
+          <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_340px] md:overflow-hidden">
             {/* Add products */}
-            <section className="flex min-h-0 flex-col border-b md:border-b-0 md:border-r">
+            <section className="flex min-h-0 min-w-0 flex-col border-b md:border-b-0 md:border-r">
               {chips ? (
                 <div className="shrink-0 border-b px-4 py-3">
                   <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
