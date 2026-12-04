@@ -93,6 +93,8 @@ import { JournalEditSheet } from "@/components/admin/JournalEditSheet";
 import { AssignSeatDialog } from "@/components/admin/AssignSeatDialog";
 import { CheckInScanDialog } from "@/components/admin/CheckInScanDialog";
 import { JournalCoffeeCell, type CafePerson } from "@/components/admin/JournalCoffeeCell";
+import { JournalStockCard } from "@/components/admin/JournalStockCard";
+import { BuyDialog } from "@/components/admin/stock/BuyDialogs";
 import { MemberDetailSheet } from "@/components/admin/MemberDetailSheet";
 import { NewClientBadge } from "@/components/admin/NewClientPopup";
 import { MemberLedgerDialog } from "@/components/admin/MemberLedgerDialog";
@@ -113,6 +115,7 @@ import {
   pricesApi,
   dailyExpensesApi,
   productsApi,
+  stockApi,
 } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
 import {
@@ -365,6 +368,22 @@ export default function JournalClient() {
   const outOfStock = useMemo(
     () => (products ?? []).filter((p) => p.stock <= 0).map((p) => ({ id: p.id, name: p.name })),
     [products],
+  );
+
+  /** Stock articles (same cache as Produits): Stock card, quick purchase, « Manque X » in the café panel. */
+  const { data: stockOverview } = useQuery({
+    queryKey: ["stock-overview"],
+    queryFn: () => stockApi.overview(),
+    refetchInterval: 60_000,
+  });
+  const [buyItemId, setBuyItemId] = useState<string | null>(null);
+  const missingItemOf = useCallback(
+    (productId: string) => {
+      const p = stockOverview?.products.find((x) => x.id === productId);
+      const item = p?.limitedBy ? stockOverview?.items.find((i) => i.name === p.limitedBy) : undefined;
+      return item ? { id: item.id, name: item.name } : null;
+    },
+    [stockOverview]
   );
 
   /** The selected day's orders: small, refreshed after every café action. */
@@ -1406,9 +1425,9 @@ export default function JournalClient() {
         orders={counterOrders}
         popularity={productPopularity}
         people={cafePeople}
+        missingItemOf={missingItemOf}
+        onBuy={setBuyItemId}
       />
-
-      <JournalAlertStrip />
 
       <JournalReservationReminder
         date={selectedDate}
@@ -1419,16 +1438,16 @@ export default function JournalClient() {
         }}
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+        <Card className="px-3 py-2.5">
+          <CardHeader className="p-0 pb-0.5">
+            <CardTitle className="text-xs font-medium text-muted-foreground">
               Présents
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-1">
-            <div className="text-2xl font-bold">{present}</div>
-            <p className="text-xs text-muted-foreground">
+          <CardContent className="space-y-0.5 p-0">
+            <div className="text-xl font-extrabold tabular-nums">{present}</div>
+            <p className="text-[11px] text-muted-foreground">
               {arrived} venu{arrived > 1 ? "s" : ""} · {leftCount} parti
               {leftCount > 1 ? "s" : ""}
             </p>
@@ -1460,34 +1479,34 @@ export default function JournalClient() {
           },
           { label: "Impayés", value: String(unpaid), href: "/impayes" },
         ].map((k) => (
-          <Card key={k.label}>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
+          <Card key={k.label} className="px-3 py-2.5">
+            <CardHeader className="p-0 pb-0.5">
+              <CardTitle className="text-xs font-medium text-muted-foreground">
                 {k.label}
               </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-0">
               {"href" in k && k.href ? (
-                <Link href={k.href} className="text-2xl font-bold hover:underline">
+                <Link href={k.href} className="text-xl font-extrabold tabular-nums hover:underline">
                   {k.value}
                 </Link>
               ) : (
-                <div className="text-2xl font-bold">{k.value}</div>
+                <div className="text-xl font-extrabold tabular-nums">{k.value}</div>
               )}
               {"hint" in k && k.hint ? (
-                <p className="mt-1 text-xs text-muted-foreground">{k.hint}</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{k.hint}</p>
               ) : null}
             </CardContent>
           </Card>
         ))}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
+        <Card className="px-3 py-2.5">
+          <CardHeader className="p-0 pb-0.5">
+            <CardTitle className="text-xs font-medium text-muted-foreground">
               Places libres
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2">
-            <div className="text-2xl font-bold">
+          <CardContent className="space-y-1.5 p-0">
+            <div className="text-xl font-extrabold tabular-nums">
               {capacity ? String(free) : "—"}
             </div>
             {capacity ? (
@@ -1502,21 +1521,21 @@ export default function JournalClient() {
                         : undefined
                   }
                 />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-[11px] text-muted-foreground">
                   {occupied}/{capacity} occupées · {occupancyPct}%
                 </p>
               </>
             ) : null}
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
+        <Card className="px-3 py-2.5">
+          <CardHeader className="p-0 pb-0.5">
+            <CardTitle className="text-xs font-medium text-muted-foreground">
               Overflow
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
+          <CardContent className="p-0">
+            <div className="text-xl font-extrabold tabular-nums">
               {occupancy?.overflowCapacity != null
                 ? `${overflowOcc}/${occupancy.overflowCapacity}`
                 : "—"}
@@ -1524,6 +1543,24 @@ export default function JournalClient() {
           </CardContent>
         </Card>
       </div>
+
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <JournalAlertStrip />
+        <JournalStockCard overview={stockOverview} onBuy={setBuyItemId} />
+      </div>
+      {stockOverview ? (
+        <BuyDialog
+          open={!!buyItemId}
+          onOpenChange={(o) => !o && setBuyItemId(null)}
+          overview={stockOverview}
+          preselect={buyItemId}
+          edit={null}
+          onDone={() => {
+            queryClient.invalidateQueries({ queryKey: ["stock-overview"] });
+            queryClient.invalidateQueries({ queryKey: ["products"] });
+          }}
+        />
+      ) : null}
 
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">
