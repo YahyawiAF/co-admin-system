@@ -1148,8 +1148,13 @@ export const caisseApi = {
 };
 
 export const dailyProductsApi = {
-  list() {
-    return http.get<DailyProduct[]>("/products/daily/all");
+  /** `from`/`to`: ISO dates (to exclusive). Products come without their photo. */
+  list(range: { from?: string; to?: string } = {}) {
+    const q = new URLSearchParams();
+    if (range.from) q.set("from", range.from);
+    if (range.to) q.set("to", range.to);
+    const qs = q.toString();
+    return http.get<DailyProduct[]>(`/products/daily/all${qs ? `?${qs}` : ""}`);
   },
   create(data: { productId: string; quantite: number; date?: string }) {
     return http.post<DailyProduct>("/products/daily", data);

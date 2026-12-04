@@ -14,6 +14,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { API_BASE_URL } from "@/lib/api/httpClient";
 import { queryKeys } from "@/lib/query-client";
 import type { VisitRequest } from "@/lib/types";
+import type { Product } from "@/lib/api/resources";
 
 type RealtimeContextValue = {
   socket: Socket | null;
@@ -307,11 +308,21 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         ["visitor-day"],
       ]);
     });
-    s.on("product_updated", () => {
-      debouncedInvalidate(qcRef.current, [
-        ["mobile-products"],
-        ["products"],
-      ]);
+    s.on("product_updated", (p?: { productId?: string; stock?: number }) => {
+      const qc = qcRef.current;
+      debouncedInvalidate(qc, [["mobile-products"]]);
+      // Stock change of a known product: patch it in place instead of reloading every product photo.
+      // shortcut: a rename from another screen shows after the list goes stale (60 s), reload it here if that matters.
+      const known =
+        typeof p?.stock === "number" &&
+        qc.getQueryData<Product[]>(["products"])?.some((x) => x.id === p.productId);
+      if (known) {
+        qc.setQueriesData<Product[]>({ queryKey: ["products"] }, (old) =>
+          old?.map((x) => (x.id === p!.productId ? { ...x, stock: p!.stock as number } : x))
+        );
+      } else {
+        debouncedInvalidate(qc, [["products"]]);
+      }
     });
 
     setSocket(s);
