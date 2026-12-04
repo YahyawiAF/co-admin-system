@@ -92,7 +92,7 @@ import { MemberRewardsBadges } from "@/components/admin/MemberRewardsBadges";
 import { JournalEditSheet } from "@/components/admin/JournalEditSheet";
 import { AssignSeatDialog } from "@/components/admin/AssignSeatDialog";
 import { CheckInScanDialog } from "@/components/admin/CheckInScanDialog";
-import { JournalCoffeeCell } from "@/components/admin/JournalCoffeeCell";
+import { JournalCoffeeCell, type CafePerson } from "@/components/admin/JournalCoffeeCell";
 import { MemberDetailSheet } from "@/components/admin/MemberDetailSheet";
 import { NewClientBadge } from "@/components/admin/NewClientPopup";
 import { MemberLedgerDialog } from "@/components/admin/MemberLedgerDialog";
@@ -572,6 +572,19 @@ export default function JournalClient() {
     }
     return map;
   }, [pastOrders]);
+  /** Each member's products on their last café day before this one ("Comme d'habitude"). */
+  const cafeHabit = useMemo(() => {
+    const last = new Map<string, { day: string; ids: string[] }>();
+    for (const dp of pastOrders) {
+      const mid = dp.memberId || dp.externalRef;
+      const day = (dp.date || dp.createdAt || "").slice(0, 10);
+      if (!mid || !day || dp.status === "CANCELLED") continue;
+      const seen = last.get(mid);
+      if (!seen || day > seen.day) last.set(mid, { day, ids: [dp.productId] });
+      else if (day === seen.day && !seen.ids.includes(dp.productId)) seen.ids.push(dp.productId);
+    }
+    return last;
+  }, [pastOrders]);
 
   const orderMoney = (orders: { unitPrice?: number | null; quantite: number; product?: { sellingPrice?: number | null } | null }[]) =>
     orders.reduce((sum, order) => sum + orderUnitPrice(order) * (order.quantite || 0), 0);
@@ -595,6 +608,32 @@ export default function JournalClient() {
   };
 
   const rows = useMemo(() => data?.data ?? [], [data?.data]);
+
+  /** Who can get a café: the counter + everyone present (chips in the café bar and window). */
+  const cafePeople = useMemo(() => {
+    const list: CafePerson[] = [
+      { key: "passant", memberId: null, journalId: null, name: "Passant", orders: counterOrders },
+    ];
+    const seen = new Set<string>();
+    for (const row of rows) {
+      if (!isActiveVisit(row)) continue;
+      const anon = isAnonymousVisit(row);
+      const mid = anon ? null : row.memberID || memberOf(row)?.id || null;
+      if (!mid && !(anon && !row.memberID && !row.isReservation)) continue;
+      const key = mid ?? `v:${row.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        key,
+        memberId: mid,
+        journalId: row.id,
+        name: visitorLabel(row),
+        orders: (mid ? coffeeByMember.get(mid) : coffeeByVisit.get(row.id)) || [],
+        habit: mid ? cafeHabit.get(mid)?.ids : undefined,
+      });
+    }
+    return list;
+  }, [rows, counterOrders, coffeeByMember, coffeeByVisit, cafeHabit]);
 
   const presentMemberIds = useMemo(
     () => rows.filter(isActiveVisit).map((r) => r.memberID || ""),
@@ -1287,6 +1326,7 @@ export default function JournalClient() {
             dateKey={selectedDayKey}
             orders={counterOrders}
             popularity={productPopularity}
+            people={cafePeople}
           />
           <Button
             variant="outline"
@@ -1355,6 +1395,18 @@ export default function JournalClient() {
           </AlertDialog>
         </div>
       </div>
+
+      <JournalCoffeeCell
+        trigger="bar"
+        anonymous
+        memberId={null}
+        journalId={null}
+        memberName="Café comptoir (passant)"
+        dateKey={selectedDayKey}
+        orders={counterOrders}
+        popularity={productPopularity}
+        people={cafePeople}
+      />
 
       <JournalAlertStrip />
 
@@ -1939,6 +1991,8 @@ export default function JournalClient() {
                                   : coffeeByVisit.get(row.id)) || []
                               }
                               popularity={productPopularity}
+                              people={cafePeople}
+                              habit={mid ? cafeHabit.get(mid)?.ids : undefined}
                             />
                           );
                         })()}

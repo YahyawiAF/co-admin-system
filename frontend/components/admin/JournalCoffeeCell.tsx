@@ -5,14 +5,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import {
   Ban,
+  Banknote,
   Check,
   Coffee,
+  LayoutGrid,
   Loader2,
   Minus,
   PackageX,
   Plus,
   Receipt,
+  Repeat,
   Search,
+  Store,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -37,6 +41,19 @@ import {
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import { cn } from "@/lib/utils";
 
+/** Someone who can get a café today: the counter ("passant") or a present visitor. */
+export type CafePerson = {
+  key: string;
+  memberId: string | null;
+  /** Visit the orders belong to; null = counter sale. */
+  journalId: string | null;
+  name: string;
+  /** Their non-cancelled orders for the journal day. */
+  orders: DailyProduct[];
+  /** Products of their last café day before today ("Comme d'habitude"). */
+  habit?: string[];
+};
+
 type Props = {
   memberId: string | null;
   memberName: string;
@@ -44,17 +61,26 @@ type Props = {
   journalId: string | null;
   /** Allow adding without a member (anonymous visit or counter sale). */
   anonymous?: boolean;
-  /** "button" = toolbar trigger for counter sales instead of the table cell. */
-  trigger?: "cell" | "button";
+  /** "button" = toolbar trigger for counter sales; "bar" = the quick café bar on the Journal. */
+  trigger?: "cell" | "button" | "bar";
   /** Local yyyy-MM-dd of the journal day (for "mark paid"). */
   dateKey: string;
   /** This member's non-cancelled orders for the journal day. */
   orders: DailyProduct[];
   /** productId → times ordered recently (most used first). */
   popularity: Map<string, number>;
+  /** Everyone present today: chips to switch who the café is for. */
+  people?: CafePerson[];
+  /** Products of this person's last café day ("Comme d'habitude"). */
+  habit?: string[];
 };
 
 type OrderAction = "pay" | "unpay" | "confirm" | "reject" | "cancel" | "qty";
+
+/** Counter sales are paid on the spot; members keep the last choice made this session. */
+let lastMemberPaid = false;
+const paidDefault = (memberId: string | null, journalId: string | null) =>
+  !memberId && !journalId ? true : lastMemberPaid;
 
 function initialsOf(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -66,30 +92,47 @@ const lineAmount = (o: DailyProduct) => orderUnitPrice(o) * (o.quantite || 0);
 
 /** Café column: today's count + a dialog to add / pay / refuse / cancel the member's orders. */
 export function JournalCoffeeCell({
-  memberId,
+  memberId: selfMemberId,
   memberName,
-  journalId,
+  journalId: selfJournalId,
   anonymous = false,
   trigger = "cell",
   dateKey,
-  orders,
+  orders: selfOrders,
   popularity,
+  people,
+  habit: selfHabit,
 }: Props) {
   const queryClient = useQueryClient();
   const { connected } = useRealtime();
+  const selfKey = selfMemberId ?? (selfJournalId ? `v:${selfJournalId}` : "passant");
   const [open, setOpen] = useState(false);
+  const [whoKey, setWhoKey] = useState(selfKey);
   const [query, setQuery] = useState("");
   const [qty, setQty] = useState(1);
-  const [paidNow, setPaidNow] = useState(false);
+  const [paidNow, setPaidNow] = useState(() => paidDefault(selfMemberId, selfJournalId));
   const [flashId, setFlashId] = useState<string | null>(null);
-  /** Order awaiting a second click to confirm cancel / refuse. */
+  /** Pending order awaiting a second click to confirm refusal. */
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  /** Who the café is for right now: a chip picked in the bar / window, else this cell's own person. */
+  const cur: CafePerson = people?.find((p) => p.key === whoKey) ?? {
+    key: selfKey,
+    memberId: selfMemberId,
+    journalId: selfJournalId,
+    name: memberName,
+    orders: selfOrders,
+    habit: selfHabit,
+  };
+  const { memberId, journalId, orders } = cur;
+  const isCounter = !memberId && !journalId;
+  const title = isCounter ? "Café comptoir (passant)" : cur.name;
 
   const { data: products = [] } = useQuery({
     queryKey: ["products"],
     queryFn: () => productsApi.list(),
-    enabled: open,
+    enabled: open || trigger === "bar",
     staleTime: 60_000,
   });
 
@@ -97,7 +140,7 @@ export function JournalCoffeeCell({
   const { data: cafePrices = [] } = useQuery({
     queryKey: ["cafe-prices", memberId, journalId],
     queryFn: () => promotionsApi.cafePrices({ memberId, journalId }),
-    enabled: open && (!!memberId || !!journalId),
+    enabled: (open || trigger === "bar") && (!!memberId || !!journalId),
     staleTime: 15_000,
   });
   const dealOf = useMemo(() => new Map(cafePrices.map((c) => [c.productId, c])), [cafePrices]);
@@ -118,6 +161,8 @@ export function JournalCoffeeCell({
       ),
     [products, popularity]
   );
+  /** The 4 most sold products: big one-tap buttons in the bar. */
+  const favourites = useMemo(() => sorted.slice(0, 4), [sorted]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -133,6 +178,14 @@ export function JournalCoffeeCell({
     [orders]
   );
 
+  const habitProducts = useMemo(
+    () =>
+      (cur.habit ?? [])
+        .map((id) => products.find((p) => p.id === id))
+        .filter((p): p is Product => !!p && p.stock > 0),
+    [cur.habit, products]
+  );
+
   const qtyTotal = orders.reduce((s, o) => s + (o.quantite || 0), 0);
   const total = orders.reduce((s, o) => s + lineAmount(o), 0);
   const unpaid = orders.filter((o) => !o.isPayed);
@@ -140,14 +193,29 @@ export function JournalCoffeeCell({
   const pendingCount = orders.filter((o) => o.status === "PENDING").length;
   const allPaid = qtyTotal > 0 && unpaid.length === 0;
 
+  const pickWho = (p: CafePerson) => {
+    setWhoKey(p.key);
+    setPaidNow(paidDefault(p.memberId, p.journalId));
+    setConfirmingId(null);
+  };
+  const changePaid = (next: boolean) => {
+    setPaidNow(next);
+    if (!isCounter) lastMemberPaid = next;
+  };
+
   const toggle = (next: boolean) => {
     setOpen(next);
     if (!next) {
       setQuery("");
       setQty(1);
-      setPaidNow(false);
       setConfirmingId(null);
+      // The bar keeps its chosen person; a row cell goes back to its own.
+      if (trigger !== "bar") setWhoKey(selfKey);
     } else {
+      if (trigger !== "bar") {
+        setWhoKey(selfKey);
+        setPaidNow(paidDefault(selfMemberId, selfJournalId));
+      }
       window.setTimeout(() => searchRef.current?.focus(), 80);
     }
   };
@@ -179,16 +247,25 @@ export function JournalCoffeeCell({
     queryClient.invalidateQueries({ queryKey: ["products"] });
   };
 
+  type AddVars = {
+    productId: string;
+    quantity: number;
+    isPayed: boolean;
+    memberId: string | null;
+    journalId: string | null;
+    orders: DailyProduct[];
+    firstName: string;
+  };
   const add = useMutation({
-    mutationFn: (vars: { productId: string; quantity: number }) =>
+    mutationFn: (vars: AddVars) =>
       mobileApi.adminCreateOrder({
-        memberId: memberId ?? undefined,
+        memberId: vars.memberId ?? undefined,
         productId: vars.productId,
         quantity: vars.quantity,
-        isPayed: paidNow,
-        journalId,
+        isPayed: vars.isPayed,
+        journalId: vars.journalId,
       }),
-    onMutate: async ({ productId, quantity }) => {
+    onMutate: async ({ productId, quantity, isPayed, memberId, journalId, orders }) => {
       const p = products.find((x) => x.id === productId);
       if (!p) return;
       setFlashId(productId);
@@ -202,7 +279,7 @@ export function JournalCoffeeCell({
             (o) =>
               o.productId === productId &&
               o.status === "CONFIRMED" &&
-              !!o.isPayed === paidNow &&
+              !!o.isPayed === isPayed &&
               o.unitPrice == null
           );
       const now = new Date().toISOString();
@@ -217,7 +294,7 @@ export function JournalCoffeeCell({
                 quantite: quantity,
                 product: p,
                 status: "CONFIRMED",
-                isPayed: paidNow,
+                isPayed,
                 memberId,
                 externalRef: memberId,
                 journalId,
@@ -231,14 +308,30 @@ export function JournalCoffeeCell({
     },
     onSuccess: (order, vars) => {
       toast.success(
-        order.quantity > vars.quantity
-          ? `+${vars.quantity} ${order.productName} · ${order.quantity} au total`
-          : `${order.quantity}× ${order.productName} ajouté`
+        `+${vars.quantity} ${order.productName} · ${vars.firstName}${vars.isPayed ? " · payé" : ""}`,
+        {
+          action: {
+            label: "Annuler",
+            // Same line grew: shrink it back; new line: quantity 0 cancels it and restocks.
+            onClick: () =>
+              act.mutate({ id: order.id, action: "qty", quantity: order.quantity - vars.quantity }),
+          },
+        }
       );
       refresh(true);
     },
     onError: fail,
   });
+  const addProduct = (productId: string, quantity = qty) =>
+    add.mutate({
+      productId,
+      quantity,
+      isPayed: paidNow,
+      memberId,
+      journalId,
+      orders,
+      firstName: isCounter ? "Passant" : cur.name.split(" ")[0],
+    });
 
   const act = useMutation({
     mutationFn: ({
@@ -273,7 +366,7 @@ export function JournalCoffeeCell({
         list.map((x) =>
           x.id !== id
             ? x
-            : action === "qty"
+            : action === "qty" && (quantity ?? 1) > 0
               ? { ...x, quantite: quantity ?? 1 }
               : action === "pay" || action === "unpay"
                 ? { ...x, isPayed: action === "pay" }
@@ -283,38 +376,65 @@ export function JournalCoffeeCell({
         )
       );
     },
-    onSuccess: (_res, { action }) => {
+    onSuccess: (_res, { action, quantity }) => {
       if (action === "reject") toast.message("Commande refusée · stock rendu");
-      if (action === "cancel") toast.message("Commande annulée · stock rendu");
-      refresh(action === "reject" || action === "cancel");
+      refresh(action === "reject" || action === "cancel" || (action === "qty" && !quantity));
     },
     onError: fail,
   });
 
+  /** Remove a confirmed line at once; the toast can put it back. */
+  const removeLine = (o: DailyProduct) => {
+    act.mutate({ id: o.id, action: "cancel" });
+    toast.message(`${o.product?.name || "Produit"} retiré · stock rendu`, {
+      action: {
+        label: "Annuler",
+        onClick: () =>
+          add.mutate({
+            productId: o.productId,
+            quantity: o.quantite,
+            isPayed: !!o.isPayed,
+            memberId,
+            journalId,
+            orders: [],
+            firstName: isCounter ? "Passant" : cur.name.split(" ")[0],
+          }),
+      },
+    });
+  };
+
   const payAll = useMutation({
-    mutationFn: (isPayed: boolean) =>
-      mobileApi.payMemberDayOrders(memberId, isPayed, dateKey, journalId),
-    onMutate: async (isPayed) => {
-      const ids = new Set(orders.map((o) => o.id));
-      await patchOrders((list) => list.map((o) => (ids.has(o.id) ? { ...o, isPayed } : o)));
+    mutationFn: (vars: { isPayed: boolean; memberId: string | null; journalId: string | null; ids: string[] }) =>
+      mobileApi.payMemberDayOrders(vars.memberId, vars.isPayed, dateKey, vars.journalId),
+    onMutate: async ({ isPayed, ids }) => {
+      const set = new Set(ids);
+      await patchOrders((list) => list.map((o) => (set.has(o.id) ? { ...o, isPayed } : o)));
     },
-    onSuccess: (_res, isPayed) => {
+    onSuccess: (_res, { isPayed }) => {
       toast.success(isPayed ? "Tout est payé" : "Paiements annulés");
       refresh();
     },
     onError: fail,
   });
+  const payAllNow = (isPayed: boolean) =>
+    payAll.mutate({ isPayed, memberId, journalId, ids: orders.map((o) => o.id) });
 
+  // Bar only: "C" anywhere on the Journal opens the counter café.
   useEffect(() => {
-    if (!open) return;
+    if (trigger !== "bar") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Enter" && filtered.length === 1 && !add.isPending) {
-        add.mutate({ productId: filtered[0].id, quantity: qty });
-      }
+      if (e.key.toLowerCase() !== "c" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (/INPUT|TEXTAREA|SELECT/.test(el.tagName) || el.isContentEditable)) return;
+      if (document.querySelector("[role=dialog]")) return;
+      e.preventDefault();
+      const counter = people?.find((p) => p.key === "passant");
+      if (counter) pickWho(counter);
+      toggle(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, filtered, add, qty]);
+  });
 
   const badge = qtyTotal ? (
     <span
@@ -334,14 +454,167 @@ export function JournalCoffeeCell({
     <span className="text-muted-foreground">—</span>
   );
 
-  if (!memberId && !anonymous) return badge;
+  if (trigger === "cell" && !selfMemberId && !anonymous) return badge;
 
   const rowBusy = (id: string) =>
     id.startsWith("tmp-") || (act.isPending && act.variables?.id === id);
 
+  // The bar always shows its chips (Passant at least); the window only when there is a choice.
+  const chips = (people ?? []).length > (trigger === "bar" ? 0 : 1) ? (
+    <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+      {people!.map((p) => {
+        const active = p.key === cur.key;
+        const due = p.orders.filter((o) => !o.isPayed).reduce((s, o) => s + lineAmount(o), 0);
+        const counter = !p.memberId && !p.journalId;
+        return (
+          <button
+            key={p.key}
+            type="button"
+            aria-pressed={active}
+            onClick={() => pickWho(p)}
+            className={cn(
+              "flex min-h-11 shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-sm transition-colors duration-200",
+              active
+                ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                : "bg-background hover:border-primary/40"
+            )}
+          >
+            <span
+              className={cn(
+                "flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold",
+                active
+                  ? "bg-white/20"
+                  : counter
+                    ? "bg-amber-100 text-amber-700"
+                    : "bg-primary/10 text-primary"
+              )}
+            >
+              {counter ? <Store className="h-4 w-4" /> : initialsOf(p.name)}
+            </span>
+            <span className="max-w-[8rem] truncate font-semibold">
+              {counter ? "Passant" : p.name.split(" ")[0]}
+            </span>
+            {due > 0 ? (
+              <span
+                className={cn(
+                  "rounded-full px-1.5 text-[10px] font-bold tabular-nums",
+                  active ? "bg-white/25" : "bg-red-100 text-red-700"
+                )}
+              >
+                {due.toFixed(1)}
+              </span>
+            ) : p.orders.length ? (
+              <Check className={cn("h-3.5 w-3.5", !active && "text-emerald-600")} />
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
+  const paidSwitch = (
+    <label className="flex shrink-0 items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
+      Payé
+      <Switch checked={paidNow} onCheckedChange={changePaid} />
+    </label>
+  );
+
   return (
-    <div className="flex items-center gap-1">
-      {trigger === "button" ? (
+    <div className={cn(trigger === "bar" ? "block" : "flex items-center gap-1")}>
+      {trigger === "bar" ? (
+        <section className="rounded-xl border bg-card p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-sm font-bold">
+              <Coffee className="h-4 w-4 text-primary" />
+              Café rapide
+              <kbd className="hidden rounded border bg-muted px-1.5 text-[10px] font-medium text-muted-foreground sm:inline">
+                C
+              </kbd>
+            </p>
+            <div className="flex items-center gap-1 text-sm">
+              {qtyTotal ? (
+                <>
+                  <span className="text-muted-foreground">
+                    {isCounter ? "Comptoir" : cur.name.split(" ")[0]} · {qtyTotal} art.
+                  </span>
+                  {unpaidAmount > 0 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="ml-1 h-8 bg-emerald-600 hover:bg-emerald-700"
+                      disabled={payAll.isPending}
+                      onClick={() => payAllNow(true)}
+                    >
+                      Encaisser {unpaidAmount.toFixed(1)} DT
+                    </Button>
+                  ) : (
+                    <span className="ml-1 font-semibold text-emerald-600">Tout payé</span>
+                  )}
+                  <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => toggle(true)}>
+                    Ticket
+                  </Button>
+                </>
+              ) : (
+                <span className="text-muted-foreground">Rien pour l’instant</span>
+              )}
+            </div>
+          </div>
+          <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            1 · Pour qui ?
+          </p>
+          <div className="mt-1.5">{chips}</div>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              2 · Quoi ?
+            </p>
+            {paidSwitch}
+          </div>
+          <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+            {favourites.map((p) => {
+              const out = p.stock < 1;
+              const price = priceFor(p, 1);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  disabled={out}
+                  onClick={() => addProduct(p.id, 1)}
+                  className={cn(
+                    "flex min-h-16 items-center gap-3 rounded-xl border bg-background px-3 py-2 text-left transition duration-200 disabled:cursor-not-allowed disabled:opacity-50",
+                    "hover:-translate-y-0.5 hover:border-primary hover:shadow-sm active:translate-y-0 motion-reduce:transform-none",
+                    flashId === p.id && "border-emerald-400 ring-2 ring-emerald-200"
+                  )}
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary/10 text-primary">
+                    {flashId === p.id ? (
+                      <Check className="h-5 w-5 text-emerald-600 animate-in zoom-in-50 duration-150 motion-reduce:animate-none" />
+                    ) : p.img ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.img} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <Coffee className="h-5 w-5" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{p.name}</span>
+                    <span className="text-xs font-medium tabular-nums text-primary">
+                      {out ? "Rupture" : `${price.total.toFixed(1)} DT`}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => toggle(true)}
+              className="flex min-h-16 items-center justify-center gap-2 rounded-xl border border-dashed text-sm font-semibold text-muted-foreground transition-colors duration-200 hover:border-primary hover:text-foreground"
+            >
+              <LayoutGrid className="h-4 w-4" />
+              Autres produits
+            </button>
+          </div>
+        </section>
+      ) : trigger === "button" ? (
         <Button
           type="button"
           variant="outline"
@@ -364,39 +637,37 @@ export function JournalCoffeeCell({
           ) : null}
         </Button>
       ) : (
-        <>
-          <button
-            type="button"
-            className="rounded px-0.5 hover:bg-muted"
-            onClick={() => toggle(true)}
-            title="Voir les commandes"
-          >
-            {badge}
-          </button>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className="h-6 w-6 text-muted-foreground hover:text-foreground"
-            title="Ajouter / gérer les commandes"
-            onClick={() => toggle(true)}
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </Button>
-        </>
+        <button
+          type="button"
+          onClick={() => toggle(true)}
+          aria-label={`Café de ${memberName}`}
+          className={cn(
+            "flex min-h-11 w-full min-w-[9rem] items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold transition-colors duration-200 hover:bg-muted",
+            !qtyTotal ? "text-muted-foreground" : allPaid ? "text-emerald-600" : "text-red-600"
+          )}
+        >
+          <Coffee className="h-4 w-4 shrink-0" />
+          <span className="tabular-nums">
+            {qtyTotal
+              ? `${qtyTotal}× · ${allPaid ? "payé" : `${unpaidAmount.toFixed(1)} DT à payer`}`
+              : "Ajouter"}
+          </span>
+          {pendingCount ? (
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" title="Commande en attente" />
+          ) : null}
+          <Plus className="ml-auto h-3.5 w-3.5 text-muted-foreground" />
+        </button>
       )}
 
       <Dialog open={open} onOpenChange={toggle}>
-        <DialogContent className="flex max-h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+        <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
           <DialogHeader className="shrink-0 border-b bg-muted/30 px-5 py-4">
             <div className="flex items-center gap-3 pr-6">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">
-                {initialsOf(memberName)}
+                {isCounter ? <Store className="h-5 w-5" /> : initialsOf(cur.name)}
               </span>
               <div className="min-w-0 flex-1 text-left">
-                <DialogTitle className="truncate text-base">
-                  {memberName}
-                </DialogTitle>
+                <DialogTitle className="truncate text-base">{title}</DialogTitle>
                 <p className="text-xs text-muted-foreground">
                   Café / boutique · {qtyTotal} article{qtyTotal > 1 ? "s" : ""}
                   {pendingCount ? ` · ${pendingCount} en attente` : ""}
@@ -414,9 +685,17 @@ export function JournalCoffeeCell({
             </div>
           </DialogHeader>
 
-          <div className="grid min-h-0 flex-1 md:grid-cols-[1fr_340px]">
+          <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[1fr_340px] md:overflow-hidden">
             {/* Add products */}
             <section className="flex min-h-0 flex-col border-b md:border-b-0 md:border-r">
+              {chips ? (
+                <div className="shrink-0 border-b px-4 py-3">
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Pour qui ?
+                  </p>
+                  {chips}
+                </div>
+              ) : null}
               <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-3">
                 <div className="relative min-w-[150px] flex-1">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -424,8 +703,15 @@ export function JournalCoffeeCell({
                     ref={searchRef}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Rechercher un produit…"
-                    className="h-8 pl-8 text-sm"
+                    onKeyDown={(e) => {
+                      const first = filtered.find((p) => p.stock >= qty);
+                      if (e.key === "Enter" && query.trim() && first && !add.isPending) {
+                        e.preventDefault();
+                        addProduct(first.id);
+                      }
+                    }}
+                    placeholder="Rechercher… (Entrée = 1er résultat)"
+                    className="h-9 pl-8 text-sm"
                   />
                 </div>
                 <div className="flex shrink-0 items-center gap-0.5 rounded-lg border bg-background p-0.5">
@@ -433,7 +719,7 @@ export function JournalCoffeeCell({
                     type="button"
                     size="icon"
                     variant="ghost"
-                    className="h-7 w-7"
+                    className="h-8 w-8"
                     disabled={qty <= 1}
                     onClick={() => setQty((q) => Math.max(1, q - 1))}
                   >
@@ -446,19 +732,33 @@ export function JournalCoffeeCell({
                     type="button"
                     size="icon"
                     variant="ghost"
-                    className="h-7 w-7"
+                    className="h-8 w-8"
                     onClick={() => setQty((q) => Math.min(20, q + 1))}
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </Button>
                 </div>
-                <label className="flex shrink-0 items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
-                  Payé
-                  <Switch checked={paidNow} onCheckedChange={setPaidNow} />
-                </label>
+                {paidSwitch}
               </div>
 
-              <div className="min-h-[220px] flex-1 overflow-y-auto px-4 py-3">
+              <div className="min-h-[220px] flex-1 space-y-3 px-4 py-3 md:overflow-y-auto">
+                {habitProducts.length ? (
+                  <button
+                    type="button"
+                    disabled={add.isPending}
+                    onClick={() => habitProducts.forEach((p) => addProduct(p.id, 1))}
+                    className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-3 text-left transition-colors duration-200 hover:bg-primary/10"
+                  >
+                    <Repeat className="h-5 w-5 shrink-0 text-primary" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold">Comme d’habitude</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {habitProducts.map((p) => p.name).join(" + ")} ·{" "}
+                        {habitProducts.reduce((s, p) => s + priceFor(p, 1).total, 0).toFixed(1)} DT
+                      </span>
+                    </span>
+                  </button>
+                ) : null}
                 {filtered.length === 0 ? (
                   <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
                     <PackageX className="h-7 w-7 text-muted-foreground/60" />
@@ -476,12 +776,10 @@ export function JournalCoffeeCell({
                           key={p.id}
                           type="button"
                           disabled={out}
-                          onClick={() =>
-                            add.mutate({ productId: p.id, quantity: qty })
-                          }
+                          onClick={() => addProduct(p.id)}
                           className={cn(
                             "group relative flex flex-col overflow-hidden rounded-xl border text-left transition disabled:cursor-not-allowed disabled:opacity-50",
-                            "hover:-translate-y-0.5 hover:border-primary hover:shadow-sm active:translate-y-0 active:shadow-none",
+                            "hover:-translate-y-0.5 hover:border-primary hover:shadow-sm active:translate-y-0 active:shadow-none motion-reduce:transform-none",
                             flashId === p.id &&
                               "border-emerald-400 ring-2 ring-emerald-200"
                           )}
@@ -553,7 +851,7 @@ export function JournalCoffeeCell({
                 <p className="text-sm font-semibold">Ticket du jour</p>
               </div>
 
-              <div className="min-h-[160px] flex-1 space-y-2 overflow-y-auto px-3 py-3">
+              <div className="min-h-[160px] flex-1 space-y-2 px-3 py-3 md:overflow-y-auto">
                 {ticket.length === 0 ? (
                   <p className="py-10 text-center text-xs text-muted-foreground">
                     Aucune commande aujourd’hui.
@@ -576,7 +874,7 @@ export function JournalCoffeeCell({
                           busy && "opacity-60"
                         )}
                       >
-                        <div className="flex items-start gap-2">
+                        <div className="flex items-center gap-2">
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-semibold leading-tight">
                               {o.product?.name || "Produit"}
@@ -604,48 +902,54 @@ export function JournalCoffeeCell({
                               ) : null}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              act.mutate({
-                                id: o.id,
-                                action: o.isPayed ? "unpay" : "pay",
-                              })
-                            }
-                            title={
-                              o.isPayed
-                                ? "Marquer non payé"
-                                : "Marquer payé"
-                            }
-                            className={cn(
-                              "inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-semibold transition",
-                              o.isPayed
-                                ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
-                                : "bg-red-100 text-red-700 hover:bg-red-200"
-                            )}
-                          >
-                            {busy && act.variables?.action.endsWith("pay") ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : o.isPayed ? (
-                              <Check className="h-3 w-3" />
-                            ) : null}
-                            {o.isPayed ? "Payé" : "Non payé"}
-                          </button>
+                          <div className="flex items-center rounded-md border bg-background">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8"
+                              disabled={busy}
+                              title={o.quantite <= 1 ? "Retirer" : "Un de moins"}
+                              onClick={() =>
+                                o.quantite > 1
+                                  ? act.mutate({ id: o.id, action: "qty", quantity: o.quantite - 1 })
+                                  : isPending
+                                    ? setConfirmingId(o.id)
+                                    : removeLine(o)
+                              }
+                            >
+                              <Minus className="h-3 w-3" />
+                            </Button>
+                            <span className="w-6 text-center text-xs font-bold tabular-nums">
+                              {o.quantite}
+                            </span>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8"
+                              disabled={busy || (o.product?.stock ?? 1) < 1}
+                              title="Un de plus"
+                              onClick={() =>
+                                act.mutate({ id: o.id, action: "qty", quantity: o.quantite + 1 })
+                              }
+                            >
+                              <Plus className="h-3 w-3" />
+                            </Button>
+                          </div>
                         </div>
 
                         <div className="mt-2 flex items-center gap-1.5">
                           {confirming ? (
                             <>
                               <span className="flex-1 text-[11px] font-medium text-red-600">
-                                {isPending ? "Refuser" : "Annuler"} et rendre le
-                                stock ?
+                                Refuser et rendre le stock ?
                               </span>
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className="h-6 px-2 text-[11px]"
+                                className="h-8 px-2 text-[11px]"
                                 onClick={() => setConfirmingId(null)}
                               >
                                 Non
@@ -654,14 +958,9 @@ export function JournalCoffeeCell({
                                 type="button"
                                 size="sm"
                                 variant="destructive"
-                                className="h-6 px-2 text-[11px]"
+                                className="h-8 px-2 text-[11px]"
                                 disabled={busy}
-                                onClick={() =>
-                                  act.mutate({
-                                    id: o.id,
-                                    action: isPending ? "reject" : "cancel",
-                                  })
-                                }
+                                onClick={() => act.mutate({ id: o.id, action: "reject" })}
                               >
                                 Oui
                               </Button>
@@ -672,76 +971,51 @@ export function JournalCoffeeCell({
                                 <Button
                                   type="button"
                                   size="sm"
-                                  className="h-6 px-2 text-[11px]"
+                                  className="h-8 px-2 text-[11px]"
                                   disabled={busy}
-                                  onClick={() =>
-                                    act.mutate({ id: o.id, action: "confirm" })
-                                  }
+                                  onClick={() => act.mutate({ id: o.id, action: "confirm" })}
                                 >
                                   <Check className="mr-1 h-3 w-3" />
                                   Valider
                                 </Button>
                               ) : null}
-                              <div className="flex items-center rounded-md border bg-background">
-                                <Button
-                                  type="button"
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-6 w-6"
-                                  disabled={busy}
-                                  title={
-                                    o.quantite <= 1 ? "Retirer" : "Un de moins"
-                                  }
-                                  onClick={() =>
-                                    o.quantite <= 1
-                                      ? setConfirmingId(o.id)
-                                      : act.mutate({
-                                          id: o.id,
-                                          action: "qty",
-                                          quantity: o.quantite - 1,
-                                        })
-                                  }
-                                >
-                                  <Minus className="h-3 w-3" />
-                                </Button>
-                                <span className="w-6 text-center text-xs font-bold tabular-nums">
-                                  {o.quantite}
-                                </span>
-                                <Button
-                                  type="button"
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-6 w-6"
-                                  disabled={
-                                    busy || (o.product?.stock ?? 1) < 1
-                                  }
-                                  title="Un de plus"
-                                  onClick={() =>
-                                    act.mutate({
-                                      id: o.id,
-                                      action: "qty",
-                                      quantity: o.quantite + 1,
-                                    })
-                                  }
-                                >
-                                  <Plus className="h-3 w-3" />
-                                </Button>
-                              </div>
-                              <div className="flex-1" />
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  act.mutate({ id: o.id, action: o.isPayed ? "unpay" : "pay" })
+                                }
+                                title={o.isPayed ? "Marquer non payé" : "Marquer payé"}
+                                className={cn(
+                                  "inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors duration-200",
+                                  o.isPayed
+                                    ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400"
+                                    : "border border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                                )}
+                              >
+                                {busy && act.variables?.action.endsWith("pay") ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : o.isPayed ? (
+                                  <Check className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Banknote className="h-3.5 w-3.5" />
+                                )}
+                                {o.isPayed ? "Payé" : `Encaisser ${lineAmount(o).toFixed(1)} DT`}
+                              </button>
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className="h-6 px-2 text-[11px] text-red-600 hover:bg-red-50 hover:text-red-700"
+                                className="h-8 px-2 text-[11px] text-red-600 hover:bg-red-50 hover:text-red-700"
                                 disabled={busy}
-                                onClick={() => setConfirmingId(o.id)}
+                                onClick={() => (isPending ? setConfirmingId(o.id) : removeLine(o))}
                               >
                                 {isPending ? (
                                   <Ban className="mr-1 h-3 w-3" />
                                 ) : (
                                   <X className="mr-1 h-3 w-3" />
                                 )}
-                                {isPending ? "Refuser" : "Annuler"}
+                                {isPending ? "Refuser" : "Retirer"}
                               </Button>
                             </>
                           )}
@@ -751,62 +1025,51 @@ export function JournalCoffeeCell({
                   })
                 )}
               </div>
-
-              <div className="shrink-0 space-y-2 border-t bg-background px-4 py-3">
-                <div className="space-y-0.5 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Total</span>
-                    <span className="font-semibold tabular-nums">
-                      {total.toFixed(1)} DT
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Payé</span>
-                    <span className="font-medium tabular-nums text-emerald-600">
-                      {(total - unpaidAmount).toFixed(1)} DT
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Reste à payer</span>
-                    <span
-                      className={cn(
-                        "font-bold tabular-nums",
-                        unpaidAmount > 0 ? "text-red-600" : "text-foreground"
-                      )}
-                    >
-                      {unpaidAmount.toFixed(1)} DT
-                    </span>
-                  </div>
-                </div>
-                {ticket.length > 0 ? (
-                  unpaidAmount > 0 ? (
-                    <Button
-                      type="button"
-                      className="h-9 w-full bg-emerald-600 hover:bg-emerald-700"
-                      disabled={payAll.isPending}
-                      onClick={() => payAll.mutate(true)}
-                    >
-                      {payAll.isPending ? (
-                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Check className="mr-1.5 h-4 w-4" />
-                      )}
-                      Encaisser tout · {unpaidAmount.toFixed(1)} DT
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="h-9 w-full"
-                      disabled={payAll.isPending}
-                      onClick={() => payAll.mutate(false)}
-                    >
-                      Annuler le paiement de tout
-                    </Button>
-                  )
-                ) : null}
-              </div>
             </section>
+          </div>
+
+          {/* Pay bar: always visible, also on a phone where the ticket sits below the products */}
+          <div className="flex shrink-0 items-center gap-3 border-t bg-background px-4 py-3">
+            <div className="min-w-0 flex-1 text-xs tabular-nums">
+              <span className="text-muted-foreground">
+                Total {total.toFixed(1)} DT · Payé {(total - unpaidAmount).toFixed(1)} DT
+              </span>
+              <p
+                className={cn(
+                  "text-base font-extrabold",
+                  unpaidAmount > 0 ? "text-red-600" : "text-emerald-600"
+                )}
+              >
+                Reste {unpaidAmount.toFixed(1)} DT
+              </p>
+            </div>
+            {ticket.length > 0 ? (
+              unpaidAmount > 0 ? (
+                <Button
+                  type="button"
+                  className="h-11 bg-emerald-600 px-5 hover:bg-emerald-700"
+                  disabled={payAll.isPending}
+                  onClick={() => payAllNow(true)}
+                >
+                  {payAll.isPending ? (
+                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Check className="mr-1.5 h-4 w-4" />
+                  )}
+                  Encaisser tout
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11"
+                  disabled={payAll.isPending}
+                  onClick={() => payAllNow(false)}
+                >
+                  Annuler le paiement de tout
+                </Button>
+              )
+            ) : null}
           </div>
         </DialogContent>
       </Dialog>
