@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { ActiveSessionPanel } from "@/components/visitor/ActiveSessionPanel";
-import { PointsCard } from "@/components/visitor/PointsCard";
-import { ProfileMissionEntry } from "@/components/visitor/ProfileMissionEntry";
 import { EventSpotlight } from "@/components/visitor/EventSpotlight";
 import { OffersStrip } from "@/components/visitor/VisitorSpotlight";
 import { useOrg } from "@/lib/org";
@@ -18,6 +16,8 @@ import {
   writeLocalCache,
 } from "@/lib/visitor-local-cache";
 import { spacesForPrice } from "@/lib/space-occupy";
+import { PointsCard } from "@/components/visitor/PointsCard";
+import { ProfileMissionEntry } from "@/components/visitor/ProfileMissionEntry";
 
 export default function SessionPage() {
   const router = useRouter();
@@ -109,8 +109,6 @@ export default function SessionPage() {
           <>
             <OffersStrip />
             <EventSpotlight />
-            <PointsCard memberId={memberId} />
-            <ProfileMissionEntry hideWhenComplete />
           </>
         }
       />

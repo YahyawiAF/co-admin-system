@@ -189,11 +189,11 @@ export function MobileHeader() {
             <button
               type="button"
               onClick={showRules}
-              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-rose-50 px-3 text-xs font-extrabold text-rose-700 ring-1 ring-rose-200 transition hover:bg-rose-100 active:scale-95"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-700 ring-1 ring-rose-200 transition hover:bg-rose-100 active:scale-95"
               aria-label="Voir les règles de l'espace"
+              title="Règles"
             >
-              <ScrollText className="h-4 w-4" />
-              Règles
+              <ScrollText className="h-5 w-5" />
             </button>
           ) : null}
           <RefreshButton className="h-10 w-10 rounded-full bg-slate-50 text-indigo-600" />
