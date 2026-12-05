@@ -12,7 +12,7 @@ import { analyticsApi } from "@/lib/api/resources";
 import { managerApi } from "@/lib/api/manager";
 import { dt } from "@/lib/finance-queries";
 import type { MonthForecast, PerformanceOverview } from "@/lib/types";
-import { InfoButton, InfoCalc, ProgressBar } from "./InfoModal";
+import { InfoButton, InfoCalc } from "./InfoModal";
 import { MONEY_KEY } from "./MoneyQuestions";
 
 const WD = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
@@ -25,11 +25,8 @@ export function ForecastInfo({ f }: { f: MonthForecast }) {
     <>
       <p>
         <b>Un jour normal</b> = la moyenne du même jour de semaine sur{" "}
-        {base.kind === "PREVIOUS_MONTH" ? (
-          <>le mois dernier ({format(new Date(`${base.from}T12:00:00`), "d MMM", { locale: fr })} → {format(new Date(`${base.to}T12:00:00`), "d MMM", { locale: fr })}), les derniers jours comptant jusqu’à {base.recentWeight ?? 3}× plus</>
-        ) : (
-          <>les {base.days} jours habituels des 8 dernières semaines</>
-        )}
+        les {base.days} jours normaux (sans examens, révisions ni fériés) du {format(new Date(`${base.from}T12:00:00`), "d MMM", { locale: fr })} au{" "}
+        {format(new Date(`${base.to}T12:00:00`), "d MMM", { locale: fr })}
         .
       </p>
       <div className="grid grid-cols-7 gap-1 text-center text-xs tabular-nums">
@@ -52,17 +49,17 @@ export function ForecastInfo({ f }: { f: MonthForecast }) {
       ) : null}
       {t ? (
         <>
-          <p><b>Rythme du mois</b> : l’écart des jours vécus déplace aussi les jours restants, de plus en plus fort avec les jours vécus.</p>
+          <p><b>Si ça continue</b> (petite ligne, bouge chaque soir) : l’écart des jours vécus déplace aussi les jours restants, au plus ±30 %. Le prévu, lui, ne bouge pas.</p>
           <InfoCalc>
             {t.days} jours vécus : réel {dt(t.actual)} pour {dt(t.expected)} prévus ({t.gapPct != null ? `${t.gapPct > 0 ? "+" : ""}${Math.round(t.gapPct)} %` : "—"})
             <br />
             poids {Math.round(t.pace.weight * 100)} % → jours restants × {t.pace.multiplier.toLocaleString("fr-FR")}
             <br />
-            Fin de mois = réel + jours restants + abonnements ({dt(t.projectedSubscriptions)}) + événements ≈ {dt(f.projectedAll.pace)}
+            Si ça continue = réel + jours restants + abonnements ({dt(t.projectedSubscriptions)}) + événements ≈ {dt(f.projectedAll.pace)}
           </InfoCalc>
         </>
       ) : null}
-      <p>Tout est refait chaque soir avec les jours vécus : la prévision ne reste jamais sur le mois dernier.</p>
+      <p>Le prévu est calculé avec les jours d’avant le 1er et reste fixe tout le mois : il sert de repère pour voir si vous êtes en avance ou en retard.</p>
     </>
   );
 }
@@ -107,7 +104,7 @@ export function FinanceSummary({
   const f = fq.data;
   const be = data.breakEven;
   const revenue = data.current?.revenue ?? 0;
-  const projected = data.projectedPace ?? data.projected ?? (f ? f.projectedAll.pace : null);
+  const projected = data.projected ?? (f ? f.projectedAll.fixed : null);
   const t = f?.toDate;
   const expectedNow = t && f ? t.expected + t.subscriptions.actual + f.events.paid : null;
   const profit = projected != null ? projected - be.total : null;
@@ -118,94 +115,172 @@ export function FinanceSummary({
     if (!f || !be.total || revenue >= be.total) return null;
     let cum = revenue;
     for (const d of f.days.filter((x) => x.actual == null)) {
-      cum += d.expected * (t?.pace.multiplier ?? 1);
+      cum += d.expected;
       if (cum >= be.total) return d.key;
     }
     return null;
   })();
 
   if (!f) return <Skeleton className="h-48 rounded-xl" />;
+  const target = data.target?.revenue ?? null;
+  const gap = expectedNow != null ? revenue - expectedNow : null;
+  const scale = Math.max(target ?? 0, projected ?? 0, revenue) || 1;
+  const at = (v: number) => `${Math.min(100, (v / scale) * 100)}%`;
+  const line = (key: string) => plan?.lines.find((l) => l.key === key)?.amount ?? null;
+  const isCurrent = data.period.isCurrent;
   return (
     <div className="flex flex-col gap-3">
-      <Card className="shadow-none">
-        <CardContent className="grid gap-5 p-5 lg:grid-cols-2">
-          <div className="space-y-2">
-            <div className="flex items-baseline justify-between gap-2 text-sm">
-              <span className="font-semibold">Progression du mois</span>
-              <span className="tabular-nums text-muted-foreground">
-                {dt(revenue)} sur ≈ {projected != null ? dt(projected) : "?"}
-                {expectedNow != null && data.period.isCurrent ? ` · attendu à ce jour ≈ ${dt(expectedNow)}` : ""}
-              </span>
-            </div>
-            <ProgressBar value={revenue} max={projected ?? revenue} marker={data.period.isCurrent ? expectedNow : null} label="Encaissé sur la fin de mois prévue" />
-            <div className="text-xs text-muted-foreground">Le trait = ce qu’on attendait à ce jour. Au-dessus : le mois va mieux que prévu.</div>
+      {/* Suis-je dans les temps ? */}
+      <Card className="overflow-hidden shadow-none motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300">
+        <header className="flex min-h-[46px] flex-wrap items-center gap-2.5 border-b px-4 py-1.5">
+          <h2 className="text-[15px] font-semibold">{isCurrent ? "Suis-je dans les temps ?" : "Le mois en un coup d’œil"}</h2>
+          {gap != null && isCurrent ? (
+            <span
+              className={cn(
+                "rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold",
+                gap >= 0 ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" : "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
+              )}
+            >
+              {gap >= 0 ? `Oui · en avance de ${dt(gap)} sur le prévu` : `Pas encore · en retard de ${dt(-gap)} sur le prévu`}
+            </span>
+          ) : null}
+          <span className="ml-auto">
+            <InfoButton title="Comment le prévu est calculé" wide>
+              <ForecastInfo f={f} />
+            </InfoButton>
+          </span>
+        </header>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+          <Big label="Encaissé" value={dt(revenue)} tone="text-emerald-700 dark:text-emerald-400" sub={expectedNow != null && isCurrent ? `le prévu attendait ${dt(expectedNow)}` : "passes, café, abonnements"} />
+          <Big
+            label="Prévu du mois"
+            value={projected != null ? dt(projected) : "—"}
+            tone="text-violet-700 dark:text-violet-300"
+            sub={`fixé le 1er${f.versusPrevious ? ` · ${f.period.previousLabel} ${dt(f.versusPrevious.previousTotal + f.events.previousMonth)}` : ""}`}
+            onClick={() => onGoTab?.("prevision")}
+          />
+          <Big
+            label="Objectif"
+            badge="votre choix"
+            value={target != null ? dt(target) : "—"}
+            sub={target != null && projected != null ? (projected >= target ? `le prévu le dépasse de ${dt(projected - target)}` : `le prévu est ${dt(target - projected)} en dessous`) : "pas encore fixé"}
+            subTone={target != null && projected != null && projected < target ? "text-amber-700 dark:text-amber-400" : undefined}
+          />
+          <Big
+            label={isCurrent ? "Si ça continue" : "Fin du mois"}
+            value={isCurrent ? (data.projectedPace != null ? `≈ ${dt(data.projectedPace)}` : "—") : dt(revenue)}
+            sub={isCurrent ? "bouge chaque soir" : "les vrais chiffres"}
+            muted
+          />
+        </div>
+        <div className="flex flex-col gap-2 px-4 pb-4 pt-5">
+          <div className="relative h-4 rounded-full bg-muted" role="img" aria-label={`Encaissé ${dt(revenue)}, prévu ${projected != null ? dt(projected) : "?"}${target != null ? `, objectif ${dt(target)}` : ""}`}>
+            <div className="absolute inset-y-0 left-0 rounded-full bg-emerald-500 transition-[width] duration-500 ease-out motion-reduce:transition-none" style={{ width: at(revenue) }} />
+            {expectedNow != null && isCurrent ? <div className="absolute -inset-y-1 w-0.5 rounded bg-foreground" style={{ left: at(expectedNow) }} /> : null}
+            {projected != null ? <div className="absolute -inset-y-1 w-[3px] rounded bg-violet-600" style={{ left: at(projected) }} /> : null}
           </div>
-          <div className="space-y-2">
-            <div className="flex items-baseline justify-between gap-2 text-sm">
-              <span className="font-semibold">Dépenses couvertes</span>
-              <span className="tabular-nums text-muted-foreground">
-                {be.coveredPct != null ? `${Math.round(be.coveredPct)} %` : "—"} de {dt(be.total)}
-                {coveredDay ? ` · couvertes vers le ${format(new Date(`${coveredDay}T12:00:00`), "d MMM", { locale: fr })}` : be.reached ? " · couvertes ✓" : ""}
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-muted-foreground">
+            <span>
+              <b className="text-emerald-500">■</b> encaissé {dt(revenue)}
+            </span>
+            {expectedNow != null && isCurrent ? (
+              <span>
+                <b className="text-foreground">|</b> attendu à ce jour {dt(expectedNow)}
               </span>
-            </div>
-            <ProgressBar value={Math.min(revenue, be.total)} max={be.total || 1} tone={be.reached ? "good" : "warn"} label="Dépenses du mois couvertes" />
-            <div className="text-xs text-muted-foreground">Après ce point, chaque dinar encaissé est du bénéfice.</div>
+            ) : null}
+            <span>
+              <b className="text-violet-600">|</b> prévu {projected != null ? dt(projected) : "?"}
+            </span>
+            {target != null ? <span>fin de barre = {target >= (projected ?? 0) ? `objectif ${dt(target)}` : "prévu"}</span> : null}
+            <button type="button" onClick={() => onGoTab?.("prevision")} className="ml-auto font-semibold text-indigo-600 underline-offset-2 hover:underline">
+              Voir la prévision jour par jour →
+            </button>
           </div>
-        </CardContent>
+        </div>
       </Card>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Tile label="Encaissé" value={dt(revenue)} sub={`${data.period.isCurrent ? `jour ${data.period.elapsedDays.toFixed(0)}` : "mois"} · passes, café, abonnements`} />
-        <Tile
-          label="Fin de mois prévue"
-          value={projected != null ? `≈ ${dt(projected)}` : "—"}
-          sub={`fourchette ${dt(f.expected.low)} – ${dt(f.expected.high)}`}
-          info={<InfoButton title="Comment la fin de mois est prévue" wide><ForecastInfo f={f} /></InfoButton>}
-          onClick={() => onGoTab?.("prevision")}
-        />
-        <Tile
-          label="Bénéfice prévu"
-          value={profit != null ? `${profit >= 0 ? "≈ +" : "≈ −"}${dt(Math.abs(profit))}` : "—"}
-          tone={profit == null ? undefined : profit >= 0 ? "good" : "bad"}
-          sub={`${projected != null ? dt(projected) : "?"} − ${dt(be.fixed)} charges − ${dt(be.dailyProjected)} achats`}
-          info={
-            <InfoButton title="Comment le bénéfice est calculé">
-              <InfoCalc>
-                Fin de mois prévue {projected != null ? dt(projected) : "?"}
-                <br />− charges du mois {dt(be.fixed)} (payées + à payer)
-                <br />− achats du jour {dt(be.dailyProjected)}
-                <br />= {profit != null ? dt(profit) : "?"}
-              </InfoCalc>
-              <p>Chaque dépense compte dans <b>le mois pour lequel elle est</b> (« pour quel mois »), pas le jour où elle est payée.</p>
-              {be.paidForOtherMonths ? <p>Payé ce mois pour un autre mois : {dt(be.paidForOtherMonths)}, pas compté ici.</p> : null}
-              <p>Achats du jour restants = la moyenne des 4 dernières semaines ({be.dailyPerDay != null ? `${dt(be.dailyPerDay, 2)} par jour` : "—"}), pas les premiers jours × 30.</p>
-            </InfoButton>
-          }
-          onClick={() => onGoTab?.("depenses")}
-        />
-        <Tile
-          label="Argent disponible"
-          value={plan?.liquid != null ? dt(plan.liquid) : "—"}
-          tone={bankStale ? "warn" : undefined}
-          sub={bankStale ? "banque à revoir" : "caisse + coffre + banque"}
-          info={
-            <InfoButton title="L’argent disponible">
-              <p>Caisse + coffre + banque. Chaque chiffre, d’où il vient et comment le changer : onglet Argent.</p>
-              {bankStale ? <p>La banque vient d’une réponse de plus de 7 jours : mettez-la à jour.</p> : null}
-            </InfoButton>
-          }
-          onClick={() => onGoTab?.("argent")}
-        />
+      <div className="grid gap-3 md:grid-cols-2">
+        {/* Bénéfice prévu = prévu − charges */}
+        <Card className="shadow-none">
+          <CardContent className="space-y-2.5 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13.5px] font-semibold">
+                Bénéfice prévu <span className="font-normal text-muted-foreground">· touchez un chiffre</span>
+              </span>
+              <InfoButton title="Comment le bénéfice est calculé">
+                <InfoCalc>
+                  Prévu du mois {projected != null ? dt(projected) : "?"}
+                  <br />− charges du mois {dt(be.fixed)} (payées + à payer)
+                  <br />− achats du jour {dt(be.dailyProjected)}
+                  <br />= {profit != null ? dt(profit) : "?"}
+                </InfoCalc>
+                <p>Chaque dépense compte dans <b>le mois pour lequel elle est</b> (« pour quel mois »), pas le jour où elle est payée.</p>
+                {be.paidForOtherMonths ? <p>Payé ce mois pour un autre mois : {dt(be.paidForOtherMonths)}, pas compté ici.</p> : null}
+                <p>Achats du jour restants = la moyenne des 4 dernières semaines ({be.dailyPerDay != null ? `${dt(be.dailyPerDay, 2)} par jour` : "—"}), pas les premiers jours × 30.</p>
+              </InfoButton>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[14px]">
+              <span className={cn("text-[24px] font-bold tabular-nums", profit == null ? "" : profit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400")}>
+                {profit != null ? `${profit >= 0 ? "+" : "−"}${dt(Math.abs(profit))}` : "—"}
+              </span>
+              <span>=</span>
+              <Term value={projected != null ? dt(projected) : "?"} label="prévu" onClick={() => onGoTab?.("prevision")} />
+              <span className="text-muted-foreground">−</span>
+              <Term value={dt(be.total)} label="charges du mois" tone="bad" onClick={() => onGoTab?.("depenses")} />
+            </div>
+            <div className="text-[12.5px] text-muted-foreground">
+              Calculé sur le prévu fixe, pas sur « si ça continue ».
+              {coveredDay ? ` Charges couvertes vers le ${format(new Date(`${coveredDay}T12:00:00`), "d MMM", { locale: fr })}.` : be.reached ? " Charges déjà couvertes ✓" : ""}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Argent disponible = caisse + coffre + banque */}
+        <Card className="shadow-none">
+          <CardContent className="space-y-2.5 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13.5px] font-semibold">
+                Argent disponible <span className="font-normal text-muted-foreground">· touchez un chiffre</span>
+              </span>
+              <InfoButton title="L’argent disponible">
+                <p>Caisse + coffre + banque. Chaque chiffre, d’où il vient et comment le changer : onglet Argent.</p>
+                {bankStale ? <p>La banque vient d’une réponse de plus de 7 jours : mettez-la à jour.</p> : null}
+              </InfoButton>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[14px]">
+              <span className="text-[24px] font-bold tabular-nums">{plan?.liquid != null ? dt(plan.liquid) : "—"}</span>
+              <span>=</span>
+              {(
+                [
+                  ["cash", "caisse"],
+                  ["safe", "coffre"],
+                  ["bank", "banque"],
+                ] as const
+              ).map(([k, label], i) => (
+                <span key={k} className="flex items-center gap-2">
+                  <Term value={line(k) != null ? dt(line(k)!) : "?"} label={k === "bank" && bankStale ? "banque à revoir" : label} tone={k === "bank" && bankStale ? "warn" : undefined} onClick={() => onGoTab?.("argent")} />
+                  {i < 2 ? <span className="text-muted-foreground">+</span> : null}
+                </span>
+              ))}
+            </div>
+            <div className="text-[12.5px] text-muted-foreground">Les chiffres viennent de l’onglet Argent.</div>
+          </CardContent>
+        </Card>
       </div>
 
       {unusual.data?.toAnswer || bankStale || be.fixedRemaining > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {unusual.data?.toAnswer ? (
-            <Alert onClick={() => onGoTab?.("annee")}>{unusual.data.toAnswer} jour{unusual.data.toAnswer > 1 ? "s" : ""} inhabituel{unusual.data.toAnswer > 1 ? "s" : ""} à expliquer</Alert>
-          ) : null}
-          {bankStale ? <Alert onClick={() => onGoTab?.("argent")}>Banque à mettre à jour</Alert> : null}
-          {be.fixedRemaining > 0 ? <Alert onClick={() => onGoTab?.("depenses")}>{dt(be.fixedRemaining)} de charges encore à payer</Alert> : null}
-        </div>
+        <Card className="shadow-none">
+          <CardContent className="space-y-2 p-4">
+            <div className="text-[13.5px] font-semibold">À faire</div>
+            <div className="flex flex-wrap gap-2">
+              {be.fixedRemaining > 0 ? <Alert onClick={() => onGoTab?.("depenses")}>{dt(be.fixedRemaining)} de charges encore à payer</Alert> : null}
+              {unusual.data?.toAnswer ? (
+                <Alert onClick={() => onGoTab?.("annee")}>{unusual.data.toAnswer} jour{unusual.data.toAnswer > 1 ? "s" : ""} inhabituel{unusual.data.toAnswer > 1 ? "s" : ""} à expliquer</Alert>
+              ) : null}
+              {bankStale ? <Alert onClick={() => onGoTab?.("argent")}>Banque à mettre à jour</Alert> : null}
+            </div>
+          </CardContent>
+        </Card>
       ) : null}
     </div>
   );
@@ -216,42 +291,61 @@ function Alert({ children, onClick }: { children: ReactNode; onClick?: () => voi
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 transition-colors duration-200 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 text-[13.5px] font-semibold text-amber-900 transition-colors duration-200 hover:bg-amber-100 motion-reduce:transition-none dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
     >
-      <AlertTriangle className="h-3.5 w-3.5" />
-      {children}
+      <AlertTriangle className="h-4 w-4" />
+      {children} →
     </button>
   );
 }
 
-function Tile({
+function Big({
   label,
   value,
   sub,
-  info,
   tone,
+  subTone,
+  badge,
+  muted,
   onClick,
 }: {
   label: string;
   value: string;
   sub: string;
-  info?: ReactNode;
-  tone?: "good" | "bad" | "warn";
+  tone?: string;
+  subTone?: string;
+  badge?: string;
+  muted?: boolean;
   onClick?: () => void;
 }) {
   return (
-    <Card className="shadow-none">
-      <CardContent className="space-y-1 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted-foreground">{label}</span>
-          {info}
-        </div>
-        <button type="button" onClick={onClick} disabled={!onClick} className="block text-left">
-          <span className={cn("text-2xl font-bold tabular-nums", tone === "good" && "text-emerald-700", tone === "bad" && "text-rose-700", tone === "warn" && "text-amber-700")}>{value}</span>
-        </button>
-        <div className="text-xs text-muted-foreground">{sub}</div>
-      </CardContent>
-    </Card>
+    <div className={cn("border-b p-4 last:border-b-0 sm:[&:nth-child(odd)]:border-r lg:border-b-0 lg:border-r lg:last:border-r-0", muted && "bg-muted/30")}>
+      <div className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+        {label}
+        {badge ? <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold">{badge}</span> : null}
+      </div>
+      <button type="button" onClick={onClick} disabled={!onClick} className="mt-1 block text-left disabled:cursor-default">
+        <span className={cn("font-bold tabular-nums", muted ? "text-[22px] font-semibold text-muted-foreground" : "text-[28px]", tone)}>{value}</span>
+      </button>
+      <div className={cn("mt-1 text-[12.5px] text-muted-foreground", subTone)}>{sub}</div>
+    </div>
+  );
+}
+
+/** One tappable term of a sum (Bénéfice = prévu − charges). */
+function Term({ value, label, tone, onClick }: { value: string; label: string; tone?: "bad" | "warn"; onClick?: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex min-h-[44px] flex-col items-start rounded-lg border px-3 py-1.5 text-left transition-colors duration-200 motion-reduce:transition-none",
+        tone === "bad" ? "border-rose-200 bg-rose-50 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40" : tone === "warn" ? "border-amber-200 bg-amber-50 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/40" : "bg-muted/30 hover:bg-muted",
+      )}
+    >
+      <b className={cn("tabular-nums", tone === "bad" && "text-rose-700 dark:text-rose-400")}>{value}</b>
+      <span className="text-[12px] text-muted-foreground">{label}</span>
+    </button>
   );
 }
 

@@ -514,21 +514,20 @@ async function computeMonthForecastUncached(prisma: PrismaService, facilityId: s
   const startKey = localDayKey(start);
   const before = history.filter((d) => d.key < startKey);
   const { all: special } = calendarKeys(calendar);
-  // Base = the previous month (days open), recent days weighing up to 3×.
-  // A young space with less than 14 open days falls back to the usual days of the last 8 weeks.
-  const prevKeyStart = localDayKey(prevStart);
-  const prevMonthOpen = before.filter((d) => d.key >= prevKeyStart && (d.visits > 0 || d.revenueVisits > 0));
-  const useMonth = prevMonthOpen.length >= 14;
-  const base = useMonth ? prevMonthOpen : usualDays(before.slice(-56), special, 4);
-  // Café per visit, learned again every evening on the complete days
-  const cafeDays = history.filter((d) => d.key < (isCurrent ? localDayKey(now) : isFuture ? localDayKey(now) : localDayKey(addDays(end, 1))));
-  const cafe = cafeRate(cafeDays.slice(-28));
+  // The prévu is fixed on the 1st: everything it uses is learned on the days before the month.
+  // Base = normal days (no exams, révisions, holidays) of the last 6 weeks, else 8 weeks for a young space.
+  const recentUsual = usualDays(before.slice(-42), special, 6);
+  const base = recentUsual.length >= 14 ? recentUsual : usualDays(before.slice(-56), special, 8);
+  const cafe = cafeRate(before.slice(-28));
   const bandBase = before.slice(-28);
   const monthDays = Array.from({ length: getDaysInMonth(start) }, (_, i) => {
     const d = addDays(start, i);
     return { key: localDayKey(d), weekday: d.getDay() };
   });
-  const effects = calendarEffects(history, calendar);
+  // Careful: half of each measured effect (révision measured +56 % → +28 %)
+  const effects = Object.fromEntries(
+    Object.entries(calendarEffects(before, calendar)).map(([k, e]) => [k, { ...e, measured: e.factor, factor: Math.round((1 + (e.factor - 1) / 2) * 100) / 100 }]),
+  );
   const dayFactors = dayFactorsFor(monthDays, calendar, effects);
   const prevKey = localDayKey(prevStart);
   const previousMonthDays = history.filter((d) => d.key >= prevKey && d.key < startKey);
@@ -565,7 +564,7 @@ async function computeMonthForecastUncached(prisma: PrismaService, facilityId: s
   const subsActual = actual.reduce((a, d) => a + d.subscriptions, 0);
   const f = buildForecast({
     base,
-    recentWeight: useMonth ? 3 : 1,
+    recentWeight: 1,
     paceDays: 3,
     cafe: cafe ? { perVisit: cafe.perVisit, from: cafe.changedOn && cafe.changedOn > startKey ? cafe.changedOn : startKey } : null,
     bandBase,
@@ -613,8 +612,8 @@ async function computeMonthForecastUncached(prisma: PrismaService, facilityId: s
         from: base[0]?.key ?? localDayKey(subDays(start, 28)),
         to: localDayKey(subDays(start, 1)),
         days: base.length,
-        kind: useMonth ? ('PREVIOUS_MONTH' as const) : ('USUAL_DAYS' as const),
-        recentWeight: useMonth ? 3 : 1,
+        kind: 'USUAL_DAYS' as const,
+        recentWeight: 1,
       },
     },
     subscriptions: subs,
@@ -633,6 +632,8 @@ async function computeMonthForecastUncached(prisma: PrismaService, facilityId: s
     ...f,
     /** Everything this month: passes + café + abonnements + events (current method and « rythme du mois ») */
     projectedAll: {
+      /** The prévu fixed on the 1st (+ events): the one number shown as « prévu » everywhere */
+      fixed: r1(f.expected.total + events.projected),
       current: r1((f.toDate?.projected ?? f.expected.total) + events.projected),
       pace: r1((f.toDate?.pace.projected ?? f.expected.total) + events.projected),
     },

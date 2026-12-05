@@ -183,8 +183,8 @@ describe('pace (« rythme du mois »)', () => {
     const two = paceOf(2, 100, 125);
     expect(two.weight).toBeCloseTo(2 / 9, 4);
     expect(two.multiplier).toBeCloseTo(1 + 0.25 * (2 / 9), 4);
-    expect(paceOf(14, 100, 400).multiplier).toBe(1.5);
-    expect(paceOf(14, 100, 0).multiplier).toBe(0.5);
+    expect(paceOf(14, 100, 400).multiplier).toBe(1.3);
+    expect(paceOf(14, 100, 0).multiplier).toBe(0.7);
   });
 
   it('moves the days left, the current method does not', () => {

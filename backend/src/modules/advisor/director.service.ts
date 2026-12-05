@@ -275,7 +275,7 @@ export class DirectorService {
     const custom = ownCorners(facility.directorCorners);
     const t = month.totals;
     const charges = Math.round((t.daily + t.chargesPaid + t.chargesRemaining) * 10) / 10;
-    const income = Math.round(forecast.projectedAll?.pace ?? forecast.expected.total);
+    const income = Math.round(forecast.projectedAll?.fixed ?? forecast.expected.total);
     const alert = dropAlert(facts, now);
     const memory = entries.map((e) => ({
       id: e.id,
