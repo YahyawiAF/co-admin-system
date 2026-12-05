@@ -170,14 +170,15 @@ export function BoostsRow() {
 
   return (
     <section className={cn(CARD, "v-rise px-3.5 py-3 [animation-delay:180ms]")}>
-      <div className="flex items-center justify-between">
-        <p className={cn(LABEL, "flex items-center gap-1")}>
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-700">
+          <Coffee className="h-5 w-5" />
+        </span>
+        <p className="flex-1 text-[15px] font-extrabold text-slate-900">Café</p>
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">
           <Zap className="h-3.5 w-3.5 fill-amber-400 text-amber-600" />
-          Boosts d’énergie
-        </p>
-        <Link href={href("/cafe")} className="text-xs font-bold text-indigo-700 hover:text-indigo-900">
-          Menu café
-        </Link>
+          Boosts
+        </span>
       </div>
       <div className="mt-2 grid grid-cols-3 gap-2">
         {drinks.map((p, i) => {
@@ -205,7 +206,7 @@ export function BoostsRow() {
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-[13px] font-extrabold text-slate-900">{p.name}</span>
-                <span className="block text-[11px] font-semibold text-slate-600">
+                <span className="block whitespace-nowrap text-[11px] font-semibold text-slate-600">
                   {formatDt(p.sellingPrice)}
                 </span>
               </span>
@@ -213,6 +214,13 @@ export function BoostsRow() {
           );
         })}
       </div>
+      <Link
+        href={href("/cafe")}
+        className="mt-2.5 flex h-11 items-center justify-center gap-1.5 rounded-full bg-indigo-50 text-sm font-extrabold text-indigo-700 ring-1 ring-indigo-200 transition-colors duration-200 hover:bg-indigo-100 active:scale-[0.98] motion-reduce:transition-none"
+      >
+        Voir le menu
+        <ChevronRight className="h-4 w-4" />
+      </Link>
     </section>
   );
 }
