@@ -1,6 +1,8 @@
 "use client";
 
-import { Check, Crown, Flame, Loader2 } from "lucide-react";
+import { Check, Crown, Loader2 } from "lucide-react";
+import { useOrg } from "@/lib/org";
+import { ScanQrPresence } from "@/components/visitor/ScanQrPresence";
 
 const FACILITY_PHOTO =
   "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=300&q=60";
@@ -57,90 +59,82 @@ type Props = {
   subscriptionHoursRemaining?: number | null;
   /** Period abonnement: hours left today (≤0 → counter on tiers). */
   dailyRemainingHours?: number | null;
-  /** Current streak (days): the chip shows the next one */
-  streak?: number;
   pending: boolean;
   error?: string | null;
   onStart: () => void;
 };
 
-/** "Mission du jour": one glowing tap to check in — tarif auto, nothing to choose. */
+/** "Mission du jour": the home hero — one glowing tap (or the QR) to check in, tarif auto. */
 export function StartSessionCard({
   hasActiveSubscription,
   subscriptionName,
   subscriptionHoursRemaining,
   dailyRemainingHours,
-  streak = 0,
   pending,
   error,
   onStart,
 }: Props) {
+  const { slug } = useOrg();
   const creditUsed =
     hasActiveSubscription &&
     dailyRemainingHours != null &&
     dailyRemainingHours <= 0;
   const usesPass = hasActiveSubscription && !creditUsed;
+  const hoursLeft = dailyRemainingHours ?? subscriptionHoursRemaining;
 
-  const subtitle = usesPass
-    ? `${subscriptionName || "Abonnement"} · ${
-        dailyRemainingHours != null
-          ? `${Number(dailyRemainingHours).toFixed(1)} h disponibles aujourd’hui`
-          : subscriptionHoursRemaining != null
-            ? `${Number(subscriptionHoursRemaining).toFixed(1)} h restantes`
-            : "inclus dans votre abonnement"
-      }`
+  const line = usesPass
+    ? hoursLeft != null
+      ? `${Number(hoursLeft).toFixed(1)} h dispo aujourd’hui`
+      : null
     : creditUsed
-      ? "Crédit du jour terminé : tarif auto, vous payez le temps passé."
-      : "Tarif auto par défaut, ou un prix fixe juste après.";
+      ? "Crédit du jour fini · tarif auto"
+      : null;
 
   return (
-    <section className="v-rise rounded-3xl bg-white p-3.5 shadow-sm ring-1 ring-slate-900/5 [animation-delay:60ms]">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+    <section className="v-rise relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 p-3.5 text-white shadow-[0_14px_28px_-14px_rgb(var(--indigo-600)/0.85)] [animation-delay:60ms]">
+      <span aria-hidden className="v-twinkle absolute right-10 top-2.5 h-1 w-1 rounded-full bg-indigo-100" />
+      <span aria-hidden className="v-twinkle absolute right-28 top-5 h-[3px] w-[3px] rounded-full bg-amber-200 [animation-delay:0.8s]" />
+      <div className="flex items-center gap-1.5">
+        <p className="flex-1 text-[11px] font-bold uppercase tracking-wide text-white/80">
           Mission du jour
         </p>
-        {streak > 0 ? (
-          <span className="inline-flex items-center gap-1 rounded-lg bg-orange-100 px-2 py-0.5 text-[11px] font-extrabold text-orange-800">
-            <Flame className="h-3 w-3" />
-            Série → {streak + 1} jours
-          </span>
-        ) : usesPass ? (
-          <span className="inline-flex items-center gap-1 rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-extrabold text-violet-800">
+        {usesPass ? (
+          <span className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2 py-0.5 text-[11px] font-extrabold">
             <Crown className="h-3 w-3" />
-            Abonnement
+            {subscriptionName || "Abonnement"}
           </span>
-        ) : null}
+        ) : (
+          <span className="rounded-full bg-gradient-to-br from-amber-300 to-amber-500 px-2 py-0.5 text-[11px] font-black text-amber-950">
+            +50 pts / DT
+          </span>
+        )}
       </div>
-      <h1 className="mt-1 text-xl font-extrabold leading-tight text-slate-900">
-        Pointez votre arrivée
-      </h1>
-      <p className="mt-0.5 text-[13px] leading-snug text-slate-600">{subtitle}</p>
-      <button
-        type="button"
-        disabled={pending}
-        onClick={onStart}
-        className="v-glow relative mt-3 flex h-14 w-full items-center justify-center gap-2.5 overflow-hidden rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 text-base font-extrabold text-white transition-transform duration-150 active:scale-[0.98] disabled:opacity-80 motion-reduce:transition-none"
-      >
-        <span
-          aria-hidden
-          className="v-shine absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-white/0 via-white/35 to-white/0"
-        />
-        <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-white text-indigo-600">
-          {pending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Check className="h-4 w-4" strokeWidth={3} />
-          )}
-        </span>
-        <span className="relative">{pending ? "Pointage…" : "Pointer mon arrivée"}</span>
-      </button>
+      {line ? <p className="mt-1 text-[13px] font-semibold text-white/85">{line}</p> : null}
+      <div className="mt-3 flex items-center gap-2">
+        <button
+          type="button"
+          disabled={pending}
+          onClick={onStart}
+          className="v-glow-light relative flex h-14 flex-1 items-center justify-center gap-2.5 overflow-hidden rounded-full bg-white text-base font-extrabold text-indigo-700 transition-transform duration-150 active:scale-[0.98] disabled:opacity-80 motion-reduce:transition-none"
+        >
+          <span
+            aria-hidden
+            className="v-shine absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-violet-500/0 via-violet-500/20 to-violet-500/0"
+          />
+          <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white">
+            {pending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Check className="h-4 w-4" strokeWidth={3} />
+            )}
+          </span>
+          <span className="relative whitespace-nowrap">{pending ? "Pointage…" : "Je suis arrivé"}</span>
+        </button>
+        <ScanQrPresence slug={slug} variant="icon" pending={pending} onConfirmed={onStart} />
+      </div>
       {error ? (
-        <p className="mt-2 text-center text-xs font-medium text-rose-600">{error}</p>
-      ) : (
-        <p className="mt-2 text-center text-xs text-slate-600">
-          ou scannez le QR à l’entrée{usesPass ? "" : " · 1 DT payé = 50 pts"}
-        </p>
-      )}
+        <p className="mt-2 rounded-xl bg-white/15 px-2 py-1 text-center text-xs font-semibold">{error}</p>
+      ) : null}
     </section>
   );
 }

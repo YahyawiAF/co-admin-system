@@ -1,13 +1,6 @@
 import { Coffee, Headphones, type LucideIcon } from "lucide-react";
 import type { CommunitySeat, Member, MemberAvailability } from "@/lib/types";
 
-/** TEMP: set to false to restrict community to the installed app again. */
-export const COMMUNITY_OPEN_ON_WEB = true;
-
-export function isCommunityUnlocked(hasAccount: boolean, isApp: boolean) {
-  return hasAccount && (isApp || COMMUNITY_OPEN_ON_WEB);
-}
-
 export function memberName(m?: Pick<Member, "firstName" | "lastName"> | null) {
   return (
     [m?.firstName, m?.lastName].filter(Boolean).join(" ") ||

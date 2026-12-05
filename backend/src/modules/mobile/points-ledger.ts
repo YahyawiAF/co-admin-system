@@ -78,10 +78,7 @@ export async function creditPoints(
   return { amount, points: updated.points, pending: false };
 }
 
-/**
- * Earn points only when the member has already opened the installed PWA.
- * Web / pre-install: no points at all (no PENDING stash).
- */
+/** Earn points (browser or installed app alike). */
 export async function earnPoints(
   prisma: PrismaService,
   input: CreditPointsInput,
@@ -91,14 +88,9 @@ export async function earnPoints(
 
   const member = await prisma.member.findUnique({
     where: { id: input.memberId },
-    select: { id: true, points: true, pwaInstalledAt: true },
+    select: { id: true, points: true },
   });
   if (!member) throw new NotFoundException('Membre introuvable');
-
-  // Not on installed app yet → ignore (start collecting only after PWA install)
-  if (!member.pwaInstalledAt) {
-    return null;
-  }
 
   if (input.refId) {
     const already = await prisma.memberPointEntry.findFirst({

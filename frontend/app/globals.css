@@ -328,6 +328,8 @@
 
 .v-shine { animation: v-shine 3.2s ease-in-out infinite; }
 .v-glow { animation: v-glow 2.2s ease-in-out infinite; }
+@keyframes v-glow-light { 0%, 100% { box-shadow: 0 0 0 0 rgb(255 255 255 / 0.55); } 50% { box-shadow: 0 0 0 9px rgb(255 255 255 / 0); } }
+.v-glow-light { animation: v-glow-light 2.2s ease-in-out infinite; }
 .v-gift-glow { animation: v-gift-glow 1.8s ease-out infinite; }
 .v-wiggle { animation: v-wiggle 3s ease-in-out infinite; transform-origin: 50% 60%; }
 .v-twinkle { animation: v-twinkle 1.6s ease-in-out infinite; }
@@ -377,7 +379,7 @@
 .v-pulse-ring { animation: v-pulse-ring 1.6s ease-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .v-breathe, .v-tuck, .v-ring-out, .v-tip, .v-shine, .v-glow, .v-gift-glow, .v-wiggle, .v-twinkle, .v-flame, .v-ring-fill,
+  .v-breathe, .v-tuck, .v-ring-out, .v-tip, .v-shine, .v-glow, .v-glow-light, .v-gift-glow, .v-wiggle, .v-twinkle, .v-flame, .v-ring-fill,
   .v-bar-grow, .v-rise, .v-node-pulse, .v-live, .v-steam, .v-liquid-wave, .v-cup-bump,
   .v-pop, .v-ripple, .v-spark, .v-float, .v-blink, .v-wave-arm, .v-star-spin, .v-caret,
   .v-bubble-in, .v-drain, .v-laser, .v-dot, .v-stamp, .v-slide-up, .v-zoom-in, .v-pulse-ring, .v-kenburns, .v-story, .v-fade-in {

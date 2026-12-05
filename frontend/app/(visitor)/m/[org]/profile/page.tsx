@@ -6,7 +6,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { PointsCard } from "@/components/visitor/PointsCard";
+import { AppInstallPromo } from "@/components/visitor/AppInstallPromo";
+import { memberAppPromos } from "@/lib/promo-price";
 import {
+  CalendarDays,
   Camera,
   ChevronRight,
   CreditCard,
@@ -113,8 +117,17 @@ function ProfileInner() {
   });
 
   const member = data?.member;
-  const hasAccount = !!member?.hasPin;
   const subscribed = !!(data?.hasActiveSubscription || member?.isSubscribed);
+  const { data: layout } = useQuery({
+    queryKey: ["mobile-floor-plan", slug],
+    queryFn: () => mobileApi.floorPlan(slug),
+    staleTime: 5 * 60_000,
+  });
+  // App gifts (optional install) moved here from Accueil
+  const appPromos = memberAppPromos(layout?.facility, member);
+  const showAppPromo =
+    appPromos.eligible ||
+    (!!member && !member.pwaInstalledAt && member.appInstallPromoEligible !== false);
   const displayName =
     [member?.firstName, member?.lastName].filter(Boolean).join(" ") ||
     member?.firstName ||
@@ -139,12 +152,12 @@ function ProfileInner() {
   };
 
   useEffect(() => {
-    if (!wantEdit || !member || !hasAccount || editOpenedRef.current) return;
+    if (!wantEdit || !member || editOpenedRef.current) return;
     editOpenedRef.current = true;
     openEdit();
     router.replace(href("/profile"), { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantEdit, member?.id, hasAccount]);
+  }, [wantEdit, member?.id]);
 
   const save = useMutation({
     mutationFn: () =>
@@ -238,74 +251,6 @@ function ProfileInner() {
 
   if (isLoading) return <p className="text-slate-500">Chargement…</p>;
 
-  // Light visitor: name + phone + upgrade CTA
-  if (!hasAccount) {
-    return (
-      <div className="space-y-4">
-        {memberId ? (
-          <>
-            <ProfileHero
-              memberId={memberId}
-              name={displayName}
-              subtitle={[member?.phone, member?.visitorNumber ? `#${member.visitorNumber}` : null]
-                .filter(Boolean)
-                .join(" · ")}
-              avatarUrl={member?.avatarUrl}
-            />
-            <TrophyGrid memberId={memberId} />
-            <ReferralCard memberId={memberId} />
-          </>
-        ) : null}
-
-        <AccountUpgradeCard
-          title={
-            showUpgrade
-              ? "Compte requis"
-              : "Créer un compte ou télécharger l’app"
-          }
-          description={
-            showUpgrade
-              ? "Communauté et abonnement sont réservés aux comptes avec PIN (app installée)."
-              : "Même profil — ajoutez un PIN dans l’app pour l’abonnement, la communauté et les cadeaux."
-          }
-        />
-
-        {memberId ? <MemberHistory memberId={memberId} /> : null}
-
-        <GuideMenu />
-
-        <div className="overflow-hidden rounded-2xl bg-white shadow-sm">
-          <Link
-            href={href("/tarifs")}
-            className="flex items-center gap-3 px-4 py-3.5"
-          >
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Tags className="h-5 w-5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">Tarifs</span>
-              <span className="block text-xs text-slate-500">Pass du jour</span>
-            </span>
-            <ChevronRight className="h-4 w-4 text-slate-400" />
-          </Link>
-        </div>
-
-        <Button
-          variant="outline"
-          className="h-12 w-full gap-2 bg-white text-slate-600"
-          onClick={() => {
-            logout();
-            router.push(href());
-            router.refresh();
-          }}
-        >
-          <LogOut className="h-4 w-4" />
-          Oublier ce profil sur cet appareil
-        </Button>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-4">
       {memberId ? (
@@ -328,7 +273,7 @@ function ProfileInner() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
             <Badge className={subscribed ? "bg-emerald-600" : ""}>
-              {subscribed ? "Abonné" : "Compte"}
+              {subscribed ? "Abonné" : "Membre"}
             </Badge>
             {data?.hasOpenSession ? (
               <Badge variant="secondary">Session en cours</Badge>
@@ -360,6 +305,14 @@ function ProfileInner() {
 
       {memberId ? (
         <>
+          <PointsCard memberId={memberId} />
+          {showAppPromo ? (
+            <AppInstallPromo
+              globalPromo={appPromos.globalPromo}
+              promos={appPromos.promos}
+              unlocked={appPromos.active}
+            />
+          ) : null}
           <TrophyGrid memberId={memberId} />
           <ReferralCard memberId={memberId} />
           <MemberHistory memberId={memberId} />
@@ -378,6 +331,12 @@ function ProfileInner() {
                 },
               ]
             : []),
+          {
+            href: href("/events"),
+            label: "Événements",
+            hint: "À venir",
+            icon: CalendarDays,
+          },
           {
             href: href("/tarifs"),
             label: "Tarifs",
@@ -424,6 +383,11 @@ function ProfileInner() {
         ) : null}
       </div>
       <GuideMenu />
+
+      <AccountUpgradeCard
+        title={showUpgrade ? "Code PIN" : "Code PIN (optionnel)"}
+        description="Pour retrouver votre compte sur un autre téléphone."
+      />
 
       {memberId ? (
         <ThemeSheet open={themeOpen} onOpenChange={setThemeOpen} memberId={memberId} />

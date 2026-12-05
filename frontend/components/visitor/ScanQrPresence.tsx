@@ -28,8 +28,8 @@ type Props = {
   error?: string | null;
   hint?: string | null;
   onConfirmed: () => void;
-  /** "tile": square action tile only — the parent renders hint / error */
-  variant?: "card" | "tile";
+  /** "tile": square action tile only — the parent renders hint / error; "icon": round glass button */
+  variant?: "card" | "tile" | "icon";
 };
 
 export function ScanQrPresence({
@@ -72,10 +72,20 @@ export function ScanQrPresence({
   return (
     <div
       className={
-        variant === "tile" ? "flex" : "rounded-2xl bg-white p-4 shadow-sm"
+        variant === "icon" ? "contents" : variant === "tile" ? "flex" : "rounded-2xl bg-white p-4 shadow-sm"
       }
     >
-      {variant === "tile" ? (
+      {variant === "icon" ? (
+        <button
+          type="button"
+          disabled={pending || disabled}
+          onClick={openScanner}
+          aria-label="Scanner le QR de l’accueil"
+          className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-white/15 text-white ring-[1.5px] ring-white/45 transition-[transform,background-color] duration-150 hover:bg-white/25 active:scale-95 disabled:opacity-60 motion-reduce:transition-none"
+        >
+          <QrCode className="h-6 w-6" />
+        </button>
+      ) : variant === "tile" ? (
         <button
           type="button"
           disabled={pending || disabled}

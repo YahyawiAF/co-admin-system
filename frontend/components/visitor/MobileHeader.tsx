@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bell, ChevronLeft, LogIn, MessageCircle, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,8 +20,6 @@ import { useOrg } from "@/lib/org";
 import { useVisitorSession } from "@/lib/visitor-session";
 import { useMobileStatus } from "@/lib/hooks/use-mobile-status";
 import { useVisibleInterval } from "@/lib/hooks/use-page-visible";
-import { isStandalonePwa } from "@/lib/visitor-notify";
-import { isCommunityUnlocked } from "@/lib/community";
 import {
   readLocalCache,
   writeLocalCache,
@@ -49,7 +47,7 @@ const TITLE_BY_SUFFIX: Record<string, string> = {
 };
 
 /** Bottom-nav destinations: they show the org logo instead of a back arrow. */
-const TAB_ROOTS = new Set(["", "/events", "/community", "/cafe", "/profile"]);
+const TAB_ROOTS = new Set(["", "/cafe", "/reserve", "/community", "/profile"]);
 
 function parentOf(suffix: string) {
   if (suffix.startsWith("/cafe/")) return "/cafe";
@@ -65,7 +63,6 @@ export function MobileHeader() {
   const { memberId, onboarded, ready } = useVisitorSession();
   const [loginOpen, setLoginOpen] = useState(false);
   const { showRules, hasRules } = useHouseRules();
-  const [isApp, setIsApp] = useState(false);
   const base = `/m/${slug}`;
   const suffix =
     pathname === base || pathname === `${base}/`
@@ -75,12 +72,6 @@ export function MobileHeader() {
   const inboxInterval = useVisibleInterval(45_000);
 
   const { data: status } = useMobileStatus();
-  const hasAccount = !!status?.member?.hasPin;
-  const communityUnlocked = isCommunityUnlocked(hasAccount, isApp);
-
-  useEffect(() => {
-    setIsApp(isStandalonePwa());
-  }, []);
 
   const { data: inbox = [] } = useQuery({
     queryKey: ["mobile-inbox", memberId],
@@ -89,7 +80,7 @@ export function MobileHeader() {
       writeLocalCache("inbox", data, memberId);
       return data;
     },
-    enabled: !!memberId && onboarded && communityUnlocked,
+    enabled: !!memberId && onboarded,
     staleTime: 30_000,
     refetchInterval: inboxInterval,
     placeholderData: () =>
@@ -151,7 +142,7 @@ export function MobileHeader() {
     return items;
   }, [status, href]);
 
-  const unread = hasAccount ? inbox.filter((t) => t.unreadHint).length : 0;
+  const unread = inbox.filter((t) => t.unreadHint).length;
   const notifCount = notices.length + unread;
   /** Connexion only for guests: a phone-only (no PIN) login is still a login. */
   const showLogin = ready && !onboarded;
@@ -206,7 +197,7 @@ export function MobileHeader() {
             </button>
           ) : null}
           <RefreshButton className="h-10 w-10 rounded-full bg-slate-50 text-indigo-600" />
-          {onboarded && communityUnlocked ? (
+          {onboarded ? (
             <Button
               variant="ghost"
               size="icon"

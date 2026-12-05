@@ -1,12 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { addDays, format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { CalendarDays, Coffee, CupSoda, Gift, Zap } from "lucide-react";
-import { mobileApi } from "@/lib/api/resources";
+import {
+  CalendarDays,
+  ChevronRight,
+  Coffee,
+  CupSoda,
+  Gift,
+  ScrollText,
+  Sparkles,
+  Tags,
+  Zap,
+} from "lucide-react";
+import { eventsApi, mobileApi } from "@/lib/api/resources";
+import { ART } from "@/components/visitor/EventSpotlight";
+import { useHouseRules } from "@/components/visitor/HouseRules";
+import { useAppGuide } from "@/components/visitor/AppGuide";
+import { useMemberPromotions } from "@/components/visitor/VisitorSpotlight";
 import { useOrg } from "@/lib/org";
 import { usePricingContext } from "@/lib/hooks/use-pricing-context";
 import { usePricePromos } from "@/components/visitor/PassPickerSheet";
@@ -222,7 +236,7 @@ export function ReserveLaterCard() {
       <div className="flex items-center justify-between">
         <p className={cn(LABEL, "flex items-center gap-1")}>
           <CalendarDays className="h-3.5 w-3.5" />
-          Réserver pour plus tard
+          Plus tard
         </p>
         <Link href={href("/reservations")} className="text-xs font-bold text-indigo-700 hover:text-indigo-900">
           Mes réservations
@@ -253,10 +267,150 @@ export function ReserveLaterCard() {
       </div>
       <Link
         href={href(`/reserve?date=${day.iso}`)}
-        className="mt-2 flex h-11 items-center justify-center rounded-full bg-indigo-50 text-sm font-extrabold text-indigo-800 ring-1 ring-indigo-200 transition-colors duration-200 hover:bg-indigo-100 motion-reduce:transition-none"
+        className="mt-2 flex h-12 items-center justify-center rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 text-[15px] font-extrabold text-white shadow-md shadow-indigo-600/25 transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none"
       >
-        Réserver {day.label} · place ou salle
+        Réserver {day.label}
       </Link>
     </section>
+  );
+}
+
+type Story = {
+  key: string;
+  caption: string;
+  /** Bright ring = something new */
+  fresh: boolean;
+  bg: string;
+  img?: string | null;
+  face: ReactNode;
+} & ({ href: string } | { onTap: () => void });
+
+/** Story bubbles at the top of Accueil: offers, events, rules, guide — tap opens it. */
+export function HomeStories() {
+  const { slug, href } = useOrg();
+  const { showRules, hasRules } = useHouseRules();
+  const { openGuide } = useAppGuide();
+  const { data: promos = [] } = useMemberPromotions();
+  const { data: events = [] } = useQuery({
+    queryKey: ["mobile-events", slug, "upcoming"],
+    queryFn: () => eventsApi.list(slug, "upcoming"),
+    staleTime: 60_000,
+  });
+
+  const stories: Story[] = [
+    ...promos
+      .filter((p) => p.liveNow)
+      .slice(0, 2)
+      .map((p) => ({
+        key: `p-${p.id}`,
+        caption: p.title,
+        fresh: true,
+        bg: "linear-gradient(135deg,#fbbf24,#f59e0b)",
+        face: <span className="px-1 text-center text-[13px] font-black leading-none text-amber-950">{p.label}</span>,
+        href: href(
+          p.target === "PRODUCT"
+            ? `/cafe?promo=${p.id}`
+            : p.target === "PRICE" || p.target === "BUNDLE"
+              ? "/choose?mode=day"
+              : "/offres"
+        ),
+      })),
+    ...events.slice(0, 3).map((e) => ({
+      key: `e-${e.id}`,
+      caption: e.title,
+      fresh: !e.registration?.status,
+      bg: ART[e.kind]?.bg ?? ART.OTHER.bg,
+      img: e.coverImage,
+      face: <CalendarDays className="h-6 w-6 text-white" />,
+      href: href(`/events/${e.id}`),
+    })),
+    ...(hasRules
+      ? [{
+          key: "rules",
+          caption: "Règles",
+          fresh: false,
+          bg: "linear-gradient(135deg,#334155,#0f172a)",
+          face: <ScrollText className="h-6 w-6 text-white" />,
+          onTap: showRules,
+        }]
+      : []),
+    {
+      key: "guide",
+      caption: "Guide",
+      fresh: false,
+      bg: "linear-gradient(135deg,#4f46e5,#7c3aed)",
+      face: <Sparkles className="h-6 w-6 text-white" />,
+      onTap: () => openGuide(),
+    },
+  ];
+
+  return (
+    <nav
+      aria-label="Stories"
+      className="-mx-3 flex gap-3 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {stories.map((s, i) => {
+        const bubble = (
+          <>
+            <span
+              className={cn(
+                "rounded-full p-[3px]",
+                s.fresh ? "bg-gradient-to-tr from-amber-400 via-violet-500 to-indigo-600" : "bg-slate-200"
+              )}
+            >
+              <span
+                className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full ring-2 ring-white"
+                style={{ background: s.bg }}
+              >
+                {s.img ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={s.img} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  s.face
+                )}
+              </span>
+            </span>
+            <span className="w-16 truncate text-center text-[11px] font-semibold text-slate-700">{s.caption}</span>
+          </>
+        );
+        const cls =
+          "v-rise flex shrink-0 flex-col items-center gap-1 transition-transform duration-150 active:scale-95 motion-reduce:transition-none";
+        const style = { animationDelay: `${i * 40}ms` };
+        return "href" in s ? (
+          <Link key={s.key} href={s.href} className={cls} style={style}>
+            {bubble}
+          </Link>
+        ) : (
+          <button key={s.key} type="button" onClick={s.onTap} className={cls} style={style}>
+            {bubble}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** One row to the tarifs page (pass du jour + abonnements). */
+export function TarifsRow() {
+  const { slug, href } = useOrg();
+  const { data: ctx } = usePricingContext({ orgSlug: slug });
+  const from = useMemo(() => {
+    const prices = (ctx?.allTiers ?? []).map((t) => t.price).filter((p) => p > 0);
+    return prices.length ? Math.min(...prices) : null;
+  }, [ctx?.allTiers]);
+  return (
+    <Link
+      href={href("/tarifs")}
+      className={cn(CARD, "v-rise flex items-center gap-3 px-3.5 py-3 transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none [animation-delay:240ms]")}
+    >
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+        <Tags className="h-5 w-5" />
+      </span>
+      <span className="flex-1 text-[15px] font-extrabold text-slate-900">Tarifs</span>
+      {from != null ? (
+        <span className="text-xs font-semibold text-slate-600">dès {formatDt(from)}</span>
+      ) : null}
+      <ChevronRight className="h-4 w-4 text-indigo-600" />
+    </Link>
   );
 }
