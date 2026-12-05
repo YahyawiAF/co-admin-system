@@ -14,12 +14,15 @@ export function LevelPill({
   title,
   open,
   onToggle,
+  place = "fixed right-3 top-[calc(env(safe-area-inset-top)+4.25rem)] z-40",
 }: {
   level: number;
   pct: number;
   title?: string;
   open: boolean;
   onToggle?: () => void;
+  /** Position classes; the session card shows it inline */
+  place?: string;
 }) {
   return (
     <button
@@ -27,7 +30,8 @@ export function LevelPill({
       onClick={onToggle}
       aria-label={title ?? `Niveau ${level}, ${pct} % vers le ${level + 1}`}
       className={cn(
-        "lvl-card fixed right-3 top-[calc(env(safe-area-inset-top)+4.25rem)] z-40 flex h-9 items-center gap-2 overflow-hidden rounded-full p-1 text-white shadow-lg transition-[max-width,padding] duration-300 ease-out motion-reduce:transition-none",
+        "lvl-card flex h-9 items-center gap-2 overflow-hidden rounded-full p-1 text-white shadow-lg transition-[max-width,padding] duration-300 ease-out motion-reduce:transition-none",
+        place,
         `lvl-${levelLook(level)}`,
         open ? "max-w-[260px] pr-3" : "max-w-9"
       )}
@@ -54,7 +58,7 @@ export function LevelPill({
 }
 
 /** In the session: level progress shows for 4 s, then stays as a small badge (tap = show again). */
-export function LevelChip({ memberId }: { memberId: string }) {
+export function LevelChip({ memberId, place }: { memberId: string; place?: string }) {
   const { player } = usePlayer(memberId);
   const [open, setOpen] = useState(true);
 
@@ -71,6 +75,7 @@ export function LevelChip({ memberId }: { memberId: string }) {
       pct={Math.round(levelProgress(player).pct)}
       open={open}
       onToggle={() => setOpen((o) => !o)}
+      place={place}
     />
   );
 }

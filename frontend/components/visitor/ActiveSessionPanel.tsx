@@ -600,6 +600,13 @@ export function ActiveSessionPanel({
     };
   }
 
+  // Auto tarif within its tier: one short line « À 11:12 → 4.500 DT » instead of the sentence
+  const autoBar =
+    live && live.mode === "AUTO" && !covered && live.stage === "WITHIN"
+      ? live.nextChangeAt != null && live.nextAmount != null
+        ? { at: format(live.nextChangeAt, "HH:mm"), amount: formatDt(live.nextAmount) }
+        : { at: null, amount: null }
+      : null;
 
   const stepsHint =
     !covered && !session.isPayed
@@ -621,24 +628,35 @@ export function ActiveSessionPanel({
   }, [live, covered, tiers, elapsedMs]);
 
   const statusChip = covered
-    ? { text: subKindLabel ? `Abonnement · ${subKindLabel}` : "Abonnement", cls: "bg-violet-100 text-violet-800" }
+    ? { text: subKindLabel ? `Abonnement · ${subKindLabel}` : "Abonnement", cls: "text-violet-700" }
     : live?.mode === "AUTO"
-      ? { text: "Tarif auto", cls: "bg-indigo-100 text-indigo-800" }
-      : { text: passTitle, cls: "bg-indigo-100 text-indigo-800" };
+      ? { text: "Tarif auto", cls: "text-indigo-700" }
+      : { text: passTitle, cls: "text-indigo-700" };
 
-  const seatChip = seatLabel
-    ? {
-        label: (
-          <>
-            Place <strong className="text-slate-900">{seatLabel}</strong>
-          </>
-        ),
-        onClick: seatSheetAvailable ? () => setSeatOpen(true) : () => setQrOpen(true),
-        accent: false,
-      }
-    : canPickSeat && seatSheetAvailable
-      ? { label: "Choisir ma place", onClick: () => setSeatOpen(true), accent: true }
-      : { label: "Mon QR · place", onClick: () => setQrOpen(true), accent: true };
+  const paid = covered || session.isPayed;
+  const quickTiles: {
+    key: string;
+    label: string;
+    icon: typeof QrCode;
+    onClick?: () => void;
+    tone?: string;
+    bg?: string;
+  }[] = [
+    ...(seatLabel
+      ? [{ key: "seat", label: `Place ${seatLabel}`, icon: MapPin, onClick: seatSheetAvailable ? () => setSeatOpen(true) : () => setQrOpen(true) }]
+      : canPickSeat && seatSheetAvailable
+        ? [{ key: "seat", label: "Ma place", icon: MapPin, onClick: () => setSeatOpen(true), tone: "text-white", bg: "bg-indigo-600 text-white ring-indigo-600 shadow-indigo-600/30" }]
+        : []),
+    { key: "qr", label: "Mon QR", icon: QrCode, onClick: () => setQrOpen(true) },
+    ...(onWifi ? [{ key: "wifi", label: "Wi‑Fi", icon: Wifi, onClick: onWifi }] : []),
+    {
+      key: "pay",
+      label: covered ? "Inclus" : session.isPayed ? "Payé" : "À payer",
+      icon: CreditCard,
+      tone: paid ? "text-emerald-600" : "text-amber-600",
+      bg: paid ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-amber-50 text-amber-900 ring-amber-200",
+    },
+  ];
 
   const canEnd = !checkout.isPending && !session.leaveTime && !isOptimistic;
   const openCheckout = () => {
@@ -683,9 +701,6 @@ export function ActiveSessionPanel({
             <span className="v-live h-[7px] w-[7px] shrink-0 rounded-full bg-emerald-500" />
             En direct · depuis {format(sessionStart, "HH:mm")}
           </span>
-          <span className={cn("min-w-0 max-w-[45%] truncate rounded-lg px-2 py-1 text-[11px] font-extrabold", statusChip.cls)}>
-            {statusChip.text}
-          </span>
           <button
             type="button"
             disabled={!canEnd}
@@ -710,21 +725,24 @@ export function ActiveSessionPanel({
           {secondTile}
         </div>
 
-        {live && canChangeTariff ? (
+        {live && canChangeTariff && live.mode === "FIXED" ? (
           <TarifRow
-            fixed={live.mode === "FIXED"}
-            title={live.mode === "FIXED" ? `${passTitle} · prix bloqué` : "Tarif auto"}
-            hint={
-              live.mode === "FIXED"
-                ? `Jusqu’à ${format(live.tierEndsAt, "HH:mm")} · ${formatDt(live.fixedAmount ?? live.amountDue)}`
-                : "Le prix monte avec votre temps"
-            }
+            fixed
+            title={`${passTitle} · prix bloqué`}
+            hint={`Jusqu’à ${format(live.tierEndsAt, "HH:mm")} · ${formatDt(live.fixedAmount ?? live.amountDue)}`}
             onOpen={openPassSheet}
           />
         ) : null}
 
+        <div className="mt-3 flex min-h-9 items-center gap-2">
+          <p className={cn("min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide", statusChip.cls)}>
+            {track || progressPct != null ? statusChip.text : null}
+          </p>
+          {!isOptimistic ? <LevelChip memberId={memberId} place="relative shrink-0" /> : null}
+        </div>
+
         {track ? (
-          <div className="mt-3.5">
+          <div className="mt-1.5">
             <div
               className="relative grid"
               style={{ gridTemplateColumns: `repeat(${track.shown.length}, minmax(0, 1fr))` }}
@@ -787,7 +805,32 @@ export function ActiveSessionPanel({
           </div>
         ) : null}
 
-        {hint ? (
+        {autoBar ? (
+          <div
+            className={cn(
+              "v-rise mt-2.5 flex items-center gap-2 rounded-xl bg-indigo-50 py-1.5 pl-3 pr-1.5 text-[13px] text-slate-700"
+            )}
+          >
+            <span className="min-w-0 flex-1 truncate tabular-nums">
+              {autoBar.at ? (
+                <>
+                  À {autoBar.at} → <b className="font-black text-slate-900">{autoBar.amount}</b>
+                </>
+              ) : (
+                "Tarif auto"
+              )}
+            </span>
+            {canChangeTariff ? (
+              <button
+                type="button"
+                onClick={openPassSheet}
+                className="h-9 shrink-0 rounded-full bg-indigo-600 px-3.5 text-[13px] font-black text-white transition-[background-color,transform] duration-150 hover:bg-indigo-700 active:scale-95 motion-reduce:transition-none"
+              >
+                Prix fixe
+              </button>
+            ) : null}
+          </div>
+        ) : hint ? (
           <p
             className={cn(
               "mt-2.5 rounded-xl px-2.5 py-2 text-xs font-medium leading-snug",
@@ -809,9 +852,6 @@ export function ActiveSessionPanel({
         ) : null}
       </section>
 
-      {!isOptimistic ? (
-        <LevelChip memberId={memberId} />
-      ) : null}
 
       {canChangeTariff && live?.mode === "FIXED" ? (
         <TierLevelUp
@@ -830,53 +870,40 @@ export function ActiveSessionPanel({
         <DrinkPickerCard memberId={memberId} since={String(session.registredTime)} />
       ) : null}
 
-      {/* Place + payment */}
+      {/* Small tiles: place, QR, Wi‑Fi, payment */}
       <div className="v-rise space-y-1.5 [animation-delay:120ms]">
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={seatChip.onClick}
-            className={cn(
-              "flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full text-[13px] font-bold transition-transform duration-150 active:scale-95 motion-reduce:transition-none",
-              seatChip.accent
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
-                : "bg-white text-slate-700 ring-1 ring-slate-200"
-            )}
-          >
-            {seatChip.accent && !canPickSeat ? (
-              <QrCode className="h-4 w-4" />
+        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${quickTiles.length}, minmax(0, 1fr))` }}>
+          {quickTiles.map((t) => {
+            const body = (
+              <>
+                <t.icon className={cn("h-5 w-5", t.tone ?? "text-indigo-600")} aria-hidden />
+                <span className="max-w-full truncate">{t.label}</span>
+              </>
+            );
+            const cls = cn(
+              "flex h-[60px] min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 text-xs font-bold shadow-sm ring-1",
+              t.bg ?? "bg-white text-slate-700 ring-slate-200"
+            );
+            return t.onClick ? (
+              <button
+                key={t.key}
+                type="button"
+                onClick={t.onClick}
+                className={cn(cls, "transition-transform duration-150 active:scale-95 motion-reduce:transition-none")}
+              >
+                {body}
+              </button>
             ) : (
-              <MapPin className="h-4 w-4" />
-            )}
-            <span className="truncate">{seatChip.label}</span>
-          </button>
-          <span
-            className={cn(
-              "flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full text-[13px] font-bold",
-              covered || session.isPayed
-                ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"
-                : "bg-amber-50 text-amber-900 ring-1 ring-amber-200"
-            )}
-          >
-            <CreditCard className="h-4 w-4" />
-            {covered ? "Inclus" : session.isPayed ? "Payé" : "Payer à l’accueil"}
-          </span>
+              <div key={t.key} className={cls}>
+                {body}
+              </div>
+            );
+          })}
         </div>
         {stepsHint ? (
           <p className="px-2 text-center text-[11px] leading-snug text-slate-600">{stepsHint}</p>
         ) : null}
-        {seatLabel ? (
-          <button
-            type="button"
-            onClick={() => setQrOpen(true)}
-            className="mx-auto flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900"
-          >
-            <QrCode className="h-3.5 w-3.5" />
-            Mon QR
-          </button>
-        ) : null}
       </div>
-
 
       <div className="space-y-2">
         {checkout.isError && !checkoutOpen ? (
@@ -884,35 +911,23 @@ export function ActiveSessionPanel({
             {(checkout.error as Error).message}
           </p>
         ) : null}
-        {onWifi || showSubLink ? (
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-0.5">
-            {onWifi ? (
+        {showSubLink ? (
+          <div className="flex justify-center pt-0.5">
+            {pendingSubscriptionName ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                <Clock className="h-3.5 w-3.5" />
+                Abonnement en attente
+              </span>
+            ) : (
               <button
                 type="button"
-                onClick={onWifi}
+                onClick={onSwitchToSubscription}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-800"
               >
-                <Wifi className="h-3.5 w-3.5" />
-                Wi‑Fi
+                <Crown className="h-3.5 w-3.5" />
+                Passer à un abonnement
               </button>
-            ) : null}
-            {showSubLink ? (
-              pendingSubscriptionName ? (
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
-                  <Clock className="h-3.5 w-3.5" />
-                  Abonnement en attente
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onSwitchToSubscription}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-800"
-                >
-                  <Crown className="h-3.5 w-3.5" />
-                  Passer à un abonnement
-                </button>
-              )
-            ) : null}
+            )}
           </div>
         ) : null}
       </div>
