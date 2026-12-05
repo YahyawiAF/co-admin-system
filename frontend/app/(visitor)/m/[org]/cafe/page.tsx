@@ -25,6 +25,7 @@ import { readLocalCache, writeLocalCache } from "@/lib/visitor-local-cache";
 import { isDrink } from "@/lib/drinks";
 import { dtToPoints } from "@/lib/points-catalog";
 import { usePlayer } from "@/lib/hooks/use-player";
+import { formatDt } from "@/lib/session-pricing";
 
 type Kind = "drink" | "snack" | "shop";
 type Tab = "all" | Kind;
@@ -52,8 +53,6 @@ const TABS: ReadonlyArray<readonly [Tab, string]> = [
   ["shop", "Boutique"],
 ];
 
-const fmt = (n: number) => n.toFixed(2);
-
 export default function CafePage() {
   const queryClient = useQueryClient();
   const { href, slug } = useOrg();
@@ -63,7 +62,7 @@ export default function CafePage() {
   const [tab, setTab] = useState<Tab>("all");
   /** productId → quantity in the cart */
   const [cart, setCart] = useState<Record<string, number>>({});
-  const { player, isPwa } = usePlayer(memberId);
+  const { player } = usePlayer(memberId);
 
   useEffect(() => {
     setMemberId(loadVisitorCache(slug)?.memberId || null);
@@ -217,7 +216,7 @@ export default function CafePage() {
     },
     onSuccess: ({ count, amount }) => {
       toast.success(
-        `Commande envoyée · ${count} article${count > 1 ? "s" : ""} · ${fmt(amount)} DT`
+        `Commande envoyée · ${count} article${count > 1 ? "s" : ""} · ${formatDt(amount)}`
       );
       setCart({});
     },
@@ -231,6 +230,8 @@ export default function CafePage() {
     },
   });
 
+  // promos already shown on a product card (badge + new price) stay out of the strip
+  const inCards = new Set([...deals.values()].map((d) => d.promoId));
   const openOrders = orders.filter((o) => o.status !== "CANCELLED");
   const cafeOrders = player?.stats.cafeOrders ?? null;
 
@@ -265,7 +266,7 @@ export default function CafePage() {
         </Link>
       </div>
 
-      <OffersStrip only="PRODUCT" />
+      <OffersStrip only="PRODUCT" hide={inCards} />
 
       <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Catégories">
         {TABS.map(([id, label]) => (
@@ -376,18 +377,18 @@ export default function CafePage() {
                     {deal ? (
                       <span className="flex items-baseline gap-1">
                         <span className="text-[13px] font-extrabold text-amber-700">
-                          {fmt(price)} DT
+                          {formatDt(price)}
                         </span>
                         <span className="text-[11px] font-semibold text-slate-500 line-through">
-                          {fmt(p.sellingPrice)}
+                          {p.sellingPrice.toFixed(3)}
                         </span>
                       </span>
                     ) : (
                       <span className="text-[13px] font-bold text-slate-700">
-                        {fmt(price)} DT
+                        {formatDt(price)}
                       </span>
                     )}
-                    {isPwa && pts > 0 ? (
+                    {pts > 0 ? (
                       <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-amber-800">
                         +{pts} pts
                       </span>
@@ -449,7 +450,7 @@ export default function CafePage() {
         <div className="v-slide-up sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-2.5 rounded-[22px] bg-slate-900 py-2.5 pl-3.5 pr-2.5 text-white shadow-[0_14px_30px_-12px_rgba(15,23,42,0.6)]">
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-extrabold">
-              {itemCount} article{itemCount > 1 ? "s" : ""} · {fmt(total)} DT
+              {itemCount} article{itemCount > 1 ? "s" : ""} · {formatDt(total)}
             </p>
             {cafeOrders != null && cafeOrders < 5 ? (
               <p className="truncate text-xs text-amber-200">

@@ -6,7 +6,7 @@ import { PromoValueKind } from "@/lib/types";
 import { useMemberPromotions } from "@/components/visitor/VisitorSpotlight";
 import { useMyVouchers } from "@/components/visitor/VisitVouchers";
 
-export type CafeDeal = { label: string; priceAfter: number };
+export type CafeDeal = { label: string; priceAfter: number; promoId?: string };
 
 /**
  * Live café prices for the member: productId → best offer (PRODUCT promos, one product,
@@ -29,7 +29,7 @@ export function useCafeDeals(products: Array<{ id: string; sellingPrice: number 
         const after = applyPromoValue(before, p.valueKind as PromoValueKind, p.value);
         if (after >= before - 0.0005) continue;
         const cur = m.get(id);
-        if (!cur || after < cur.priceAfter) m.set(id, { label: p.label, priceAfter: after });
+        if (!cur || after < cur.priceAfter) m.set(id, { label: p.label, priceAfter: after, promoId: p.id });
       }
     }
     return m;

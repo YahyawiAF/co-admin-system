@@ -27,7 +27,7 @@ const STYLES: Record<Promotion["style"], { card: string; ink: string; sub: strin
   },
 };
 
-const dt = (n: number) => `${Math.round(n * 100) / 100} DT`;
+const dt = (n: number) => `${n.toFixed(3)} DT`;
 
 /** The "golden card" look of an offer — used in the popup, the offers strip and the admin preview. */
 export function PromoGoldenCard({

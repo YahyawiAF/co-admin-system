@@ -302,7 +302,7 @@ export function ActiveSessionPanel({
           const chips = [
             ...(memberPct > 0 ? [`Remise −${memberPct} %`] : []),
             ...(promoOff
-              ? [(session as { promoLabel?: string | null }).promoLabel || `Promo −${formatDt(promoOff)} DT`]
+              ? [(session as { promoLabel?: string | null }).promoLabel || `Promo −${formatDt(promoOff)}`]
               : []),
           ];
           return before > live.amountDue + 0.0005
@@ -508,7 +508,7 @@ export function ActiveSessionPanel({
           {savings ? (
             <div className="v-rise mt-1 flex flex-wrap items-center gap-1">
               <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-black text-white">
-                −{formatDt(savings.saved)} DT
+                −{formatDt(savings.saved)}
               </span>
               {savings.chips.map((c) => (
                 <span

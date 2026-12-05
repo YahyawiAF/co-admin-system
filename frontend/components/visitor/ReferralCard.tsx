@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Copy, Gift, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { formatDt } from "@/lib/session-pricing";
 import { mobileApi } from "@/lib/api/resources";
 import { useOrg } from "@/lib/org";
 import { useVisitorSession } from "@/lib/visitor-session";
@@ -56,8 +57,8 @@ export function ReferralCard({ memberId }: { memberId: string }) {
   if (!data || data.pointsEach <= 0) return null;
 
   const link = referralLink(slug, data.code);
-  const dt = pointsToDt(data.pointsEach);
-  const message = `Je travaille chez ${org?.name || "notre espace"} : viens tester ! Avec mon lien, on gagne chacun ${data.pointsEach} points (${dt} DT) après ta première visite : ${link}`;
+  const dt = formatDt(pointsToDt(data.pointsEach));
+  const message = `Je travaille chez ${org?.name || "notre espace"} : viens tester ! Avec mon lien, on gagne chacun ${data.pointsEach} points (${dt}) après ta première visite : ${link}`;
 
   const copy = async () => {
     try {
@@ -77,7 +78,7 @@ export function ReferralCard({ memberId }: { memberId: string }) {
         <div className="min-w-0 flex-1">
           <p className="font-semibold">Parrainez un ami</p>
           <p className="text-xs text-slate-500">
-            {data.pointsEach} pts ({dt} DT) pour vous et pour lui après sa
+            {data.pointsEach} pts ({dt}) pour vous et pour lui après sa
             première visite payée.
           </p>
         </div>

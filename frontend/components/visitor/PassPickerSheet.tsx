@@ -195,7 +195,7 @@ export function PassPickerSheet({
             >
               {giftYes
                 ? `Pass ${picked.tier.name} + ${gift!.itemName ?? "cadeau"} ${gift!.label} pour cette visite`
-                : `Promo ${picked.deal!.label} · vous économisez ${formatDt(picked.listAmount - picked.amount)} DT`}
+                : `Promo ${picked.deal!.label} · vous économisez ${formatDt(picked.listAmount - picked.amount)}`}
             </p>
           ) : picked && !picked.isCurrent ? (
             <p className="mb-2 text-center text-[11px] text-slate-600">

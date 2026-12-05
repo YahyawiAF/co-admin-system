@@ -11,6 +11,7 @@ import { CalendarDays, MapPin, Star, Ticket, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { formatDt } from "@/lib/session-pricing";
 import { eventsApi } from "@/lib/api/resources";
 import { DirectoryCard } from "@/components/visitor/DirectoryCard";
 import { useOrg } from "@/lib/org";
@@ -137,7 +138,7 @@ export default function EventDetailPage() {
           {event.price ? (
             <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-slate-700">
               <Ticket className="h-4 w-4" />
-              {event.price} DT la place · à payer à l&apos;accueil
+              {formatDt(event.price)} la place · à payer à l&apos;accueil
             </p>
           ) : null}
           {full ? (
