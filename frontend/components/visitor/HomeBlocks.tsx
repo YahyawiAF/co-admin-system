@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { eventsApi, mobileApi } from "@/lib/api/resources";
 import { ART } from "@/components/visitor/EventSpotlight";
+import { EventStoryViewer } from "@/components/visitor/EventStories";
 import { useHouseRules } from "@/components/visitor/HouseRules";
 import { useAppGuide } from "@/components/visitor/AppGuide";
 import { useMemberPromotions } from "@/components/visitor/VisitorSpotlight";
@@ -309,6 +310,8 @@ export function HomeStories() {
     queryFn: () => eventsApi.list(slug, "upcoming"),
     staleTime: 60_000,
   });
+  const storyEvents = events.slice(0, 5);
+  const [openAt, setOpenAt] = useState<number | null>(null);
 
   const stories: Story[] = [
     ...promos
@@ -328,14 +331,14 @@ export function HomeStories() {
               : "/offres"
         ),
       })),
-    ...events.slice(0, 3).map((e) => ({
+    ...storyEvents.map((e, k) => ({
       key: `e-${e.id}`,
       caption: e.title,
       fresh: !e.registration?.status,
       bg: ART[e.kind]?.bg ?? ART.OTHER.bg,
       img: e.coverImage,
       face: <CalendarDays className="h-6 w-6 text-white" />,
-      href: href(`/events/${e.id}`),
+      onTap: () => setOpenAt(k),
     })),
     ...(hasRules
       ? [{
@@ -358,48 +361,53 @@ export function HomeStories() {
   ];
 
   return (
-    <nav
-      aria-label="Stories"
-      className="-mx-3 flex gap-3 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      {stories.map((s, i) => {
-        const bubble = (
-          <>
-            <span
-              className={cn(
-                "rounded-full p-[3px]",
-                s.fresh ? "bg-gradient-to-tr from-amber-400 via-violet-500 to-indigo-600" : "bg-slate-200"
-              )}
-            >
+    <>
+      {openAt != null ? (
+        <EventStoryViewer events={storyEvents} start={openAt} onClose={() => setOpenAt(null)} />
+      ) : null}
+      <nav
+        aria-label="Stories"
+        className="-mx-3 flex gap-3 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {stories.map((s, i) => {
+          const bubble = (
+            <>
               <span
-                className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full ring-2 ring-white"
-                style={{ background: s.bg }}
-              >
-                {s.img ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={s.img} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  s.face
+                className={cn(
+                  "rounded-full p-[3px]",
+                  s.fresh ? "bg-gradient-to-tr from-amber-400 via-violet-500 to-indigo-600" : "bg-slate-200"
                 )}
+              >
+                <span
+                  className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full ring-2 ring-white"
+                  style={{ background: s.bg }}
+                >
+                  {s.img ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={s.img} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    s.face
+                  )}
+                </span>
               </span>
-            </span>
-            <span className="w-16 truncate text-center text-[11px] font-semibold text-slate-700">{s.caption}</span>
-          </>
-        );
-        const cls =
-          "v-rise flex shrink-0 flex-col items-center gap-1 transition-transform duration-150 active:scale-95 motion-reduce:transition-none";
-        const style = { animationDelay: `${i * 40}ms` };
-        return "href" in s ? (
-          <Link key={s.key} href={s.href} className={cls} style={style}>
-            {bubble}
-          </Link>
-        ) : (
-          <button key={s.key} type="button" onClick={s.onTap} className={cls} style={style}>
-            {bubble}
-          </button>
-        );
-      })}
-    </nav>
+              <span className="w-16 truncate text-center text-[11px] font-semibold text-slate-700">{s.caption}</span>
+            </>
+          );
+          const cls =
+            "v-rise flex shrink-0 flex-col items-center gap-1 transition-transform duration-150 active:scale-95 motion-reduce:transition-none";
+          const style = { animationDelay: `${i * 40}ms` };
+          return "href" in s ? (
+            <Link key={s.key} href={s.href} className={cls} style={style}>
+              {bubble}
+            </Link>
+          ) : (
+            <button key={s.key} type="button" onClick={s.onTap} className={cls} style={style}>
+              {bubble}
+            </button>
+          );
+        })}
+      </nav>
+    </>
   );
 }
 

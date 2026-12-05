@@ -140,7 +140,7 @@ export function EventSpotlight({ className }: { className?: string }) {
   );
 }
 
-function Poster({ event, paused }: { event: SpaceEvent; paused: boolean }) {
+export function Poster({ event, paused }: { event: SpaceEvent; paused: boolean }) {
   const art = ART[event.kind] || ART.OTHER;
   const zoom: CSSProperties = { animationPlayState: paused ? "paused" : "running" };
   return (
