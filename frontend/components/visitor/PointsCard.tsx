@@ -126,13 +126,6 @@ export function PointsCard({
     const onAward = (e: Event) => {
       const detail = (e as CustomEvent<AwardPointsResult>).detail;
       if (!detail || detail.amount <= 0) return;
-      // Don't celebrate balance credits until the installed PWA unlocks points
-      if (!isStandalonePwa()) {
-        void queryClient.invalidateQueries({
-          queryKey: ["member-points", memberId],
-        });
-        return;
-      }
       if (detail.pending) {
         void queryClient.invalidateQueries({
           queryKey: ["member-points", memberId],
@@ -148,7 +141,7 @@ export function PointsCard({
     return () => window.removeEventListener("visitor-points-award", onAward);
   }, [memberId, queryClient, triggerFlash]);
 
-  const locked = data?.locked ?? !isPwa;
+  const locked = data?.locked ?? false;
   const displayTarget = locked ? 0 : data?.points ?? 0;
   const animated = useCountUp(displayTarget, counting && !locked);
   const display = counting && !locked ? animated : displayTarget;

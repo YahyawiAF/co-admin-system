@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import {
@@ -13,10 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import { orgHref } from "@/lib/org";
 import { useVisitorSession } from "@/lib/visitor-session";
-import { useMobileStatus } from "@/lib/hooks/use-mobile-status";
 import { useMobileKeyboardOpen } from "@/lib/hooks/use-mobile-keyboard";
-import { isStandalonePwa } from "@/lib/visitor-notify";
-import { isCommunityUnlocked } from "@/lib/community";
 import { useApplyVisitorTheme } from "@/lib/visitor-theme";
 import { MobileHeader } from "@/components/visitor/MobileHeader";
 import { StaffMessageModal } from "@/components/visitor/StaffMessageModal";
@@ -26,23 +23,13 @@ import { AppGuideProvider, useAppGuide } from "@/components/visitor/AppGuide";
 import { LevelUpWatcher } from "@/components/visitor/LevelUp";
 import { useModalGate } from "@/lib/modal-gate";
 import { OfflineBanner } from "@/components/visitor/OfflineBanner";
-import { CommunityNotePopup } from "@/components/visitor/CommunityNotePopup";
-import { VisitorSpotlight, useUnseenEventCount } from "@/components/visitor/VisitorSpotlight";
 
-/** Light visitor (name+phone, no PIN): no community */
-const LIGHT_NAV = [
+/** Every member, PIN or not, installed app or browser. Events live in Profil and the home stories. */
+const MEMBER_NAV = [
   { path: "", label: "Accueil", icon: Home },
-  { path: "/events", label: "Événements", icon: CalendarDays },
   { path: "/cafe", label: "Café", icon: Coffee },
-  { path: "/profile", label: "Profil", icon: UserRound },
-];
-
-/** Account + installed app: community unlocked */
-const ACCOUNT_NAV = [
-  { path: "", label: "Accueil", icon: Home },
-  { path: "/events", label: "Événements", icon: CalendarDays },
+  { path: "/reserve", label: "Réserver", icon: CalendarDays },
   { path: "/community", label: "Communauté", icon: Users },
-  { path: "/cafe", label: "Café", icon: Coffee },
   { path: "/profile", label: "Profil", icon: UserRound },
 ];
 
@@ -50,31 +37,6 @@ const GUEST_NAV = [
   { path: "", label: "Accueil", icon: Home },
   { path: "/profile", label: "Profil", icon: UserRound },
 ];
-
-function isLightAllowed(rest: string) {
-  return (
-    rest === "" ||
-    rest === "/" ||
-    rest.startsWith("/entry") ||
-    rest.startsWith("/profile") ||
-    rest.startsWith("/recover") ||
-    rest.startsWith("/join") ||
-    rest.startsWith("/signup") ||
-    rest.startsWith("/choose") ||
-    rest.startsWith("/cafe") ||
-    rest.startsWith("/events") ||
-    rest.startsWith("/tarifs") ||
-    rest.startsWith("/offres") ||
-    rest.startsWith("/history") ||
-    rest.startsWith("/subscription") ||
-    rest.startsWith("/session") ||
-    rest.startsWith("/reserve") ||
-    rest.startsWith("/reservations") ||
-    rest.startsWith("/staff") ||
-    rest.startsWith("/l/") ||
-    rest.startsWith("/s/")
-  );
-}
 
 function isGuestAllowed(rest: string) {
   return (
@@ -113,20 +75,10 @@ function MobileShellInner({ children }: { children: ReactNode }) {
   const orgSlug = params.org;
   const pathname = usePathname();
   const router = useRouter();
-  const { ready, onboarded, memberId } = useVisitorSession();
-  const { data: status, isFetched } = useMobileStatus({
-    enabled: !!memberId && onboarded,
-  });
-  const [isApp, setIsApp] = useState(false);
-  const hasAccount = !!status?.member?.hasPin;
-  const communityUnlocked = isCommunityUnlocked(hasAccount, isApp);
+  const { ready, onboarded } = useVisitorSession();
   const keyboardOpen = useMobileKeyboardOpen();
   useApplyVisitorTheme(orgSlug);
-  const nav = !onboarded
-    ? GUEST_NAV
-    : communityUnlocked
-      ? ACCOUNT_NAV
-      : LIGHT_NAV;
+  const nav = onboarded ? MEMBER_NAV : GUEST_NAV;
   const base = `/m/${orgSlug}`;
   const rest = pathname === base ? "" : pathname.slice(base.length);
   /** Public survey: its own full screen, no app header, menu or pop-ups */
@@ -134,54 +86,9 @@ function MobileShellInner({ children }: { children: ReactNode }) {
   const immersiveChat =
     rest.startsWith("/staff") || rest.startsWith("/chat/");
 
-  const accountOnly =
-    rest.startsWith("/community") ||
-    rest.startsWith("/chat/") ||
-    rest.startsWith("/u/");
-  const unseenEvents = useUnseenEventCount();
-  /** Offer / new-event popup only on the calm screens (never mid sign-up or pass choice). */
-  const showSpotlight =
-    onboarded &&
-    !keyboardOpen &&
-    (rest === "" || rest === "/" || rest.startsWith("/session") || rest.startsWith("/cafe"));
-  const showCommunityNudge =
-    onboarded &&
-    communityUnlocked &&
-    !keyboardOpen &&
-    (rest === "" || rest === "/" || rest.startsWith("/session"));
-
   useEffect(() => {
-    setIsApp(isStandalonePwa());
-  }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    if (!onboarded) {
-      if (!isGuestAllowed(rest)) router.replace(base);
-      return;
-    }
-    // Wait for status before gating account-only routes
-    if (memberId && !isFetched) return;
-    // Community (and peer chat / profiles) only in the installed app
-    if (accountOnly && !communityUnlocked) {
-      router.replace(`${base}/profile?upgrade=1`);
-      return;
-    }
-    if (!hasAccount && !isLightAllowed(rest)) {
-      router.replace(base);
-    }
-  }, [
-    ready,
-    onboarded,
-    hasAccount,
-    communityUnlocked,
-    accountOnly,
-    rest,
-    base,
-    router,
-    memberId,
-    isFetched,
-  ]);
+    if (ready && !onboarded && !isGuestAllowed(rest)) router.replace(base);
+  }, [ready, onboarded, rest, base, router]);
 
   useEffect(() => {
     if (surveyPage) return;
@@ -222,20 +129,18 @@ function MobileShellInner({ children }: { children: ReactNode }) {
           )}
         >
           <div className="min-h-0 flex-1">{children}</div>
-          {onboarded && hasAccount ? <StaffMessageModal /> : null}
+          {onboarded ? <StaffMessageModal /> : null}
         </div>
       ) : (
         <div className="px-3 pb-3 pt-1.5">
           <MobileHeader />
           <OfflineBanner />
-          {onboarded ? <VisitorAlerts /> : null}
+          {onboarded ? <VisitorAlerts promptNotify={rest === "" || rest === "/"} /> : null}
           {children}
-          {onboarded && hasAccount ? <StaffMessageModal /> : null}
+          {onboarded ? <StaffMessageModal /> : null}
         </div>
       )}
-      {showSpotlight && !popupsWait ? <VisitorSpotlight /> : null}
-      {showCommunityNudge && !popupsWait ? <CommunityNotePopup /> : null}
-      {onboarded && !guideShowing ? <LevelUpWatcher /> : null}
+      {onboarded && !popupsWait ? <LevelUpWatcher /> : null}
       <nav
         aria-hidden={keyboardOpen}
         className={cn(
@@ -251,6 +156,26 @@ function MobileShellInner({ children }: { children: ReactNode }) {
                 ? pathname === base || pathname === `${base}/`
                 : pathname.startsWith(`${base}${item.path}`);
             const Icon = item.icon;
+            if (item.path === "/reserve") {
+              // Raised centre button, like the « Mission du jour » glow
+              return (
+                <Link
+                  key={item.path}
+                  href={href}
+                  className="flex flex-1 flex-col items-center gap-0.5 pb-2.5 text-[10px] font-semibold text-indigo-700"
+                >
+                  <span
+                    className={cn(
+                      "-mt-5 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/40 ring-4 ring-white transition-transform duration-200 active:scale-95 motion-reduce:transition-none",
+                      active && "scale-105"
+                    )}
+                  >
+                    <Icon className="h-6 w-6" />
+                  </span>
+                  {item.label}
+                </Link>
+              );
+            }
             return (
               <Link
                 key={item.path || "home"}
@@ -267,11 +192,6 @@ function MobileShellInner({ children }: { children: ReactNode }) {
                   )}
                 >
                   <Icon className="h-5 w-5" />
-                  {item.path === "/events" && unseenEvents > 0 && !active ? (
-                    <span className="absolute -right-1 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white ring-2 ring-white">
-                      {unseenEvents}
-                    </span>
-                  ) : null}
                 </span>
                 {item.label}
               </Link>

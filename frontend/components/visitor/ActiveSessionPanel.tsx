@@ -28,7 +28,7 @@ import type {
   SeatAssignmentInfo,
 } from "@/lib/types";
 import { PromoPrice } from "@/components/visitor/PromoPrice";
-import { LevelSteps } from "@/components/visitor/LevelSteps";
+import { LevelChip } from "@/components/visitor/LevelChip";
 import { useOrg } from "@/lib/org";
 import { usePricingContext } from "@/lib/hooks/use-pricing-context";
 import {
@@ -810,7 +810,7 @@ export function ActiveSessionPanel({
       </section>
 
       {!isOptimistic ? (
-        <LevelSteps memberId={memberId} paid={covered || !!session.isPayed} />
+        <LevelChip memberId={memberId} />
       ) : null}
 
       {canChangeTariff && live?.mode === "FIXED" ? (

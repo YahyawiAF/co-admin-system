@@ -7352,16 +7352,17 @@ export class MobileService {
         }),
       ]);
 
-    const pendingPoints = isPwa ? pendingAgg._sum.amount || 0 : 0;
+    // Points count in the browser too: installing the app is optional.
+    const pendingPoints = pendingAgg._sum.amount || 0;
     const unlockedIds = new Set(trophies.map((t) => t.trophyId));
-    const points = isPwa ? member.points : 0;
-    const next = isPwa ? nextTrophyThreshold(member.points) : null;
+    const points = member.points;
+    const next = nextTrophyThreshold(member.points);
 
     return {
-      locked: !isPwa,
+      locked: false,
       points,
       pendingPoints,
-      displayHint: isPwa ? member.points : 0,
+      displayHint: member.points,
       nextTrophy: next,
       trophies: TROPHY_CATALOG.map((t) => ({
         ...t,
@@ -7445,22 +7446,7 @@ export class MobileService {
 
     await this.expirePendingPoints(dto.memberId);
 
-    // Web browser: no pending stash — points only exist in the installed PWA
-    if (!dto.isPwa) {
-      return {
-        amount: 0,
-        credited: false,
-        pending: false,
-        points: 0,
-        pendingPoints: 0,
-        flash: false,
-        newTrophies: [] as string[],
-        message:
-          'Téléchargez l’app et commencez à collecter des points',
-      };
-    }
-
-    await this.markPwaInstalled(dto.memberId);
+    if (dto.isPwa) await this.markPwaInstalled(dto.memberId);
 
     const now = new Date();
     const [, updated] = await this.prisma.$transaction([

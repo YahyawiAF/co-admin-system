@@ -11,7 +11,6 @@ import {
   type TouchEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { usePathname } from "next/navigation";
 import {
   CalendarDays,
   ChevronLeft,
@@ -49,7 +48,6 @@ import {
   InAppBrowserNotice,
   InstallStepVisual,
 } from "@/components/visitor/InstallStepVisual";
-import { useHouseRules } from "@/components/visitor/HouseRules";
 import { InstallAppButton } from "@/components/visitor/InstallAppButton";
 
 /* ---------- storage ---------- */
@@ -100,20 +98,16 @@ export function useAppGuide() {
 }
 
 /**
- * « Premiers pas »: a full-screen guide shown once to each member on the home
- * page (after the space rules), and from the profile whenever they want.
+ * « Premiers pas »: a full-screen guide opened from the home « Guide » story
+ * or the profile, never on its own.
  */
 export function AppGuideProvider({ children }: { children: ReactNode }) {
   const { slug } = useOrg();
-  const { memberId, onboarded } = useVisitorSession();
-  const { showing: rulesShowing, settled: rulesSettled } = useHouseRules();
-  const pathname = usePathname();
+  const { memberId } = useVisitorSession();
   const [open, setOpen] = useState(false);
   const [start, setStart] = useState<GuideCard>("welcome");
   const [seen, setSeen] = useState(true);
   const [deferred, setDeferred] = useState<BeforeInstall | null>(null);
-
-  const home = pathname === `/m/${slug}` || pathname === `/m/${slug}/`;
 
   useEffect(() => {
     const onPrompt = (e: Event) => {
@@ -127,17 +121,6 @@ export function AppGuideProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (memberId) setSeen(hasSeenGuide(slug, memberId));
   }, [memberId, slug]);
-
-  // First time on the home page, once the rules are read.
-  useEffect(() => {
-    if (!onboarded || !memberId || seen || open || !home) return;
-    if (rulesShowing || !rulesSettled) return;
-    const t = setTimeout(() => {
-      setStart("welcome");
-      setOpen(true);
-    }, 500);
-    return () => clearTimeout(t);
-  }, [onboarded, memberId, seen, open, home, rulesShowing, rulesSettled]);
 
   const openGuide = useCallback((card: GuideCard = "welcome") => {
     setStart(card);

@@ -17,21 +17,15 @@ import { useOrg } from "@/lib/org";
 import { useVisitorSession } from "@/lib/visitor-session";
 import { ActiveSessionPanel } from "@/components/visitor/ActiveSessionPanel";
 import { AppInstallPromo } from "@/components/visitor/AppInstallPromo";
-import {
-  PointsCard,
-} from "@/components/visitor/PointsCard";
-import { ProfileMissionEntry } from "@/components/visitor/ProfileMissionEntry";
 import { ReviewPromptCard } from "@/components/visitor/ReviewPromptCard";
 import { WifiCredentialsModal } from "@/components/visitor/WifiCredentialsModal";
-import { InstallAppButton } from "@/components/visitor/InstallAppButton";
 import { PlayerCard } from "@/components/visitor/PlayerCard";
-import { FirstStepsCard } from "@/components/visitor/AppGuide";
 import {
   BoostsRow,
+  HomeStories,
   ReserveLaterCard,
-  TarifLadder,
+  TarifsRow,
 } from "@/components/visitor/HomeBlocks";
-import { usePlayer } from "@/lib/hooks/use-player";
 import {
   QrWelcome,
   StartSessionCard,
@@ -56,7 +50,6 @@ import {
   startFromQrEntry,
   wantsQrCheckin,
 } from "@/lib/visitor-qr-checkin";
-import { isStandalonePwa } from "@/lib/visitor-notify";
 import { BookingFeeNotice } from "@/components/visitor/BookingFeeNotice";
 import { useHouseRules } from "@/components/visitor/HouseRules";
 
@@ -65,18 +58,11 @@ export default function MobileHomePage() {
   const { org, slug, href } = useOrg();
   const { onboarded, memberId, ready } = useVisitorSession();
   const { beforeForfait, settled: rulesSettled } = useHouseRules();
-  const { player } = usePlayer(memberId);
   const [wifiOpen, setWifiOpen] = useState(false);
-  const [isApp, setIsApp] = useState(true);
-  const [showCheckoutPromo, setShowCheckoutPromo] = useState(false);
   /** localStorage and/or a fresh ?checkin=<scan time> (iPhone Camera → Safari). */
   const [fromQr, setFromQr] = useState(() =>
     typeof window !== "undefined" ? wantsQrCheckin(slug) : false,
   );
-
-  useEffect(() => {
-    setIsApp(isStandalonePwa());
-  }, []);
 
   useEffect(() => {
     setFromQr(wantsQrCheckin(slug));
@@ -103,16 +89,6 @@ export default function MobileHomePage() {
     staleTime: 5 * 60_000,
     placeholderData: () => readLocalCache("floor-plan", slug) ?? undefined,
   });
-  const { data: tarifs = [] } = useQuery({
-    queryKey: ["mobile-tarifs", slug],
-    queryFn: () => mobileApi.tarifs(slug),
-    staleTime: 5 * 60_000,
-  });
-
-  useEffect(() => {
-    if (!status?.session || statusIsPlaceholder) return;
-    setShowCheckoutPromo(false);
-  }, [status?.session, statusIsPlaceholder]);
 
   const cancel = useMutation({
     mutationFn: () => {
@@ -253,7 +229,6 @@ export default function MobileHomePage() {
   const member = status?.member;
   const subKind = (status?.subscription as { kind?: string } | null)?.kind;
   const periodSub = subKind === "SEMI_DAY" || subKind === "FULL_DAY";
-  const canChooseForfait = status?.canChooseForfait !== false;
   const dailyRem =
     status?.dailyCreditRemainingHours ??
     (status?.subscription as { dailyCreditRemainingHours?: number } | null)
@@ -367,15 +342,7 @@ export default function MobileHomePage() {
         />
       ) : null}
 
-      {/* App install promo — each promo once; hidden when all are used */}
-      {showInstallPromo && !showQrWelcome && !session ? (
-        <AppInstallPromo
-          globalPromo={appPromos.globalPromo}
-          promos={appPromos.promos}
-          emphasize={showCheckoutPromo}
-          unlocked={appPromos.active}
-        />
-      ) : null}
+      {idle && !showQrWelcome ? <HomeStories /> : null}
 
       {/* Hero — compact greeting / post-pointage grace */}
       {session ? (
@@ -387,9 +354,6 @@ export default function MobileHomePage() {
           hasActiveSubscription={!!status?.hasActiveSubscription}
           subscriptionKind={subKind}
           allowedSpaceIds={allowedSpaceIds}
-          onCheckoutSuccess={() => {
-            if (!isStandalonePwa()) setShowCheckoutPromo(true);
-          }}
           onSwitchToSubscription={
             status?.hasActiveSubscription ? undefined : goSubscription
           }
@@ -435,38 +399,19 @@ export default function MobileHomePage() {
           subscriptionName={status?.subscription?.price?.name}
           subscriptionHoursRemaining={status?.subscription?.hoursRemaining}
           dailyRemainingHours={periodSub ? dailyRem : null}
-          streak={player?.streak ?? 0}
           pending={startAuto.isPending}
           error={scanError}
           onStart={startSession}
         />
       ) : null}
 
-      {idle && memberId ? <FirstStepsCard memberId={memberId} /> : null}
-
-      {/* "À l’affiche": right under the check-in card, visible without scrolling */}
-      {idle ? <EventSpotlight /> : null}
-
-      {idle || (pending && !session) ? subscriptionCard(false) : null}
-
-      {idle ? <OffersStrip /> : null}
-
-      {idle && canChooseForfait && !status?.hasActiveSubscription ? (
-        <TarifLadder tarifs={tarifs} />
-      ) : null}
+      {idle ? subscriptionCard(true) : pending && !session ? subscriptionCard(false) : null}
 
       {idle ? <BoostsRow /> : null}
 
       {idle ? <ReserveLaterCard /> : null}
 
-
-      {showQrWelcome && showInstallPromo ? (
-        <AppInstallPromo
-          globalPromo={appPromos.globalPromo}
-          promos={appPromos.promos}
-          unlocked={appPromos.active}
-        />
-      ) : null}
+      {idle ? <TarifsRow /> : null}
 
       {/* Pending request */}
       {pending ? (
@@ -505,15 +450,9 @@ export default function MobileHomePage() {
         </Alert>
       ) : null}
 
-      {pending && !session ? <EventSpotlight /> : null}
-
       {memberId && !session ? <ReviewPromptCard memberId={memberId} /> : null}
-      {memberId ? (
-        <PointsCard memberId={memberId} hideLocked={showInstallPromo && !isApp} />
-      ) : null}
-      <ProfileMissionEntry hideWhenComplete />
 
-      {/* Secondary: contact + install (Café/Communauté live in the bottom nav) */}
+      {/* Points, mission, app install and events live in Profil; Café/Réserver/Communauté in the bottom nav */}
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1">
         {status?.hasActiveSubscription && !session ? (
           <>
@@ -534,8 +473,6 @@ export default function MobileHomePage() {
           <MessageSquare className="h-3.5 w-3.5" />
           Contacter l&apos;accueil
         </Link>
-        <span className="text-slate-300">·</span>
-        <InstallAppButton variant="link" />
       </div>
     </div>
   );

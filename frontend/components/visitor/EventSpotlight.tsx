@@ -13,7 +13,7 @@ import type { EventKind, SpaceEvent } from "@/lib/types";
 import { EVENT_KIND_LABEL, eventSpots, useMyEventStatuses, weekdayShort } from "./EventCard";
 
 /** Poster art when the event has no cover photo. */
-const ART: Record<EventKind, { bg: string; a: string; b: string; tone: string }> = {
+export const ART: Record<EventKind, { bg: string; a: string; b: string; tone: string }> = {
   WORKSHOP: { bg: "linear-gradient(135deg,#312e81,#6d28d9 55%,#db2777)", a: "rgba(251,191,36,.35)", b: "rgba(99,102,241,.45)", tone: "#6d28d9" },
   NETWORKING: { bg: "linear-gradient(135deg,#0c4a6e,#0891b2 60%,#22d3ee)", a: "rgba(255,255,255,.18)", b: "rgba(14,165,233,.5)", tone: "#0e7490" },
   OTHER: { bg: "linear-gradient(135deg,#7c2d12,#ea580c 55%,#f59e0b)", a: "rgba(254,243,199,.25)", b: "rgba(220,38,38,.35)", tone: "#c2410c" },

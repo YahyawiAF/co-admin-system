@@ -8,6 +8,7 @@ import {
   Coffee,
   Clock,
   MessageCircle,
+  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -68,7 +69,10 @@ type OrderRefused = {
 
 const FIVE_MIN = 5 * 60 * 1000;
 
-export function VisitorAlerts() {
+const NOTIFY_HIDDEN_KEY = "notify-banner-hidden";
+
+/** `promptNotify`: show the « Activer les notifications » bar (home only, until closed). */
+export function VisitorAlerts({ promptNotify = false }: { promptNotify?: boolean }) {
   const queryClient = useQueryClient();
   const { socket } = useRealtime();
   const { href, slug } = useOrg();
@@ -82,9 +86,25 @@ export function VisitorAlerts() {
   const [refused, setRefused] = useState<OrderRefused | null>(null);
   const warnedRef = useRef<string | null>(null);
 
+  const [notifyHidden, setNotifyHidden] = useState(true);
+
   useEffect(() => {
     setOptIn(isNotifyOptIn());
+    try {
+      setNotifyHidden(localStorage.getItem(NOTIFY_HIDDEN_KEY) === "1");
+    } catch {
+      setNotifyHidden(false);
+    }
   }, []);
+
+  const hideNotify = () => {
+    setNotifyHidden(true);
+    try {
+      localStorage.setItem(NOTIFY_HIDDEN_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  };
 
   useEffect(() => {
     if (!memberId || !optIn) return;
@@ -361,20 +381,28 @@ export function VisitorAlerts() {
 
   return (
     <>
-      {!optIn ? (
-        <button
-          type="button"
-          onClick={() => void onEnable()}
-          className="mb-2 flex w-full items-center gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50 px-3 py-2 text-left text-sm text-amber-950"
-        >
-          <BellRing className="h-4 w-4 shrink-0 text-amber-600" />
-          <span className="flex-1 text-[13px] leading-snug">
-            Activer les notifications
-          </span>
-          <span className="rounded-full bg-amber-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
-            Activer
-          </span>
-        </button>
+      {promptNotify && !optIn && !notifyHidden ? (
+        <div className="v-rise mb-2 flex items-center gap-1 rounded-xl border border-amber-200/80 bg-amber-50 text-amber-950">
+          <button
+            type="button"
+            onClick={() => void onEnable()}
+            className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left"
+          >
+            <BellRing className="h-4 w-4 shrink-0 text-amber-600" />
+            <span className="flex-1 text-[13px] leading-snug">Notifications</span>
+            <span className="rounded-full bg-amber-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+              Activer
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={hideNotify}
+            aria-label="Masquer"
+            className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-amber-700 transition-colors duration-150 hover:bg-amber-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       ) : null}
 
       <Dialog open={!!coffee} onOpenChange={(o) => !o && setCoffee(null)}>
