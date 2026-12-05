@@ -270,11 +270,11 @@ export function VisitorSpotlight() {
 }
 
 /** Live offers as small golden cards (home, café): the popup can always be found again. */
-export function OffersStrip({ only }: { only?: Promotion["target"] }) {
+export function OffersStrip({ only, hide }: { only?: Promotion["target"]; hide?: Set<string | undefined> }) {
   const { data = [] } = useMemberPromotions();
   const openPromo = usePromoAction();
   const [desk, setDesk] = useState<string | null>(null);
-  const list = data.filter((p) => p.liveNow && (!only || p.target === only));
+  const list = data.filter((p) => p.liveNow && (!only || p.target === only) && !hide?.has(p.id));
   if (!list.length) return null;
   return (
     <div className="space-y-1.5">

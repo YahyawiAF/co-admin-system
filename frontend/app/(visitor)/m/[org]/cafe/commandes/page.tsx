@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { loadVisitorCache } from "@/lib/visitorCache";
 import { mobileApi } from "@/lib/api/resources";
+import { formatDt } from "@/lib/session-pricing";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 
 export default function CafeOrdersPage() {
@@ -89,7 +90,7 @@ export default function CafeOrdersPage() {
                 <span>
                   {o.quantity}× {o.productName}
                 </span>
-                <span className="font-semibold">{o.amount.toFixed(2)} DT</span>
+                <span className="font-semibold">{formatDt(o.amount)}</span>
               </div>
               <div className="mt-1 flex items-center justify-between gap-2">
                 <Badge

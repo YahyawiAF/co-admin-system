@@ -30,7 +30,7 @@ function formatValue(
   priceName?: string
 ): string {
   const core =
-    valueKind === PromoValueKind.PERCENT ? `${value} %` : `${value} DT`;
+    valueKind === PromoValueKind.PERCENT ? `${value} %` : `${value.toFixed(3)} DT`;
   return priceName ? `${core} sur ${priceName}` : core;
 }
 
@@ -70,7 +70,7 @@ export function AppInstallPromo({
   const valueLabel = hasGlobal
     ? formatValue(globalPromo!.valueKind, globalPromo!.value)
     : legacyAmount != null
-      ? `${legacyAmount} DT`
+      ? `${legacyAmount.toFixed(3)} DT`
       : active.length > 0
         ? formatValue(
             active[0]!.valueKind,
