@@ -15,6 +15,7 @@ import { analyticsApi } from "@/lib/api/resources";
 import { CATEGORY_CORNER, DIRECTOR_KEY, directorApi, metricWatch, type DirectorPriorityInput } from "@/lib/api/director";
 import { CompareCard, ExportCard, SourceCurveCard } from "./ForecastSources";
 import { MonthEndCard } from "./MonthEndCard";
+import { FixedForecastCard } from "./FixedForecastCard";
 import type {
   AbonnementMonth,
   AdviceMetric,
@@ -31,7 +32,6 @@ import type {
 
 const fmt = (n: number) => Math.round(n).toLocaleString("fr-FR");
 const dt = (n: number | null | undefined) => (n == null ? "—" : `${fmt(n)} DT`);
-const r50 = (n: number) => Math.round(n / 50) * 50;
 const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmt(Math.abs(n))}`;
 const dayLabel = (key: string) => format(new Date(`${key}T12:00:00`), "d MMM", { locale: fr });
 
@@ -150,8 +150,8 @@ export function ForecastBlock({
     queryKey: ["performance", "forecast", year, month],
     queryFn: () => analyticsApi.performanceForecast(year, month),
   });
-  // « Rythme du mois » is the main forecast; the old rule stays one click away
-  const [pace, setPace] = useState(true);
+  // One prévu, fixed on the 1st: the days left follow the usual days, never the month's pace
+  const pace = false;
   const [whyMode, setWhyMode] = useState<"previous" | "expected">("previous");
 
   if (isLoading || !f) {
@@ -173,7 +173,7 @@ export function ForecastBlock({
   const subsPaid = t?.subscriptions.actual ?? null;
   const projectedVariable = t ? (pace ? t.pace.projectedVariable : t.projectedVariable) : f.expected.variable;
   const projectedSubs = t ? t.projectedSubscriptions : f.expected.subscriptions;
-  const projected = pace ? f.projectedAll.pace : f.projectedAll.current;
+  const projected = f.projectedAll.fixed;
   const monthDone = showsPast && t ? t.actual + t.subscriptions.actual + ev.paid : null;
 
   // Why vs last month: the expected month's drivers, then what the days lived,
@@ -193,9 +193,11 @@ export function ForecastBlock({
 
   return (
     <div className="grid gap-4">
-      <MonthEndCard f={f} year={year} month={month} pace={pace} onPace={setPace} />
+      <FixedForecastCard f={f} year={year} month={month} />
 
-      <SourceCurveCard f={f} pace={pace} onPace={setPace} />
+      <MonthEndCard f={f} year={year} month={month} />
+
+      <SourceCurveCard f={f} pace={pace} />
 
       {f.period.isFuture ? null : <CompareCard f={f} pace={pace} abonnements={abonnements ?? null} />}
 
@@ -243,9 +245,6 @@ export function ForecastBlock({
           <p className="rounded-lg bg-indigo-50 px-3 py-2 text-sm text-indigo-950 dark:bg-indigo-950/40 dark:text-indigo-100">
             <b>À retenir : </b>
             {verdictText(f)}
-            {t && !pace && t.gap > 0 && t.days < 14
-              ? ` Le bon début ne compte que pour ${t.days} jour${t.days > 1 ? "s" : ""} : avec « + rythme du mois », la fin de mois serait ${dt(r50(f.projectedAll.pace))}.`
-              : ""}
           </p>
           {f.periods.length ? (
             <ul className="space-y-1 text-xs text-muted-foreground">

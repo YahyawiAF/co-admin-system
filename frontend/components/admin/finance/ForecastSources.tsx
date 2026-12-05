@@ -77,11 +77,9 @@ function cumulative(days: ForecastSourceDay[], keys: ForecastSource[], mult: num
 export function SourceCurveCard({
   f,
   pace,
-  onPace,
 }: {
   f: MonthForecast;
   pace: boolean;
-  onPace: (v: boolean) => void;
 }) {
   const list = f.sources.list;
   const colors = useMemo(() => sourceColors(list), [list]);
@@ -169,17 +167,6 @@ export function SourceCurveCard({
               ]}
               onChange={(v) => setView(v as "day" | "cum")}
             />
-            {f.toDate ? (
-              <Segmented
-                label="Méthode"
-                value={pace ? "pace" : "current"}
-                options={[
-                  ["current", "Méthode actuelle"],
-                  ["pace", "+ rythme du mois"],
-                ]}
-                onChange={(v) => onPace(v === "pace")}
-              />
-            ) : null}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

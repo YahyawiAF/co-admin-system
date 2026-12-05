@@ -967,7 +967,7 @@ export interface PerformanceOverview {
     marginPct: number | null;
   } | null;
   projected: number | null;
-  /** « Rythme du mois »: the gap so far also moves the days left */
+  /** « Si ça continue »: the gap so far also moves the days left (projected = the fixed prévu) */
   projectedPace: number | null;
   projection: { method: "WEEKDAYS"; variable: number; subscriptions: number } | null;
   abonnements: AbonnementMonth | null;
@@ -2431,7 +2431,8 @@ export interface MonthForecast {
   band: { low: number; high: number };
   periods: ForecastPeriod[];
   calendar: {
-    effects: Array<{ type: string; label: string; factor: number; days: number; occurrences: number }>;
+    /** factor = used (half of the measured effect), measured = what the past days showed */
+    effects: Array<{ type: string; label: string; factor: number; measured?: number; days: number; occurrences: number }>;
     entriesInMonth: Array<{ type: string; label: string; start: string; end: string }>;
   };
   bookings: { thisMonth: number; lastMonthSamePoint: number };
@@ -2458,8 +2459,8 @@ export interface MonthForecast {
     days: ForecastSourceDay[];
   };
   events: { paid: number; upcoming: number; projected: number; previousMonth: number };
-  /** Passes + café + abonnements + events */
-  projectedAll: { current: number; pace: number };
+  /** Passes + café + abonnements + events. fixed = the prévu fixed on the 1st; pace = « si ça continue » */
+  projectedAll: { fixed: number; current: number; pace: number };
 }
 export type ForecastSourceKind = "tarif" | "cafe" | "abos" | "events";
 export interface ForecastSource {

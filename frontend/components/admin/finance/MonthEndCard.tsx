@@ -48,16 +48,20 @@ function useWidth(initial: number) {
 type Range = { v: number; low: number; high: number };
 
 /** The month in numbers: what is done, what is still expected (with its likely range), the charges. */
-function useMonthEnd(f: MonthForecast, pace: boolean, b: { total: number; fixed: number; fixedRemaining: number; dailyProjected: number; dailyPerDay?: number } | null) {
+function useMonthEnd(f: MonthForecast, b: { total: number; fixed: number; fixedRemaining: number; dailyProjected: number; dailyPerDay?: number } | null) {
   return useMemo(() => {
-    const mult = pace ? (f.toDate?.pace.multiplier ?? 1) : 1;
     const list = f.sources.list;
     const lowK = f.expected.variable > 0 ? f.expected.variableLow / f.expected.variable : 1;
     const highK = f.expected.variable > 0 ? f.expected.variableHigh / f.expected.variable : 1;
+    // This month: the days left are scaled so the month ends on the prévu fixed on the 1st
+    const doneAll = f.sources.days.reduce((a, d) => a + (d.complete ? list.reduce((x, s) => x + dayValue(d, s, 1), 0) : 0), 0);
+    const nextAll = f.sources.days.reduce((a, d) => a + (d.complete ? 0 : list.reduce((x, s) => x + dayValue(d, s, 1), 0)), 0);
+    // shortcut: once the month is already above the prévu, the days left count as 0; fine while the prévu is a month-end target
+    const mult = f.period.isCurrent && nextAll > 0 ? Math.max(0, f.projectedAll.fixed - doneAll) / nextAll : 1;
     const days = f.sources.days.map((d) => {
-      const done = d.complete ? list.reduce((a, s) => a + dayValue(d, s, mult), 0) : 0;
-      const next = d.complete ? 0 : list.reduce((a, s) => a + dayValue(d, s, mult), 0);
-      const part = (k: number) => (d.complete ? 0 : list.reduce((a, s) => a + (followsDays(s) ? (d.expected[s.key] ?? 0) * mult * k : (d.expected[s.key] ?? 0)), 0));
+      const done = d.complete ? list.reduce((a, s) => a + dayValue(d, s, 1), 0) : 0;
+      const next = d.complete ? 0 : list.reduce((a, s) => a + dayValue(d, s, 1), 0) * mult;
+      const part = (k: number) => (d.complete ? 0 : list.reduce((a, s) => a + (d.expected[s.key] ?? 0) * mult * (followsDays(s) ? k : 1), 0));
       const variable = d.complete ? 0 : list.filter(followsDays).reduce((a, s) => a + (d.expected[s.key] ?? 0) * mult, 0);
       const prev = list.reduce((a, s) => a + (d.previous[s.key] ?? 0), 0);
       return { key: d.key, weekday: d.weekday, complete: d.complete, done, next, low: part(lowK), high: part(highK), variable, prev };
@@ -114,7 +118,7 @@ function useMonthEnd(f: MonthForecast, pace: boolean, b: { total: number; fixed:
       perOpenDay,
       weekdays,
     };
-  }, [f, pace, b]);
+  }, [f, b]);
 }
 type MonthEnd = ReturnType<typeof useMonthEnd>;
 
@@ -123,21 +127,17 @@ export function MonthEndCard({
   f,
   year,
   month,
-  pace,
-  onPace,
 }: {
   f: MonthForecast;
   year: number;
   month: number;
-  pace: boolean;
-  onPace: (v: boolean) => void;
 }) {
   const ov = useQuery({
     queryKey: ["performance", "overview", year, month],
     queryFn: () => analyticsApi.performanceOverview(year, month),
   });
   const b = ov.data?.breakEven ?? null;
-  const m = useMonthEnd(f, pace, b?.hasCharges ? b : null);
+  const m = useMonthEnd(f, b?.hasCharges ? b : null);
 
   if (ov.isLoading) return <Skeleton className="h-[640px]" />;
 
@@ -165,43 +165,7 @@ export function MonthEndCard({
     <Card className="overflow-hidden shadow-none motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300">
       <header className="flex min-h-[46px] flex-wrap items-center gap-2.5 border-b px-4 py-1.5">
         <LineChart className="h-[17px] w-[17px] text-muted-foreground" />
-        <h2 className="text-[15px] font-semibold">{closed ? `Bilan ${ofMonth}` : `Prévision de fin ${ofMonth}`}</h2>
-        <Chip>
-          {closed
-            ? "Mois terminé"
-            : future
-              ? "Mois à venir"
-              : `Jour ${dayNow} sur ${m.total} · ${m.total - m.todayN} jour${m.total - m.todayN > 1 ? "s" : ""} à venir, aujourd’hui compris`}
-        </Chip>
-        {t ? (
-          <Chip tone={t.gap >= 0 ? "green" : "amber"}>
-            {closed ? (t.gap >= 0 ? "Au-dessus du prévu" : "En dessous du prévu") : t.gap >= 0 ? "En avance sur le prévu" : "En retard sur le prévu"} ·{" "}
-            {signed(t.gap)} DT{t.gapPct != null ? ` (${signed(t.gapPct)} %)` : ""}
-          </Chip>
-        ) : null}
-        {t && !closed ? (
-          <div role="group" aria-label="Méthode" className="ml-auto flex overflow-hidden rounded-lg border">
-            {(
-              [
-                [false, "Méthode actuelle"],
-                [true, "+ rythme du mois"],
-              ] as const
-            ).map(([v, label]) => (
-              <button
-                key={label}
-                type="button"
-                aria-pressed={pace === v}
-                onClick={() => onPace(v)}
-                className={cn(
-                  "h-[30px] px-3 text-[13px] font-semibold transition-colors duration-200 motion-reduce:transition-none",
-                  pace === v ? "bg-violet-700 text-white" : "bg-background text-muted-foreground hover:bg-muted",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <h2 className="text-[15px] font-semibold">{closed ? `Bilan ${ofMonth}` : "Revenus, charges et bénéfice"}</h2>
       </header>
 
       {/* The three answers */}
@@ -348,9 +312,7 @@ export function MonthEndCard({
       <footer className="border-t px-4 py-[9px] text-[12.5px] text-muted-foreground">
         {closed
           ? "Mois terminé : ce sont les vrais chiffres du mois. Charges = toutes les dépenses pour ce mois + les achats du quotidien."
-          : "Comment on calcule : chaque jour qui reste = vos passes + café habituels du même jour de la semaine × l’effet du calendrier" +
-            (pace && t ? " × le rythme du mois" : "") +
-            "; abonnements le jour où ceux en cours finissent, événements le jour de l’événement. Le réel se remplit chaque soir. Charges = dépenses pour ce mois (payées ou non) + achats du quotidien au rythme des 4 dernières semaines."}
+          : "Revenus prévus = le prévu fixé le 1er (voir en haut). Le réel se remplit chaque soir, les jours qui restent complètent jusqu’au prévu. Charges = dépenses pour ce mois (payées ou non) + achats du quotidien au rythme des 4 dernières semaines."}
       </footer>
     </Card>
   );

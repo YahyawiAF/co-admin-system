@@ -451,12 +451,12 @@ export function splitGap(ref: Totals, cmp: Totals, opts: { subscriptions?: boole
 /**
  * How much the gap on the days lived moves the days left: weight = days ÷
  * (days + paceDays). With 3: 3 days lived → 50 %, 9 days → 75 %.
- * The multiplier stays within 50 %–150 %.
+ * The multiplier stays within 70 %–130 %: « si ça continue » never runs away from the fixed prévu.
  */
 export function paceOf(daysLived: number, expected: number, actual: number, paceDays = 7) {
   const weight = daysLived > 0 ? daysLived / (daysLived + paceDays) : 0;
   if (!(expected > 0)) return { weight, multiplier: 1 };
-  const multiplier = Math.max(0.5, Math.min(1.5, 1 + ((actual - expected) / expected) * weight));
+  const multiplier = Math.max(0.7, Math.min(1.3, 1 + ((actual - expected) / expected) * weight));
   return { weight, multiplier };
 }
 

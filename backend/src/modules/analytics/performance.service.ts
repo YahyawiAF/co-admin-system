@@ -573,18 +573,17 @@ export class PerformanceService {
     const weekdayShare = isCurrent && forecast ? expectedShare(forecast.days, localDayKey(now), todayDone) : null;
     const elapsedFraction = weekdayShare ?? elapsedDays / daysInMonth;
     const revenue = current?.revenue ?? 0;
-    // Projection: passes + café so far + the usual amount of each day left for
-    // its weekday (calendar periods included) + abonnements expected
+    // Fin de mois prévue = the prévu fixed on the 1st (never below what is already in)
     const projected = isFuture
       ? null
       : !isCurrent
         ? revenue
         : forecast
-          ? round1(Math.max(revenue, forecast.projectedAll.pace))
+          ? round1(Math.max(revenue, forecast.projectedAll.fixed))
           : elapsedDays > 0.5
             ? round1((revenue / elapsedDays) * daysInMonth)
             : null;
-    // « Rythme du mois »: the gap so far also moves the days left
+    // « Si ça continue »: the gap so far also moves the days left (moves every evening, ±30 % max)
     const projectedPace = forecast && isCurrent ? round1(Math.max(revenue, forecast.projectedAll.pace)) : null;
     const remainingDays = isCurrent ? daysInMonth - now.getDate() + 1 : 0;
 

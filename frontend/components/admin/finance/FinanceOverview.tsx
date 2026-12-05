@@ -698,7 +698,7 @@ function TargetCard({ data, onEdit }: { data: PerformanceOverview; onEdit: () =>
                       {dt(projected)} <span className="text-xs font-medium text-muted-foreground">({pct(projected)})</span>
                     </div>
                     {!showNet && data.projectedPace != null && Math.abs(data.projectedPace - (data.projected ?? 0)) >= 20 ? (
-                      <div className="text-xs text-muted-foreground">au rythme du mois : {dt(data.projectedPace)}</div>
+                      <div className="text-xs text-muted-foreground">si ça continue : {dt(data.projectedPace)}</div>
                     ) : null}
                   </div>
                   <div>
