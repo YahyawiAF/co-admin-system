@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { addDays, format } from "date-fns";
@@ -9,6 +10,7 @@ import {
   CalendarDays,
   ChevronRight,
   Coffee,
+  Crown,
   CupSoda,
   Gift,
   ScrollText,
@@ -24,6 +26,9 @@ import { useMemberPromotions } from "@/components/visitor/VisitorSpotlight";
 import { useOrg } from "@/lib/org";
 import { usePricingContext } from "@/lib/hooks/use-pricing-context";
 import { usePricePromos } from "@/components/visitor/PassPickerSheet";
+import { QuestSheet } from "@/components/visitor/quest/QuestSheet";
+import { QuestOption } from "@/components/visitor/quest/QuestOption";
+import { dealTag, giftTag } from "@/lib/tarif-promos";
 import { formatDt, uniqueTiersByDuration } from "@/lib/session-pricing";
 import { isDrink } from "@/lib/drinks";
 import { readLocalCache, writeLocalCache } from "@/lib/visitor-local-cache";
@@ -390,27 +395,159 @@ export function HomeStories() {
   );
 }
 
-/** One row to the tarifs page (pass du jour + abonnements). */
+/** Tarifs row on Accueil: opens the tarif sheet (pass du jour / abonnements). */
 export function TarifsRow() {
-  const { slug, href } = useOrg();
+  const { slug } = useOrg();
   const { data: ctx } = usePricingContext({ orgSlug: slug });
+  const [open, setOpen] = useState(false);
   const from = useMemo(() => {
     const prices = (ctx?.allTiers ?? []).map((t) => t.price).filter((p) => p > 0);
     return prices.length ? Math.min(...prices) : null;
   }, [ctx?.allTiers]);
   return (
-    <Link
-      href={href("/tarifs")}
-      className={cn(CARD, "v-rise flex items-center gap-3 px-3.5 py-3 transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none [animation-delay:240ms]")}
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={cn(CARD, "v-rise flex w-full items-center gap-3 px-3.5 py-3 text-left transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none [animation-delay:240ms]")}
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+          <Tags className="h-5 w-5" />
+        </span>
+        <span className="flex-1 text-[15px] font-extrabold text-slate-900">Tarifs</span>
+        {from != null ? (
+          <span className="text-xs font-semibold text-slate-600">dès {formatDt(from)}</span>
+        ) : null}
+        <ChevronRight className="h-4 w-4 text-indigo-600" />
+      </button>
+      <TarifsSheet open={open} onOpenChange={setOpen} from={from} />
+    </>
+  );
+}
+
+/** "Abonnement 2 semaines (demi-journée)" → title "2 semaines", hint "demi-journée". */
+function subTitle(name: string) {
+  const m = name.replace(/^abonnement\s*/i, "").match(/^([^(]*)\(([^)]*)\)/);
+  const title = (m ? m[1] : name.replace(/^abonnement\s*/i, "")).trim() || name;
+  return { title: title.charAt(0).toUpperCase() + title.slice(1), hint: m?.[2].trim() };
+}
+
+function TarifsSheet({
+  open,
+  onOpenChange,
+  from,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  from: number | null;
+}) {
+  const { slug, href } = useOrg();
+  const router = useRouter();
+  const { data: ctx } = usePricingContext({ orgSlug: slug });
+  const promos = usePricePromos();
+  const [tab, setTab] = useState<"day" | "sub">("day");
+  const { data: tarifs = [] } = useQuery({
+    queryKey: ["mobile-tarifs", slug],
+    queryFn: () => mobileApi.tarifs(slug),
+    staleTime: 5 * 60_000,
+    enabled: open,
+  });
+  const tiers = useMemo(() => uniqueTiersByDuration(ctx?.allTiers ?? []), [ctx?.allTiers]);
+  const subs = useMemo(
+    () =>
+      tarifs
+        .filter(
+          (t) =>
+            (t.category === PriceCategory.ABONNEMENT || t.type === PriceType.abonnement) &&
+            t.billingUnit !== BillingUnit.HOURLY &&
+            (t.durationHours ?? 0) > 0
+        )
+        .sort((a, b) => a.price - b.price),
+    [tarifs]
+  );
+  const go = (path: string) => {
+    onOpenChange(false);
+    router.push(href(path));
+  };
+  const tags = (priceId: string) => {
+    const p = promos.get(priceId);
+    return {
+      gift: p?.target === "BUNDLE" ? giftTag(p) : null,
+      deal: p?.target === "PRICE" ? dealTag(p) : null,
+    };
+  };
+
+  return (
+    <QuestSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      eyebrow="Tarif auto"
+      title="Tarifs"
+      icon={<Tags className="h-5 w-5" />}
+      chip={from != null ? { label: "dès", value: formatDt(from) } : null}
+      banner={
+        <div role="tablist" className="mt-4 grid grid-cols-2 gap-1 rounded-full bg-white/15 p-1">
+          {(
+            [
+              ["day", "Journée"],
+              ["sub", "Abonnements"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={cn(
+                "h-9 rounded-full text-sm font-extrabold transition-colors duration-200 motion-reduce:transition-none",
+                tab === key ? "bg-white text-indigo-700" : "text-white/85"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      }
+      footer={
+        <Link
+          href={href("/tarifs")}
+          onClick={() => onOpenChange(false)}
+          className="flex h-11 items-center justify-center text-sm font-bold text-indigo-700"
+        >
+          Tous les tarifs
+        </Link>
+      }
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
-        <Tags className="h-5 w-5" />
-      </span>
-      <span className="flex-1 text-[15px] font-extrabold text-slate-900">Tarifs</span>
-      {from != null ? (
-        <span className="text-xs font-semibold text-slate-600">dès {formatDt(from)}</span>
-      ) : null}
-      <ChevronRight className="h-4 w-4 text-indigo-600" />
-    </Link>
+      <div key={tab} className="v-rise space-y-3 pt-1">
+        {tab === "day"
+          ? tiers.map((t) => (
+              <QuestOption
+                key={t.priceId}
+                selected={false}
+                onClick={() => go(`/choose?mode=day&priceId=${encodeURIComponent(t.priceId)}`)}
+                icon={tierShort(t.durationHours)}
+                title={t.durationHours >= 7 ? "Journée" : `Pass ${t.durationHours}h`}
+                price={formatDt(t.price)}
+                {...tags(t.priceId)}
+              />
+            ))
+          : subs.map((t) => (
+              <QuestOption
+                key={t.id}
+                tone="violet"
+                selected={false}
+                onClick={() => go(`/choose?mode=subscription&priceId=${encodeURIComponent(t.id)}`)}
+                icon={<Crown className="h-5 w-5" />}
+                {...subTitle(t.name)}
+                price={formatDt(t.price)}
+                {...tags(t.id)}
+              />
+            ))}
+        {tab === "sub" && !subs.length ? (
+          <p className="py-6 text-center text-sm text-slate-500">Aucun abonnement pour le moment.</p>
+        ) : null}
+      </div>
+    </QuestSheet>
   );
 }

@@ -156,6 +156,26 @@ function MobileShellInner({ children }: { children: ReactNode }) {
                 ? pathname === base || pathname === `${base}/`
                 : pathname.startsWith(`${base}${item.path}`);
             const Icon = item.icon;
+            if (item.path === "/reserve") {
+              // Raised centre button, like the « Mission du jour » glow
+              return (
+                <Link
+                  key={item.path}
+                  href={href}
+                  className="flex flex-1 flex-col items-center gap-0.5 pb-2.5 text-[10px] font-semibold text-indigo-700"
+                >
+                  <span
+                    className={cn(
+                      "-mt-5 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/40 ring-4 ring-white transition-transform duration-200 active:scale-95 motion-reduce:transition-none",
+                      active && "scale-105"
+                    )}
+                  >
+                    <Icon className="h-6 w-6" />
+                  </span>
+                  {item.label}
+                </Link>
+              );
+            }
             return (
               <Link
                 key={item.path || "home"}

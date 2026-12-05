@@ -342,6 +342,8 @@ export default function MobileHomePage() {
         />
       ) : null}
 
+      {idle && !showQrWelcome ? <HomeStories /> : null}
+
       {/* Hero — compact greeting / post-pointage grace */}
       {session ? (
         <ActiveSessionPanel
@@ -388,8 +390,6 @@ export default function MobileHomePage() {
           onWifi={hasWifi ? openWifi : undefined}
         />
       )}
-
-      {idle && !showQrWelcome ? <HomeStories /> : null}
 
       {memberId ? <BookingFeeNotice memberId={memberId} arrived={!!session} /> : null}
 
