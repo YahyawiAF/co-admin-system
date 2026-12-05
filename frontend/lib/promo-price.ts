@@ -166,6 +166,7 @@ export function memberAppPromos(facility: PromoFacility, member: PromoMember) {
   return { promos, globalPromo, eligible, active };
 }
 
+/** Amount only, callers add " DT": always 3 decimals (2.800) like every price in the app. */
 export function formatDt(n: number) {
-  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, "");
+  return n.toFixed(3);
 }

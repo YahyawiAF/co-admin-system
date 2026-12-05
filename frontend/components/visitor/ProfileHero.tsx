@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Flame, Lock, Pencil, QrCode } from "lucide-react";
 import { LevelAvatar, LevelLine } from "@/components/visitor/PlayerCard";
+import { formatDt } from "@/lib/session-pricing";
 import { levelLook } from "@/lib/level-look";
 import { cn } from "@/lib/utils";
 import { MemberQrSheet } from "@/components/visitor/MemberQrSheet";
@@ -86,7 +87,7 @@ export function ProfileHero({
               <p className="mt-0.5 text-xl font-black tabular-nums text-indigo-700">
                 {player.points.toLocaleString("fr-FR")}
               </p>
-              <p className="text-[11px] text-slate-600">= {pointsToDt(player.points).toLocaleString("fr-FR")} DT</p>
+              <p className="text-[11px] text-slate-600">= {formatDt(pointsToDt(player.points))}</p>
             </>
           ) : (
             <>
