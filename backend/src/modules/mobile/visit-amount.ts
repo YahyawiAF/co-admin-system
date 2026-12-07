@@ -96,6 +96,22 @@ function fixedForfaitAmount(row: LatePaymentRow): number | null {
   return Math.round(Math.max(0, discounted - promoOutsidePrice(row)) * 1000) / 1000;
 }
 
+/**
+ * Amount owed for a finished visit re-billed at a corrected leave time
+ * (the stored amount, often the overtime day max, is ignored; promo applied).
+ * Null when the visit is not metered or the leave is before the arrival.
+ */
+export function amountAtLeave(
+  row: LatePaymentRow,
+  ctx: PricingContext,
+  leave: Date,
+): number | null {
+  if (leave.getTime() < new Date(row.registredTime).getTime()) return null;
+  const raw = visitAmountAt({ ...row, payedAmount: null, leaveTime: leave }, ctx, leave);
+  if (raw == null) return null;
+  return Math.round(Math.max(0, raw - promoOutsidePrice(row)) * 1000) / 1000;
+}
+
 export type LateBillingMode = 'now' | 'checkout' | 'fixed';
 
 /** What a visitor who left unpaid owes if they pay now (null when not applicable). */
