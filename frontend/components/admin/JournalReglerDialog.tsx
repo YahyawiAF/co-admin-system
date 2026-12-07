@@ -348,6 +348,9 @@ export function JournalReglerDialog({
       ? round3(Math.min(visitDue - pointsDt, Math.max(0, total - receivedNum)))
       : 0;
   const toCollect = round3(total - offered);
+  /** Quick −10 %: on the visit only (not café or old debts), saved as « Offert » */
+  const tenPct = round3((visitDue - pointsDt) * 0.1);
+  const tenPctOn = offerOn && tenPct > 0 && offered === tenPct;
 
   const payCafeOrders = async () => {
     for (const o of cafeUnpaid) await mobileApi.payOrder(o.id, true);
@@ -807,11 +810,23 @@ export function JournalReglerDialog({
                       <Choice active={!offerOn} onClick={() => setOfferOn(false)} compact>
                         <span className="font-bold">Prix complet</span>
                       </Choice>
+                      {tenPct > 0 ? (
+                        <Choice
+                          active={tenPctOn}
+                          onClick={() => {
+                            setOfferOn(true);
+                            setReceived(String(round3(total - tenPct)));
+                          }}
+                          compact
+                        >
+                          <span className="font-bold">−10 %</span>
+                        </Choice>
+                      ) : null}
                       <Choice
-                        active={offerOn}
+                        active={offerOn && !tenPctOn}
                         onClick={() => {
                           setOfferOn(true);
-                          if (!received) setReceived(String(Math.floor(total)));
+                          if (!received || tenPctOn) setReceived(String(Math.floor(total)));
                         }}
                         compact
                       >
@@ -819,7 +834,7 @@ export function JournalReglerDialog({
                         <span className="text-muted-foreground">· sans dette</span>
                       </Choice>
                     </div>
-                    <Reveal show={offerOn}>
+                    <Reveal show={offerOn && !tenPctOn}>
                       <div className="flex flex-wrap items-end gap-2 pt-2">
                         <div className="space-y-1">
                           <label htmlFor="regler-received" className="text-xs text-muted-foreground">
@@ -967,7 +982,7 @@ export function JournalReglerDialog({
                       />
                     ) : null}
                     {offered > 0 ? (
-                      <TicketLine label="Offert" value={`− ${formatDt(offered)}`} tone="gift" />
+                      <TicketLine label={tenPctOn ? "Remise −10 %" : "Offert"} value={`− ${formatDt(offered)}`} tone="gift" />
                     ) : null}
                   </>
                 ) : null}
