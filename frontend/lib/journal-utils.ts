@@ -287,6 +287,15 @@ export function amountIfPaidNow(
 ): LatePaymentAmounts | null {
   if (!isLeftUnpaid(row)) return null;
   const amountAtCheckout = row.amountAtCheckout ?? row.payedAmount ?? 0;
+  // Staff fixed the tarif after the leave: final, no re-billing (mirrors the backend)
+  if (
+    row.pricingMode !== "AUTO" &&
+    row.fixedAt &&
+    new Date(row.fixedAt).getTime() >= new Date(row.leaveTime!).getTime()
+  ) {
+    const fixed = row.payedAmount || 0;
+    return { amountAtCheckout: fixed, amountIfPaidNow: fixed, amountFixed: fixed, extra: 0 };
+  }
   const dayEnd = new Date(row.registredTime);
   dayEnd.setHours(23, 59, 59, 999);
   const leave = new Date(row.leaveTime!).getTime();

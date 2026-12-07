@@ -16,6 +16,7 @@ import { isMemberQr, verifyMemberQr } from '../mobile/member-qr';
 import {
   isTierPricedRow,
   loadPricingContext,
+  memberDiscountPercent,
   PricedJournalRow,
   PricingContext,
   pricingPayload,
@@ -23,6 +24,7 @@ import {
 import {
   amountAtLeave,
   isLeftUnpaid,
+  tarifFixedAfterLeave,
   LatePaymentRow,
   latePaymentInfo,
 } from '../mobile/visit-amount';
@@ -537,6 +539,7 @@ export class JournalService {
       payedAmount: number;
       leaveTime: Date | null;
       isReservation: boolean;
+      members?: Parameters<typeof memberDiscountPercent>[0];
     },
     dto: UpdateJournalDto,
   ): Promise<Prisma.JournalUncheckedUpdateInput> {
@@ -546,7 +549,8 @@ export class JournalService {
       dto.payedAmount !== undefined &&
       dto.payedAmount !== null &&
       Math.abs(Number(dto.payedAmount) - (existing.payedAmount || 0)) > 0.0005;
-    if (!priceChanged && !amountChanged) return {};
+    // Same tarif picked again (e.g. after an unpaid leave): still pin it
+    if (!priceChanged && !amountChanged && dto.pricingMode !== 'FIXED') return {};
     const priceId = dto.priceId || existing.priceId;
     const price = priceId
       ? await this.prisma.price.findUnique({ where: { id: priceId } })
@@ -554,7 +558,11 @@ export class JournalService {
     const amount =
       dto.payedAmount !== undefined && dto.payedAmount !== null
         ? Math.max(0, Number(dto.payedAmount))
-        : Number(price?.price ?? existing.payedAmount ?? 0);
+        : price?.price != null
+          ? Math.round(
+              price.price * (1 - memberDiscountPercent(existing.members, price) / 100) * 1000,
+            ) / 1000
+          : Number(existing.payedAmount ?? 0);
     const isPack =
       !!price &&
       price.billingUnit !== 'HOURLY' &&
@@ -592,6 +600,8 @@ export class JournalService {
     dto: UpdateJournalDto,
   ): Promise<number | null> {
     if (!dto.leaveTime || !existing.leaveTime) return null;
+    // Staff already fixed the tarif after the leave: it stays
+    if (tarifFixedAfterLeave(existing)) return null;
     const leave = new Date(dto.leaveTime);
     // The edit form sends minutes only
     if (Math.abs(leave.getTime() - existing.leaveTime.getTime()) < 60_000) return null;
