@@ -21,6 +21,7 @@ import {
   pricingPayload,
 } from '../mobile/session-pricing-context';
 import {
+  amountAtLeave,
   isLeftUnpaid,
   LatePaymentRow,
   latePaymentInfo,
@@ -436,7 +437,10 @@ export class JournalService {
         }
       }
 
-      const existing = await this.prisma.journal.findUnique({ where: { id } });
+      const existing = await this.prisma.journal.findUnique({
+        where: { id },
+        include: { prices: true, members: { include: { group: true } } },
+      });
       const data: Prisma.JournalUncheckedUpdateInput = { ...updateJournalDto };
       // "Offert": payedAmount is sent after the gift; the tarif itself stays the full price
       const offered =
@@ -446,26 +450,38 @@ export class JournalService {
       const fullBefore = existing
         ? (existing.payedAmount || 0) + (existing.offeredAmount || 0)
         : 0;
-      const fullDue =
+      let fullDue =
         offered === undefined
           ? undefined
           : updateJournalDto.payedAmount != null
             ? Number(updateJournalDto.payedAmount) + offered
             : fullBefore;
       if (existing) {
-        Object.assign(
-          data,
-          await this.tariffEditSnapshot(
-            { ...existing, payedAmount: fullBefore },
-            fullDue === undefined
-              ? updateJournalDto
-              : { ...updateJournalDto, payedAmount: fullDue },
-          ),
+        const snapshot = await this.tariffEditSnapshot(
+          { ...existing, payedAmount: fullBefore },
+          fullDue === undefined
+            ? updateJournalDto
+            : { ...updateJournalDto, payedAmount: fullDue },
         );
+        Object.assign(data, snapshot);
+        // Departure corrected without a typed tarif: bill the real stay, not the overtime
+        const rebilled = Object.keys(snapshot).length
+          ? null
+          : await this.leaveRebill(existing, updateJournalDto);
+        if (rebilled != null) {
+          data.amountAtCheckout = rebilled;
+          if (offered === undefined) {
+            data.payedAmount =
+              Math.round(Math.max(0, rebilled - (existing.offeredAmount || 0)) * 1000) / 1000;
+          } else {
+            fullDue = rebilled;
+          }
+        }
       }
       if (fullDue !== undefined && offered !== undefined) {
-        data.payedAmount = Math.round(Math.max(0, fullDue - offered) * 1000) / 1000;
-        data.offeredAmount = offered > 0.0005 ? offered : null;
+        const gift = Math.min(offered, fullDue);
+        data.payedAmount = Math.round(Math.max(0, fullDue - gift) * 1000) / 1000;
+        data.offeredAmount = gift > 0.0005 ? gift : null;
       }
       if (updateJournalDto.isPayed === false) {
         data.paidAmount = 0;
@@ -478,9 +494,7 @@ export class JournalService {
           offered !== undefined)
       ) {
         data.paidAmount =
-          offered !== undefined
-            ? (data.payedAmount as number)
-            : updateJournalDto.payedAmount ?? existing?.payedAmount ?? 0;
+          (data.payedAmount as number | undefined) ?? existing?.payedAmount ?? 0;
         if (!existing?.isPayed) data.paidAt = new Date();
       } else if (updateJournalDto.isPayed === true && !existing?.isPayed) {
         data.paidAt = new Date();
@@ -564,6 +578,32 @@ export class JournalService {
         ? { serviceName: price.name, listPrice: price.price }
         : {}),
     };
+  }
+
+  /**
+   * New amount when staff move the departure of a finished visit (null when the
+   * leave time did not change or the visit is not metered).
+   */
+  private async leaveRebill(
+    existing: LatePaymentRow & {
+      leaveTime: Date | null;
+      members: { organizationId: string | null } | null;
+    },
+    dto: UpdateJournalDto,
+  ): Promise<number | null> {
+    if (!dto.leaveTime || !existing.leaveTime) return null;
+    const leave = new Date(dto.leaveTime);
+    // The edit form sends minutes only
+    if (Math.abs(leave.getTime() - existing.leaveTime.getTime()) < 60_000) return null;
+    const registredTime = dto.registredTime ?? existing.registredTime;
+    if (leave.getTime() < new Date(registredTime).getTime()) {
+      throw new BadRequestException('Le départ est avant l’arrivée');
+    }
+    const ctx = await loadPricingContext(
+      this.prisma,
+      existing.members?.organizationId ?? null,
+    );
+    return amountAtLeave({ ...existing, registredTime }, ctx, leave);
   }
 
   private async releaseDaySeats(memberId: string, journalId: string) {
