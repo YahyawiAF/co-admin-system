@@ -200,4 +200,16 @@ export class CreateFacilityDto {
   @IsInt()
   @Min(0)
   overtimeNextTierMin?: number;
+
+  @ApiProperty({ required: false, description: 'FIXED pack length (h) billed +hourlyOvertimeDt per extra hour; 0 = off' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  hourlyOvertimePassHours?: number;
+
+  @ApiProperty({ required: false, description: 'DT added per started extra hour on that pack' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  hourlyOvertimeDt?: number;
 }

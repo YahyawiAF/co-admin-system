@@ -151,7 +151,7 @@ export function VisitorAlerts({ promptNotify = false }: { promptNotify?: boolean
     } catch {
       /* ignore */
     }
-    const msg = pricingNoticeText(live, live.rules);
+    const msg = pricingNoticeText(live);
     if (!msg) return;
     setSessionWarn({ sessionId: session.id, ...msg });
     showVisitorNotification({

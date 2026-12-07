@@ -213,7 +213,7 @@ export class MobileService {
         where: { id: session.id },
         data: { lastPricingNotice: key },
       });
-      const message = this.pricingNoticeMessage(pricing, ctx.rules, now);
+      const message = this.pricingNoticeMessage(pricing, now);
       if (message) {
         await this.pushService.sendToMember(memberId, {
           ...message,
@@ -241,7 +241,6 @@ export class MobileService {
 
   private pricingNoticeMessage(
     p: ReturnType<typeof computeRowPricing> & object,
-    rules: { sessionWarnBeforeMin: number; overtimeSurchargeDt: number },
     now: Date,
   ): { title: string; body: string } | null {
     const dt = (n: number | null | undefined) => `${(n ?? 0).toFixed(3)} DT`;
@@ -253,7 +252,7 @@ export class MobileService {
       p.nextChangeAt && p.nextAmount != null
         ? p.nextTierName
           ? `Tarif ${p.nextTierName} (${dt(p.nextAmount)}) dans ${nextIn} min.`
-          : `+${rules.overtimeSurchargeDt.toFixed(3)} DT dans ${nextIn} min.`
+          : `+${(p.nextAmount - p.amountDue).toFixed(3)} DT dans ${nextIn} min.`
         : '';
     switch (p.stage) {
       case 'WARNING':

@@ -463,6 +463,8 @@ export interface Facility {
   fixedGraceMin?: number;
   overtimeSurchargeDt?: number;
   overtimeNextTierMin?: number;
+  hourlyOvertimePassHours?: number;
+  hourlyOvertimeDt?: number;
   organizationId?: string | null;
   spaces?: Space[];
 }

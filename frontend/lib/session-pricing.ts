@@ -7,6 +7,8 @@
  * FIXED : pack chosen up-front. After the pack ends: `fixedGraceMin` without
  *         extra, then +`overtimeSurchargeDt`, then after `overtimeNextTierMin`
  *         the next tier price (rules repeat from that tier).
+ *         Except the `hourlyOvertimePassHours` pack (6h): after the grace,
+ *         +`hourlyOvertimeDt` per started hour, capped at the longest tier (day).
  */
 
 export type SessionPricingMode = 'AUTO' | 'FIXED';
@@ -33,6 +35,9 @@ export interface PricingRules {
   fixedGraceMin: number;
   overtimeSurchargeDt: number;
   overtimeNextTierMin: number;
+  /** FIXED pack of this length (h) pays +hourlyOvertimeDt per started extra hour; 0 = off */
+  hourlyOvertimePassHours: number;
+  hourlyOvertimeDt: number;
 }
 
 export const DEFAULT_PRICING_RULES: PricingRules = {
@@ -41,6 +46,8 @@ export const DEFAULT_PRICING_RULES: PricingRules = {
   fixedGraceMin: 15,
   overtimeSurchargeDt: 0.75,
   overtimeNextTierMin: 30,
+  hourlyOvertimePassHours: 6,
+  hourlyOvertimeDt: 1,
 };
 
 export interface FixedTariff {
@@ -180,6 +187,17 @@ export function computeSessionPricing(
   const surcharge = isFixed ? rules.overtimeSurchargeDt : 0;
   const warnMs = rules.sessionWarnBeforeMin * M;
 
+  const top = ladder[ladder.length - 1];
+  if (
+    isFixed &&
+    rules.hourlyOvertimeDt > 0 &&
+    Math.abs(cur.durationHours - rules.hourlyOvertimePassHours) < 1e-6 &&
+    top &&
+    top.durationHours > cur.durationHours
+  ) {
+    return hourlyOvertimePricing(start, at, cur, top, rules, discount);
+  }
+
   const nextTierAfter = (hours: number) =>
     ladder.find((t) => t.durationHours > hours + 1e-6) || null;
 
@@ -267,6 +285,63 @@ export function computeSessionPricing(
   };
 }
 
+/** 6h pack: +1 DT per started hour past the pack (after the grace), never above the day price. */
+function hourlyOvertimePricing(
+  start: number,
+  at: number,
+  pack: { priceId: string | null; name: string; durationHours: number; amount: number },
+  top: PricingTier,
+  rules: PricingRules,
+  discount: number,
+): SessionPricingResult {
+  const end = start + pack.durationHours * H;
+  const graceMs = rules.fixedGraceMin * M;
+  const cap = Math.max(applyPercentOff(top.price, discount), pack.amount);
+  const overtimeMs = at - end;
+  const hours =
+    overtimeMs <= 0 || overtimeMs < graceMs ? 0 : Math.ceil(overtimeMs / H);
+  const amountDue = round3(
+    Math.min(cap, pack.amount + hours * rules.hourlyOvertimeDt),
+  );
+  const capped = hours > 0 && amountDue >= cap - 0.0005;
+  const stage: PricingStage =
+    at < end - rules.sessionWarnBeforeMin * M
+      ? 'WITHIN'
+      : at < end
+        ? 'WARNING'
+        : hours === 0
+          ? 'GRACE'
+          : capped
+            ? 'NEXT_TIER'
+            : 'SURCHARGE';
+  const nextAmount = capped
+    ? null
+    : round3(Math.min(cap, amountDue + rules.hourlyOvertimeDt));
+  const tier = capped ? top : pack;
+  return {
+    mode: 'FIXED',
+    stage,
+    elapsedMs: Math.max(0, at - start),
+    currentTier: {
+      priceId: tier.priceId,
+      name: tier.name,
+      durationHours: tier.durationHours,
+    },
+    tierSteps: capped ? 1 : 0,
+    baseAmount: pack.amount,
+    extraAmount: round3(amountDue - pack.amount),
+    amountDue,
+    surchargeApplied: stage === 'SURCHARGE',
+    overtimeMs,
+    overtime: overtimeMs > 0,
+    tierEndsAt: start + tier.durationHours * H,
+    nextChangeAt: capped ? null : hours === 0 ? end + graceMs : end + hours * H,
+    nextAmount,
+    nextTierName: nextAmount != null && nextAmount >= cap - 0.0005 ? top.name : null,
+    fixedEndsAt: end,
+  };
+}
+
 /** Stable key for the pricing moment the member should be told about (null = nothing new). */
 export function pricingNoticeKey(p: SessionPricingResult): string | null {
   const tier = `${p.currentTier.durationHours}`;
@@ -276,7 +351,7 @@ export function pricingNoticeKey(p: SessionPricingResult): string | null {
     case 'GRACE':
       return `grace:${tier}`;
     case 'SURCHARGE':
-      return `surcharge:${tier}`;
+      return `surcharge:${tier}:${p.extraAmount}`;
     case 'NEXT_TIER':
       return `tier:${tier}`;
     case 'OVERTIME':
@@ -378,7 +453,7 @@ export function stageLabel(
         : 'Grâce';
     case 'SURCHARGE':
       return untilNext
-        ? `+${formatDt(p.extraAmount)} · ${p.nextTierName ?? 'tarif suivant'} dans ${untilNext}`
+        ? `+${formatDt(p.extraAmount)} · ${p.nextTierName ?? `+${formatDt((p.nextAmount ?? 0) - p.amountDue)}`} dans ${untilNext}`
         : `Dépassement +${formatDt(p.extraAmount)}`;
     case 'NEXT_TIER':
       return `Tarif suivant : ${p.currentTier.name}`;
@@ -392,7 +467,6 @@ export function stageLabel(
 /** Same wording as the server push (MobileService.pricingNoticeMessage). */
 export function pricingNoticeText(
   p: SessionPricingResult,
-  rules: PricingRules,
   now = Date.now(),
 ): { title: string; body: string } | null {
   const inMin = (at: number | null) =>
@@ -403,7 +477,7 @@ export function pricingNoticeText(
     p.nextChangeAt && p.nextAmount != null
       ? p.nextTierName
         ? `Tarif ${p.nextTierName} (${formatDt(p.nextAmount)}) dans ${nextIn} min.`
-        : `+${rules.overtimeSurchargeDt.toFixed(3)} DT dans ${nextIn} min.`
+        : `+${(p.nextAmount - p.amountDue).toFixed(3)} DT dans ${nextIn} min.`
       : '';
   switch (p.stage) {
     case 'WARNING':
