@@ -73,6 +73,19 @@ export function isLeftUnpaid(row: LatePaymentRow) {
 }
 
 /**
+ * Staff pinned the tarif once the visitor had left (fixedAt is the edit time):
+ * that amount is final, a late payment no longer re-bills the time.
+ */
+export function tarifFixedAfterLeave(row: PricedJournalRow) {
+  return (
+    row.pricingMode !== 'AUTO' &&
+    !!row.fixedAt &&
+    !!row.leaveTime &&
+    new Date(row.fixedAt).getTime() >= new Date(row.leaveTime).getTime()
+  );
+}
+
+/**
  * Billing instant for a late payment: now, capped at the end of the visit day
  * so paying days later never bills several days.
  */
@@ -122,6 +135,16 @@ export function latePaymentInfo(
 ) {
   if (!isLeftUnpaid(row)) return null;
   const amountAtCheckout = row.amountAtCheckout ?? row.payedAmount ?? 0;
+  if (tarifFixedAfterLeave(row)) {
+    const fixed = row.payedAmount || 0;
+    return {
+      amountAtCheckout: fixed,
+      amountIfPaidNow: fixed,
+      amountFixed: fixed,
+      extra: 0,
+      computedAt: new Date(row.leaveTime!).toISOString(),
+    };
+  }
   const billAt = latePaymentBillAt(row, now);
   const raw = visitAmountAt(row, ctx, billAt);
   if (raw == null) return null;

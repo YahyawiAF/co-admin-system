@@ -79,6 +79,11 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
   /** Paid less than the tarif: the rest is a debt, or a gift from staff ("Offert"). */
   const [restMode, setRestMode] = useState<"debt" | "gift">("debt");
   const [restModeDirty, setRestModeDirty] = useState(false);
+  /** Staff picked a pass or typed the amount: pin it (also after an unpaid leave). */
+  const [fixTariff, setFixTariff] = useState(false);
+  /** Typed hours valid? Blocks saving a half-typed "9:" time. */
+  const [hourOk, setHourOk] = useState({ in: true, out: true });
+  const badHour = !hourOk.in || !hourOk.out;
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -101,6 +106,7 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
     const due = Math.round((visitAmountDue(journal) + gift) * 1000) / 1000;
     setRestMode(gift > 0 || !memberId ? "gift" : "debt");
     setRestModeDirty(false);
+    setFixTariff(false);
     form.reset({
       priceId: journal.priceId || journal.prices?.id || journal.price?.id || "",
       registredTime: toLocalInput(journal.registredTime),
@@ -119,7 +125,7 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
   const isReservation = form.watch("isReservation");
 
   const tariffDirty =
-    !!form.formState.dirtyFields.priceId || !!form.formState.dirtyFields.payedAmount;
+    fixTariff || !!form.formState.dirtyFields.priceId || !!form.formState.dirtyFields.payedAmount;
   const payDiff =
     (Number(form.watch("paidAmount")) || 0) - (Number(form.watch("payedAmount")) || 0);
 
@@ -145,7 +151,7 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
         journal?.memberID || journal?.members?.id || journal?.member?.id;
       // Only send the tarif when staff changed it: the backend then pins it
       // as the visit's fixed price, so the list stops recomputing it.
-      const tariffEdited = !!dirty.priceId || !!dirty.payedAmount;
+      const tariffEdited = fixTariff || !!dirty.priceId || !!dirty.payedAmount;
       const due = Number(values.payedAmount) || 0;
       const paid = Number(values.paidAmount) || 0;
       const short = Math.round((due - paid) * 1000) / 1000;
@@ -160,7 +166,7 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
           : null,
         isPayed: values.isPayed,
         isReservation: values.isReservation,
-        ...(tariffEdited ? { priceId: values.priceId } : {}),
+        ...(tariffEdited ? { priceId: values.priceId, pricingMode: "FIXED" as const } : {}),
         // With a gift, payedAmount is sent after it (the server keeps the full tarif)
         ...(giftChanged
           ? { payedAmount: due - gift, offeredAmount: gift }
@@ -206,6 +212,7 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
 
   /** New tarif typed or picked: the collected amount follows until staff edits it. */
   const setDue = (amount: number) => {
+    setFixTariff(true);
     form.setValue("payedAmount", amount, { shouldDirty: true });
     if (!form.formState.dirtyFields.paidAmount) {
       form.setValue("paidAmount", amount);
@@ -214,11 +221,11 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
 
   const applyExpectedLeave = () => {
     if (!expectedLeaveLocal) {
-      toast.message("Choisissez un forfait avec durée pour calculer le départ");
+      toast.message("Choisissez un pass avec durée");
       return;
     }
     form.setValue("leaveTime", expectedLeaveLocal, { shouldDirty: true });
-    toast.message("Départ = fin prévue du forfait");
+    toast.message("Départ = fin du pass");
   };
 
   const payCoffee = useMutation({
@@ -244,92 +251,104 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
     (p) => (p.isActive !== false && isJournalPack(p)) || p.id === priceId
   );
 
+  const name =
+    journal?.members?.firstName ||
+    journal?.member?.firstName ||
+    journal?.guestName ||
+    "Visiteur";
+  const number = journal?.members?.visitorNumber || journal?.member?.visitorNumber;
+  const leftUnpaid = !!journal && !journal.isPayed && !!journal.leaveTime && !journal.isReservation;
+  const dt = (n: number) => `${n.toFixed(3)} DT`;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Modifier la visite</DialogTitle>
+      <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-3xl sm:rounded-[28px] [&>button:last-child]:text-white">
+        <DialogHeader className="relative overflow-hidden bg-gradient-to-br from-indigo-600 to-violet-600 px-5 py-4 text-left text-white">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider opacity-80">
+            Modifier la visite
+          </p>
+          {journal ? (
+            <div className="flex items-center gap-3 pt-1">
+              <span className="rounded-full bg-gradient-to-br from-amber-300 to-amber-500 p-[3px]">
+                <VisitorAvatar
+                  name={name}
+                  src={journal.members?.avatarUrl || journal.member?.avatarUrl}
+                  className="h-12 w-12"
+                />
+              </span>
+              <div className="min-w-0">
+                <DialogTitle className="text-xl font-extrabold">
+                  {name}
+                  {number ? ` #${number}` : ""}
+                </DialogTitle>
+                <div className="flex flex-wrap gap-1.5 pt-1 text-xs font-bold">
+                  <span className="rounded-full bg-white/20 px-2.5 py-0.5">
+                    {journal.members?.phone || journal.member?.phone || "—"}
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-full px-2.5 py-0.5",
+                      journal.isPayed
+                        ? "bg-emerald-400/90 text-emerald-950"
+                        : leftUnpaid
+                          ? "bg-white text-rose-600"
+                          : "bg-white/20"
+                    )}
+                  >
+                    {journal.isPayed ? "Payé" : leftUnpaid ? "Parti sans payer" : "Impayé"}
+                  </span>
+                  {memberId ? (
+                    <Link
+                      href={`/abonnements?memberId=${memberId}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 transition-colors hover:bg-white/30"
+                    >
+                      <CreditCard className="h-3 w-3" />
+                      Abonnement
+                    </Link>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <DialogTitle className="sr-only">Modifier la visite</DialogTitle>
+          )}
         </DialogHeader>
         {!journal ? null : (
           <form
-            className="space-y-4"
-            onSubmit={form.handleSubmit((v) => update.mutate(v))}
+            className="space-y-3 p-4 sm:p-5"
+            onSubmit={form.handleSubmit((v) => {
+              if (badHour) {
+                toast.error("Heure invalide (HH:MM)");
+                return;
+              }
+              update.mutate(v);
+            })}
           >
-            <div className="flex items-center gap-3 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-              <VisitorAvatar
-                name={
-                  journal.members?.firstName ||
-                  journal.member?.firstName ||
-                  journal.guestName ||
-                  "Visiteur"
-                }
-                src={journal.members?.avatarUrl || journal.member?.avatarUrl}
-                className="h-12 w-12"
-              />
-              <div>
-                <p className="font-medium">
-                  {journal.members?.firstName ||
-                    journal.member?.firstName ||
-                    journal.guestName ||
-                    "Visiteur"}
-                  {journal.members?.visitorNumber || journal.member?.visitorNumber
-                    ? ` #${
-                        journal.members?.visitorNumber ||
-                        journal.member?.visitorNumber
-                      }`
-                    : ""}
-                </p>
-                <p className="text-muted-foreground">
-                  {journal.members?.phone || journal.member?.phone || "—"}
-                </p>
-                {memberId ? (
-                  <Button asChild variant="link" className="h-auto px-0 pt-1">
-                    <Link href={`/abonnements?memberId=${memberId}`}>
-                      <CreditCard className="mr-1 h-3.5 w-3.5" />
-                      Voir / éditer l’abonnement
-                    </Link>
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border px-3 py-2 text-sm">
-                <p className="text-xs text-muted-foreground">Place</p>
-                <p className="font-medium">
-                  {day?.seat
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                {
+                  label: "Place",
+                  value: day?.seat
                     ? [day.seat.spaceName, day.seat.tableName, day.seat.seatLabel]
                         .filter(Boolean)
                         .join(" · ")
-                    : "—"}
-                </p>
-              </div>
-              <div className="rounded-lg border px-3 py-2 text-sm">
-                <p className="text-xs text-muted-foreground">Forfait</p>
-                <div className="flex flex-wrap items-center gap-2 font-medium">
-                  <span>
-                    {(day?.totals.pack ?? journal.payedAmount).toFixed(1)} DT
-                  </span>
-                  <Badge variant={journal.isPayed ? "default" : "secondary"}>
-                    {journal.isPayed ? "Payé" : "Impayé"}
-                  </Badge>
+                    : "—",
+                },
+                { label: "Pass", value: dt(day?.totals.pack ?? journal.payedAmount) },
+                { label: "Total jour", value: dt(day?.totals.grand ?? journal.payedAmount) },
+              ].map((s) => (
+                <div key={s.label} className="rounded-2xl border px-3 py-2">
+                  <p className={sectionLabel}>{s.label}</p>
+                  <p className="truncate font-bold tabular-nums">{s.value}</p>
                 </div>
-              </div>
-              <div className="rounded-lg border px-3 py-2 text-sm">
-                <p className="text-xs text-muted-foreground">Total jour</p>
-                <p className="font-medium">
-                  {(day?.totals.grand ?? journal.payedAmount).toFixed(1)} DT
-                </p>
-              </div>
+              ))}
             </div>
 
             <JournalPricingTimeline row={journal} />
 
             {day?.subscription ? (
-              <div className="rounded-lg border bg-sky-50/60 px-3 py-2 text-sm dark:bg-sky-950/20">
-                <p className="font-medium">
-                  {day.subscription.price?.name || "Abonnement"}
-                </p>
+              <div className="rounded-2xl border bg-indigo-50/60 px-3 py-2 text-sm dark:bg-indigo-950/30">
+                <p className="font-bold">{day.subscription.price?.name || "Abonnement"}</p>
                 <p className="text-muted-foreground">
                   {day.subscription.daysRemaining != null
                     ? `${day.subscription.daysRemaining} j. restants`
@@ -341,36 +360,28 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
               </div>
             ) : null}
 
-            <div className="rounded-lg border p-3">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium">Café / boutique</p>
+            <div className="rounded-3xl border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={sectionLabel}>Café</p>
                 {memberId && (day?.orders.length || 0) > 0 ? (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
+                    className="rounded-full border-2 border-indigo-600 font-bold text-indigo-700 dark:text-indigo-300"
                     disabled={payCoffee.isPending}
-                    onClick={() =>
-                      payCoffee.mutate((day?.totals.productsUnpaid || 0) > 0)
-                    }
+                    onClick={() => payCoffee.mutate((day?.totals.productsUnpaid || 0) > 0)}
                   >
-                    {(day?.totals.productsUnpaid || 0) > 0
-                      ? "Marquer café payé"
-                      : "Marquer café impayé"}
+                    {(day?.totals.productsUnpaid || 0) > 0 ? "Café payé" : "Café impayé"}
                   </Button>
                 ) : null}
               </div>
               {!day?.orders.length ? (
-                <p className="text-xs text-muted-foreground">
-                  Aucun achat aujourd’hui
-                </p>
+                <p className="pt-1 text-xs text-muted-foreground">Aucun achat</p>
               ) : (
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 pt-2">
                   {day.orders.map((o) => (
-                    <div
-                      key={o.id}
-                      className="flex items-center justify-between gap-2 text-sm"
-                    >
+                    <div key={o.id} className="flex items-center justify-between gap-2 text-sm">
                       <span>
                         {o.quantity}× {o.productName}
                       </span>
@@ -382,263 +393,262 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
                               ? "Confirmé"
                               : o.status}
                         </Badge>
-                        <span className="tabular-nums">
-                          {o.amount.toFixed(2)} DT
-                        </span>
+                        <span className="tabular-nums">{dt(o.amount)}</span>
                         <Switch
                           checked={o.isPayed}
-                          onCheckedChange={(v) =>
-                            payOne.mutate({ id: o.id, isPayed: v })
-                          }
+                          onCheckedChange={(v) => payOne.mutate({ id: o.id, isPayed: v })}
                         />
                       </div>
                     </div>
                   ))}
                   <p className="pt-1 text-xs text-muted-foreground">
-                    Produits {day.totals.products.toFixed(2)} DT
+                    {dt(day.totals.products)}
                     {day.totals.productsUnpaid > 0
-                      ? ` · impayé ${day.totals.productsUnpaid.toFixed(2)} DT`
-                      : " · café payé"}
+                      ? ` · impayé ${dt(day.totals.productsUnpaid)}`
+                      : " · payé"}
                   </p>
                 </div>
               )}
             </div>
 
-            <div className="space-y-2">
-              <Label>Forfait</Label>
-              <div className="grid max-h-40 gap-2 overflow-y-auto sm:grid-cols-2">
+            <div className="rounded-3xl border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={sectionLabel}>Tarif</p>
+                {selectedPrice ? (
+                  <span className="text-[11px] text-muted-foreground">
+                    Catalogue {selectedPrice.name} : {dt(selectedPrice.price || 0)}
+                  </span>
+                ) : null}
+              </div>
+              <div className="grid max-h-56 gap-2 overflow-y-auto pt-2 sm:grid-cols-3">
                 {journalPacks.slice(0, 12).map((p) => {
-                  const pct = memberDiscountPercent(journal ? memberOf(journal) : null, p);
+                  const pct = memberDiscountPercent(memberOf(journal), p);
                   const amount = Math.round((p.price || 0) * (1 - pct / 100) * 1000) / 1000;
+                  const on = priceId === p.id && fixTariff;
                   return (
                     <button
                       key={p.id}
                       type="button"
+                      aria-pressed={priceId === p.id}
                       onClick={() => {
                         form.setValue("priceId", p.id, { shouldDirty: true });
                         setDue(amount);
                       }}
                       className={cn(
-                        "flex items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors duration-150 hover:bg-muted/60",
-                        priceId === p.id && "border-primary bg-primary/5"
+                        "min-h-16 rounded-2xl border-2 px-3 py-2 text-left transition-[border-color,background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+                        priceId === p.id
+                          ? "border-indigo-600 bg-indigo-50 shadow-[0_8px_20px_-10px_rgb(79_70_229/0.6)] dark:bg-indigo-950/40"
+                          : "bg-background hover:bg-muted/60",
+                        on && "ring-2 ring-indigo-300"
                       )}
                     >
-                      <span>
+                      <span className="block font-bold">
                         {p.name}
                         {p.durationHours ? (
-                          <span className="ml-1 text-xs text-muted-foreground">
-                            ({p.durationHours}h)
+                          <span className="ml-1 text-xs font-normal text-muted-foreground">
+                            {p.durationHours}h
                           </span>
                         ) : null}
                       </span>
-                      <span className="text-right font-semibold tabular-nums">
+                      <span className="block text-lg font-black tabular-nums text-indigo-700 dark:text-indigo-300">
                         {pct > 0 ? (
                           <span className="mr-1 text-xs font-normal text-muted-foreground line-through">
                             {p.price}
                           </span>
                         ) : null}
-                        {amount} DT
+                        {dt(amount)}
                       </span>
                     </button>
                   );
                 })}
               </div>
+              <div
+                className={cn(
+                  "grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none",
+                  tariffDirty ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                )}
+                aria-hidden={!tariffDirty}
+              >
+                <div className="overflow-hidden">
+                  <span className="mt-2 inline-flex rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    ✓ Tarif fixé · plus de recalcul
+                  </span>
+                </div>
+              </div>
+              <Label htmlFor="payedAmount" className={cn(sectionLabel, "block pt-3")}>
+                Montant dû (DT)
+              </Label>
+              <Input
+                id="payedAmount"
+                type="number"
+                step="0.1"
+                min={0}
+                className="mt-1 h-12 rounded-2xl border-2 text-xl font-black tabular-nums md:text-xl"
+                value={form.watch("payedAmount")}
+                onChange={(e) => setDue(Number(e.target.value) || 0)}
+              />
+              {!tariffDirty && isActiveVisit(journal) ? (
+                <p className="pt-1 text-[11px] text-muted-foreground">Suit le temps</p>
+              ) : null}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="registredTime">Arrivée</Label>
-                <Input
+              <div className="rounded-3xl border p-3">
+                <p className={sectionLabel}>Arrivée</p>
+                <DateHourField
                   id="registredTime"
-                  type="datetime-local"
-                  {...form.register("registredTime")}
+                  value={registredTime}
+                  onChange={(v) => form.setValue("registredTime", v, { shouldDirty: true })}
+                  onValidChange={(ok) => setHourOk((s) => ({ ...s, in: ok }))}
                 />
               </div>
-              <div className="space-y-2">
+              <div className="rounded-3xl border p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="leaveTime">Départ (réel)</Label>
+                  <p className={sectionLabel}>Départ</p>
                   {leaveTime ? (
                     <button
                       type="button"
-                      className="text-xs text-primary"
-                      onClick={() =>
-                        form.setValue("leaveTime", null, { shouldDirty: true })
-                      }
+                      className="text-xs font-bold text-indigo-700 dark:text-indigo-300"
+                      onClick={() => form.setValue("leaveTime", null, { shouldDirty: true })}
                     >
                       Encore présent
                     </button>
                   ) : null}
                 </div>
-                <Input
+                <DateHourField
                   id="leaveTime"
-                  type="datetime-local"
                   value={leaveTime || ""}
-                  onChange={(e) =>
-                    form.setValue("leaveTime", e.target.value || null, {
-                      shouldDirty: true,
-                    })
-                  }
+                  fallbackDate={registredTime}
+                  onChange={(v) => form.setValue("leaveTime", v || null, { shouldDirty: true })}
+                  onValidChange={(ok) => setHourOk((s) => ({ ...s, out: ok }))}
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  Vide = toujours présent. Remplir pour clôturer / corriger
-                  l&apos;heure de sortie.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-dashed bg-sky-50/50 px-3 py-2 text-sm dark:bg-sky-950/20">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Fin prévue (forfait)
-                  </p>
-                  <p className="font-semibold tabular-nums">
-                    {expectedLeaveLocal
-                      ? format(new Date(expectedLeaveLocal), "dd/MM/yyyy HH:mm")
-                      : "— (forfait sans durée)"}
-                  </p>
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl bg-indigo-50 px-3 py-1.5 text-sm dark:bg-indigo-950/40">
+                  <span>
+                    Fin du pass{" "}
+                    <b className="tabular-nums">
+                      {expectedLeaveLocal ? format(new Date(expectedLeaveLocal), "HH:mm") : "—"}
+                    </b>
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 rounded-full border-2 border-indigo-600 font-bold text-indigo-700 dark:text-indigo-300"
+                    disabled={!expectedLeaveLocal}
+                    onClick={applyExpectedLeave}
+                  >
+                    Mettre
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={!expectedLeaveLocal}
-                  onClick={applyExpectedLeave}
-                >
-                  Appliquer au départ
-                </Button>
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2 rounded-lg border p-3">
-                <Label htmlFor="payedAmount">Tarif · montant dû (DT)</Label>
-                <Input
-                  id="payedAmount"
-                  type="number"
-                  step="0.1"
-                  min={0}
-                  value={form.watch("payedAmount")}
-                  onChange={(e) => setDue(Number(e.target.value) || 0)}
+            <div className="rounded-3xl border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="paidAmount" className={sectionLabel}>
+                  Payé
+                </Label>
+                <Switch
+                  checked={isPayed}
+                  onCheckedChange={(v) => form.setValue("isPayed", v, { shouldDirty: true })}
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  {tariffDirty
-                    ? "Nouveau tarif : la liste affichera ce montant (forfait fixé)."
-                    : journal.leaveTime || !isActiveVisit(journal)
-                      ? "Montant de la visite."
-                      : "Montant actuel (suit le temps). Modifiez-le pour le fixer."}
-                  {selectedPrice ? ` Catalogue ${selectedPrice.name} : ${selectedPrice.price} DT.` : ""}
-                </p>
               </div>
-              <div className="space-y-2 rounded-lg border p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="paidAmount">Payé</Label>
-                  <Switch
-                    checked={isPayed}
-                    onCheckedChange={(v) =>
-                      form.setValue("isPayed", v, { shouldDirty: true })
-                    }
+              <div
+                className={cn(
+                  "grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none",
+                  isPayed ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                )}
+              >
+                <div className="overflow-hidden">
+                  <Input
+                    id="paidAmount"
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    aria-label="Montant encaissé"
+                    className="mt-2 h-12 rounded-2xl border-2 text-xl font-black tabular-nums md:text-xl"
+                    {...form.register("paidAmount")}
                   />
-                </div>
-                <div
-                  className={cn(
-                    "grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none",
-                    isPayed ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-                  )}
-                >
-                  <div className="overflow-hidden">
-                    <Input
-                      id="paidAmount"
-                      type="number"
-                      step="0.1"
-                      min={0}
-                      aria-label="Montant encaissé"
-                      {...form.register("paidAmount")}
-                    />
-                    <p className="pt-1 text-[11px] text-muted-foreground">
-                      Encaissé.
-                      {payDiff > 0.009 ? ` Plus → ${payDiff.toFixed(1)} DT d’avoir.` : ""}
-                    </p>
-                    <div
-                      className={cn(
-                        "grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none",
-                        payDiff < -0.009 ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-                      )}
-                      aria-hidden={!(payDiff < -0.009)}
-                    >
-                      <div className="overflow-hidden">
-                        <p className="pt-2 text-[11px] font-medium">
-                          Les {Math.abs(payDiff).toFixed(1)} DT manquants :
-                        </p>
-                        <div className="mt-1 grid grid-cols-2 gap-1.5">
-                          {(
-                            [
-                              { id: "gift", label: "Offert", hint: "par moi, pas de dette" },
-                              { id: "debt", label: "Dette", hint: "à payer plus tard" },
-                            ] as const
-                          ).map((o) => {
-                            const disabled = o.id === "debt" && !memberId;
-                            return (
-                              <button
-                                key={o.id}
-                                type="button"
-                                disabled={disabled}
-                                aria-pressed={restMode === o.id}
-                                onClick={() => {
-                                  setRestMode(o.id);
-                                  setRestModeDirty(true);
-                                }}
-                                className={cn(
-                                  "rounded-md border px-2 py-1.5 text-left text-xs transition-[background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-40",
-                                  restMode === o.id
-                                    ? o.id === "gift"
-                                      ? "border-emerald-500 bg-emerald-50 shadow-[inset_0_0_0_1px_theme(colors.emerald.500)] dark:bg-emerald-950/40"
-                                      : "border-rose-400 bg-rose-50 shadow-[inset_0_0_0_1px_theme(colors.rose.400)] dark:bg-rose-950/40"
-                                    : "bg-background hover:bg-muted/70"
-                                )}
-                              >
-                                <span className="block font-semibold">{o.label}</span>
-                                <span className="block text-[10px] opacity-75">
-                                  {disabled ? "visiteur anonyme" : o.hint}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                  <p className="pt-1 text-[11px] text-muted-foreground">
+                    Encaissé
+                    {payDiff > 0.009 ? ` · +${dt(payDiff)} d’avoir` : ""}
+                  </p>
+                  <div
+                    className={cn(
+                      "grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none",
+                      payDiff < -0.009 ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                    )}
+                    aria-hidden={!(payDiff < -0.009)}
+                  >
+                    <div className="overflow-hidden">
+                      <p className="pt-2 text-xs font-bold">Reste {dt(Math.abs(payDiff))}</p>
+                      <div className="mt-1 grid grid-cols-2 gap-2">
+                        {(
+                          [
+                            { id: "gift", label: "Offert", hint: "pas de dette" },
+                            { id: "debt", label: "Dette", hint: "à payer plus tard" },
+                          ] as const
+                        ).map((o) => {
+                          const disabled = o.id === "debt" && !memberId;
+                          return (
+                            <button
+                              key={o.id}
+                              type="button"
+                              disabled={disabled}
+                              aria-pressed={restMode === o.id}
+                              onClick={() => {
+                                setRestMode(o.id);
+                                setRestModeDirty(true);
+                              }}
+                              className={cn(
+                                "min-h-11 rounded-2xl border-2 px-3 py-1.5 text-left text-sm transition-[background-color,border-color] duration-150 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-40",
+                                restMode === o.id
+                                  ? o.id === "gift"
+                                    ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40"
+                                    : "border-rose-400 bg-rose-50 dark:bg-rose-950/40"
+                                  : "bg-background hover:bg-muted/70"
+                              )}
+                            >
+                              <span className="block font-bold">{o.label}</span>
+                              <span className="block text-[11px] opacity-75">
+                                {disabled ? "visiteur anonyme" : o.hint}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
                 </div>
-                {!isPayed ? (
-                  <p className="text-[11px] text-muted-foreground">Non payé · indépendant du check-out</p>
-                ) : null}
               </div>
             </div>
 
-            <div className="flex items-center justify-between rounded-lg border px-3 py-2">
-              <div>
-                <Label>Réservation</Label>
-                <p className="text-xs text-muted-foreground">
-                  Place réservée pour une date future
-                </p>
-              </div>
+            <div className="flex items-center justify-between rounded-3xl border px-3 py-2.5">
+              <Label className={sectionLabel}>Réservation</Label>
               <Switch
                 checked={isReservation}
-                onCheckedChange={(v) =>
-                  form.setValue("isReservation", v, { shouldDirty: true })
-                }
+                onCheckedChange={(v) => form.setValue("isReservation", v, { shouldDirty: true })}
               />
             </div>
 
-            <DialogFooter>
+            <DialogFooter className="sticky bottom-0 -mx-4 -mb-4 gap-2 border-t bg-background px-4 py-3 sm:-mx-5 sm:-mb-5 sm:px-5">
               <Button
                 type="button"
                 variant="outline"
+                className="h-12 rounded-full px-5 font-bold"
                 onClick={() => onOpenChange(false)}
               >
                 Annuler
               </Button>
-              <Button type="submit" disabled={update.isPending}>
+              <Button
+                type="submit"
+                disabled={update.isPending}
+                className="v-glow relative h-12 overflow-hidden rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 px-7 text-base font-extrabold text-white hover:opacity-95"
+              >
+                <span
+                  aria-hidden
+                  className="v-shine pointer-events-none absolute inset-y-0 left-0 w-2/5 bg-gradient-to-r from-transparent via-white/35 to-transparent"
+                />
                 {update.isPending ? "Enregistrement…" : "Enregistrer"}
               </Button>
             </DialogFooter>
@@ -646,5 +656,77 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+const sectionLabel = "text-[11px] font-bold uppercase tracking-wide text-muted-foreground";
+
+/** "0930" / "9:30" → "09:30"; null when not a valid 24h time. */
+function parseHour(text: string): string | null {
+  const m = text.trim().match(/^(\d{1,2}):?(\d{2})$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return `${String(h).padStart(2, "0")}:${m[2]}`;
+}
+
+/** Date picker + typed HH:MM (replaces the hour scroll wheel). Value: "yyyy-MM-ddTHH:mm" or "". */
+function DateHourField({
+  id,
+  value,
+  fallbackDate,
+  onChange,
+  onValidChange,
+}: {
+  id: string;
+  value: string;
+  fallbackDate?: string;
+  onChange: (v: string) => void;
+  onValidChange: (ok: boolean) => void;
+}) {
+  const [date, hour] = value ? value.split("T") : ["", ""];
+  const [text, setText] = useState(hour);
+  useEffect(() => setText(hour), [hour]);
+  // Emptied while a time is set: invalid until a time is typed or « Encore présent » is tapped
+  const ok = text === "" ? !value : parseHour(text) != null;
+  useEffect(() => onValidChange(ok), [ok]); // eslint-disable-line react-hooks/exhaustive-deps
+  const baseDate = date || (fallbackDate || "").split("T")[0] || format(new Date(), "yyyy-MM-dd");
+
+  return (
+    <div className="pt-1.5">
+      <div className="flex gap-2">
+        <Input
+          type="date"
+          aria-label="Date"
+          className="h-12 min-w-0 flex-1 rounded-2xl border-2"
+          value={date}
+          onChange={(e) =>
+            e.target.value && onChange(`${e.target.value}T${parseHour(text) || "00:00"}`)
+          }
+        />
+        <Input
+          id={id}
+          inputMode="numeric"
+          placeholder="HH:MM"
+          maxLength={5}
+          aria-label="Heure"
+          aria-invalid={!ok}
+          className={cn(
+            "h-12 w-24 rounded-2xl border-2 text-center text-xl font-extrabold tabular-nums md:text-xl transition-colors duration-150",
+            !ok && "border-rose-500 bg-rose-50 dark:bg-rose-950/40"
+          )}
+          value={text}
+          onChange={(e) => {
+            const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+            const next = digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+            setText(next);
+            const parsed = parseHour(next);
+            if (parsed) onChange(`${baseDate}T${parsed}`);
+          }}
+        />
+      </div>
+      <p className="min-h-4 pt-1 text-xs font-bold text-rose-600">{ok ? "" : "Heure invalide"}</p>
+    </div>
   );
 }
