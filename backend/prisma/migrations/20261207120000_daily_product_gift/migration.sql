@@ -1,0 +1,1 @@
+ALTER TABLE "DailyProduct" ADD COLUMN "isGift" BOOLEAN NOT NULL DEFAULT false;

@@ -115,6 +115,7 @@ import {
 import { appPromoUsage, GLOBAL_APP_PROMO_KEY } from './app-install-promo-usage';
 import { PromotionService } from '../promotion/promotion.service';
 import { StockService } from '../stock/stock.service';
+import { counterOrderLine } from './gift-order';
 import { orderUnitPrice } from '../product/order-price';
 import { firstVisitTodayIds } from '../member/first-visit';
 
@@ -5383,7 +5384,10 @@ export class MobileService {
     quantity?: number;
     isPayed?: boolean;
     journalId?: string | null;
+    /** Free « cadeau » line (2nd visit): 0 DT, settled, never merged */
+    gift?: boolean;
   }) {
+    const gift = dto.gift === true;
     const qty = Math.max(1, Math.floor(Number(dto.quantity) || 1));
     const [member, product, journal] = await Promise.all([
       dto.memberId
@@ -5416,12 +5420,15 @@ export class MobileService {
         ? journal.registredTime
         : now;
 
-    const deal = await this.promotions.productDeal(product.id, product.sellingPrice, memberId, {
-      qty,
-      journalId: journal?.id ?? open?.id ?? null,
-    });
+    const deal = gift
+      ? null
+      : await this.promotions.productDeal(product.id, product.sellingPrice, memberId, {
+          qty,
+          journalId: journal?.id ?? open?.id ?? null,
+        });
+    const line = counterOrderLine(gift, !!dto.isPayed, deal);
     // Same product, same day, same payment state, same price → one line with a bigger quantity
-    const existing = deal
+    const existing = deal || gift
       ? null
       : await this.prisma.dailyProduct.findFirst({
       where: {
@@ -5454,9 +5461,7 @@ export class MobileService {
               journalId: journal?.id || open?.id || null,
               status: ProductOrderStatus.CONFIRMED,
               channel: 'COUNTER',
-              isPayed: !!dto.isPayed,
-              unitPrice: deal?.unitPrice ?? null,
-              promotionId: deal?.promotionId ?? null,
+              ...line,
             },
             include: { product: ADMIN_ORDER_PRODUCT },
           }),
@@ -5467,7 +5472,7 @@ export class MobileService {
     ]);
     if (deal) await this.recordProductDeal(deal, order.id, memberId, product.sellingPrice, qty);
     void this.stock.syncProductStock();
-    if (!existing && dto.isPayed && memberId) {
+    if (!existing && dto.isPayed && !gift && memberId) {
       const awarded = await creditProductPaidPoints(this.prisma, order.id);
       if (awarded) {
         await this.evaluateTrophies(awarded.memberId, PointEvent.PRODUCT_PAID);

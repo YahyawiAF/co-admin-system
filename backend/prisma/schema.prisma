@@ -658,6 +658,8 @@ model DailyProduct {
   /// Price charged per unit (after promotion); null = product.sellingPrice
   unitPrice     Float?
   promotionId   String?
+  /// Free gift from staff (e.g. 2nd visit): unitPrice 0, not revenue, counted as « cadeau »
+  isGift        Boolean            @default(false)
   /// Set when the sale was added or corrected later from Produits › Ventes
   editedAt      DateTime?
   /// Where the order came from: APP (member app) | COUNTER (staff). Null = before 2026-11-19

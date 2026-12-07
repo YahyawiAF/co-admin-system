@@ -861,7 +861,11 @@ export function JournalCoffeeCell({
                               {o.product?.name || "Produit"}
                             </p>
                             <p className="mt-0.5 text-[11px] text-muted-foreground">
-                              {o.promotionId && o.product?.sellingPrice != null ? (
+                              {o.isGift ? (
+                                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                  🎁 cadeau
+                                </span>
+                              ) : o.promotionId && o.product?.sellingPrice != null ? (
                                 <>
                                   <s className="mr-1">
                                     {(o.product.sellingPrice * (o.quantite || 0)).toFixed(1)}
