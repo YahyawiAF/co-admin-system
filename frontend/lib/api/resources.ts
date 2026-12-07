@@ -196,6 +196,8 @@ export type DailyProduct = {
   /** Price charged per unit when a promotion applied (else product.sellingPrice) */
   unitPrice?: number | null;
   promotionId?: string | null;
+  /** Free « cadeau » from staff (2nd visit): 0 DT */
+  isGift?: boolean;
 };
 
 /** Price charged per unit on a café order (promotion price when one applied). */
@@ -2046,6 +2048,8 @@ export const mobileApi = {
     quantity?: number;
     isPayed?: boolean;
     journalId?: string | null;
+    /** Free « cadeau » line: 0 DT, settled */
+    gift?: boolean;
   }) {
     return http.post<ProductOrder>("/mobile/admin/orders", data);
   },

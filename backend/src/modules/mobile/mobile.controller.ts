@@ -235,6 +235,7 @@ export class MobileController {
       quantity?: number;
       isPayed?: boolean;
       journalId?: string | null;
+      gift?: boolean;
     },
   ) {
     if (!body?.productId) {

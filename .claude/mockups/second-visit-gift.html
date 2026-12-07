@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2ᵉ visite cadeau</title>
+<style>
+:root{--page:#f3f6fb;--card:#fff;--ink:#0f172a;--body:#475569;--hint:#64748b;--line:#e2e8f0;
+--i:#4f46e5;--v:#7c3aed;--gold:#f59e0b;--gold2:#fbbf24;--goldbg:#fffbeb;--rose:#e11d48}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--page:#0b1020;--card:#151a2e;--ink:#f1f5f9;--body:#cbd5e1;--hint:#94a3b8;--line:#273049;--goldbg:#2a2110}}
+:root[data-theme="dark"]{--page:#0b1020;--card:#151a2e;--ink:#f1f5f9;--body:#cbd5e1;--hint:#94a3b8;--line:#273049;--goldbg:#2a2110}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px}
+h2{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--hint);margin:24px 0 8px}
+.card{background:var(--card);border-radius:24px;box-shadow:0 1px 3px rgba(15,23,42,.06);overflow:hidden}
+.tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.tab{border:0;border-radius:999px;padding:10px 18px;font-weight:700;cursor:pointer;background:var(--card);color:var(--body);transition:background .2s,color .2s}
+.tab.on{background:linear-gradient(135deg,var(--i),var(--v));color:#fff}
+table{width:100%;border-collapse:collapse}
+th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.05em}
+.wrap{overflow-x:auto}
+.who{display:flex;align-items:center;gap:10px;font-weight:600}
+.av{width:32px;height:32px;border-radius:50%;background:#c7d2fe;display:grid;place-items:center;font-weight:700;color:#3730a3;flex:none}
+.chip{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;font-size:11px;font-weight:700}
+.sky{background:#e0f2fe;color:#075985}
+.gift-btn{border:0;cursor:pointer;color:#451a03;background:linear-gradient(135deg,var(--gold2),var(--gold));
+ height:26px;padding:0 12px;border-radius:999px;font-weight:800;font-size:12px;display:inline-flex;gap:5px;align-items:center;
+ box-shadow:0 0 0 0 rgba(245,158,11,.6);animation:glow 1.8s ease-in-out infinite;transition:transform .15s}
+.gift-btn:hover{transform:scale(1.05)}
+.gift-done{background:var(--goldbg);color:#b45309;border:1px solid #fcd34d}
+@keyframes glow{50%{box-shadow:0 0 0 6px rgba(245,158,11,0)}}
+tr.second{background:linear-gradient(90deg,rgba(251,191,36,.14),transparent 60%)}
+.cafe{display:flex;gap:6px;flex-wrap:wrap}
+.line{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;background:#eef2ff;color:#3730a3;animation:pop .3s ease}
+.line.gift{background:var(--goldbg);color:#b45309;border:1px solid #fcd34d}
+@keyframes pop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:none}}
+.btn{border:0;cursor:pointer;border-radius:999px;font-weight:800;padding:12px 20px}
+.main{color:#fff;background:linear-gradient(135deg,var(--i),var(--v));box-shadow:0 6px 18px rgba(99,102,241,.35)}
+.ghost{background:transparent;color:var(--body);border:1px solid var(--line)}
+.small{padding:7px 14px;font-size:12px}
+/* modal */
+.scrim{position:fixed;inset:0;background:rgba(15,23,42,.45);display:grid;place-items:center;padding:16px;opacity:0;pointer-events:none;transition:opacity .2s}
+.scrim.open{opacity:1;pointer-events:auto}
+.sheet{width:min(460px,100%);background:var(--card);border-radius:28px;overflow:hidden;transform:translateY(16px) scale(.98);transition:transform .25s ease}
+.scrim.open .sheet{transform:none}
+.banner{padding:20px;color:#fff;background:linear-gradient(135deg,var(--i),var(--v));position:relative}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.8}
+.banner h3{margin:4px 0 0;font-size:22px}
+.glass{position:absolute;right:16px;top:18px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:5px 11px;font-weight:800;font-size:12px}
+.opts{padding:14px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.opt{border:2px solid var(--line);border-radius:20px;background:var(--card);padding:16px 8px;cursor:pointer;text-align:center;color:var(--ink);transition:border-color .2s,transform .15s,background .2s}
+.opt:hover{transform:translateY(-2px)}
+.opt.on{border-color:var(--gold);background:var(--goldbg)}
+.opt .ic{font-size:30px}
+.opt b{display:block;margin-top:4px}
+.opt s{color:var(--hint);font-size:12px}
+.foot{padding:0 14px 16px;display:flex;gap:8px}
+.foot .main{flex:1}
+/* régler */
+.regler{display:grid;grid-template-columns:1fr 320px;gap:0}
+.regler .l{padding:18px}
+.regler .r{padding:18px;background:rgba(148,163,184,.08);border-left:1px solid var(--line)}
+.lab{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--hint);margin-bottom:8px}
+.choices{display:flex;gap:8px;flex-wrap:wrap}
+.ch{border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;padding:10px 16px;font-weight:700;cursor:pointer;transition:border-color .2s,background .2s}
+.ch.on{border-color:var(--i);background:#eef2ff;color:#3730a3}
+.ch.pct.on{border-color:var(--gold);background:var(--goldbg);color:#b45309}
+.tl{display:flex;justify-content:space-between;padding:6px 0;font-variant-numeric:tabular-nums}
+.tl.g{color:#b45309;font-weight:700}
+.tot{display:flex;justify-content:space-between;font-size:22px;font-weight:800;border-top:1px dashed var(--line);margin-top:8px;padding-top:10px;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--hint);margin-top:10px}
+.fade{transition:opacity .2s,max-height .25s;overflow:hidden}
+.hide{opacity:0;max-height:0}
+.ex{font-size:11px;color:var(--hint);margin-top:8px}
+@media (max-width:720px){.regler{grid-template-columns:1fr}.regler .r{border-left:0;border-top:1px solid var(--line)}.opts{grid-template-columns:1fr 1fr 1fr}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="tabs">
+  <button class="tab on" data-v="journal">1 · Journal</button>
+  <button class="tab" data-v="regler">2 · Régler −10 %</button>
+</div>
+
+<section id="journal">
+<h2>Journal · aujourd'hui</h2>
+<div class="card wrap">
+<table>
+<thead><tr><th>Client</th><th>Arrivée</th><th>Tarif</th><th>Café</th><th></th></tr></thead>
+<tbody>
+<tr class="second" id="r2">
+ <td><div class="who"><span class="av">S</span>Sami B.
+   <button class="gift-btn" id="giftBtn">🎁 2ᵉ visite · Offrir</button></div></td>
+ <td>09:40</td><td>Auto · 2h</td>
+ <td><div class="cafe" id="cafe2"><span class="line">Eau ×1</span></div></td>
+ <td><button class="btn ghost small">Régler</button></td>
+</tr>
+<tr>
+ <td><div class="who"><span class="av">L</span>Lina K. <span class="chip sky">5ᵉ visite</span></div></td>
+ <td>10:15</td><td>Auto · 4h</td><td><div class="cafe"><span class="line">Café ×2</span></div></td>
+ <td><button class="btn ghost small">Régler</button></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p class="ex">Noms et prix = exemple. Les autres colonnes du Journal restent.</p>
+</section>
+
+<section id="regler" hidden>
+<h2>Régler · Sami B.</h2>
+<div class="card regler">
+ <div class="l">
+  <div class="lab">🎁 Remise offerte</div>
+  <div class="choices">
+   <button class="ch on" data-p="0">Prix complet</button>
+   <button class="ch pct" data-p="10">−10 %</button>
+   <button class="ch" data-p="x">Offrir une partie</button>
+  </div>
+  <p class="note">« Offrir une partie » et « Visite gratuite » restent comme avant.</p>
+ </div>
+ <aside class="r">
+  <div class="tl"><span>Visite · 2h</span><span>5.000 DT</span></div>
+  <div class="tl"><span>Eau ×1</span><span>1.000 DT</span></div>
+  <div class="tl"><span>Café ×1 · cadeau</span><span>0.000 DT</span></div>
+  <div class="tl g fade hide" id="pctLine"><span>Remise −10 %</span><span>− 0.500 DT</span></div>
+  <div class="tot"><span>À encaisser</span><span id="tot">6.000 DT</span></div>
+  <button class="btn main" style="width:100%;margin-top:14px">Encaisser</button>
+ </aside>
+</div>
+<p class="ex">−10 % = sur la visite seulement (pas le café), gardé sur la visite comme « Offert ».</p>
+</section>
+
+<div class="scrim" id="scrim">
+ <div class="sheet" role="dialog" aria-modal="true" aria-label="Offrir un cadeau">
+  <div class="banner"><div class="eyebrow">2ᵉ visite</div><h3>🎁 Offrir à Sami</h3><span class="glass">Gratuit</span></div>
+  <div class="opts">
+   <button class="opt on" data-n="Café"><span class="ic">☕</span><b>Café</b><s>2.800 DT</s></button>
+   <button class="opt" data-n="Eau"><span class="ic">💧</span><b>Eau</b><s>1.000 DT</s></button>
+   <button class="opt" data-n="Gâteau"><span class="ic">🍰</span><b>Gâteau</b><s>3.000 DT</s></button>
+  </div>
+  <div class="foot"><button class="btn ghost" id="cancel">Annuler</button><button class="btn main" id="give">Offrir le café</button></div>
+ </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s);
+$$('.tab').forEach(t=>t.onclick=()=>{$$('.tab').forEach(x=>x.classList.toggle('on',x===t));
+ $('#journal').hidden=t.dataset.v!=='journal';$('#regler').hidden=t.dataset.v!=='regler'});
+let pick='Café';
+$('#giftBtn').onclick=()=>{if(!$('#giftBtn').classList.contains('gift-done'))$('#scrim').classList.add('open')};
+$('#cancel').onclick=()=>$('#scrim').classList.remove('open');
+$('#scrim').onclick=e=>{if(e.target.id==='scrim')$('#scrim').classList.remove('open')};
+$$('.opt').forEach(o=>o.onclick=()=>{$$('.opt').forEach(x=>x.classList.toggle('on',x===o));pick=o.dataset.n;
+ $('#give').textContent='Offrir '+(pick==='Eau'?"l'eau":'le '+pick.toLowerCase())});
+$('#give').onclick=()=>{$('#scrim').classList.remove('open');
+ const s=document.createElement('span');s.className='line gift';s.textContent='🎁 '+pick+' · cadeau';$('#cafe2').append(s);
+ const b=$('#giftBtn');b.classList.add('gift-done');b.style.animation='none';b.textContent='🎁 Cadeau offert'};
+$$('.ch').forEach(c=>c.onclick=()=>{$$('.ch').forEach(x=>x.classList.toggle('on',x===c));
+ const on=c.dataset.p==='10';$('#pctLine').classList.toggle('hide',!on);$('#tot').textContent=on?'5.500 DT':'6.000 DT'});
+</script>
+</body>
+</html>

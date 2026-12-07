@@ -97,6 +97,7 @@ import { JournalStockCard } from "@/components/admin/JournalStockCard";
 import { BuyDialog } from "@/components/admin/stock/BuyDialogs";
 import { MemberDetailSheet } from "@/components/admin/MemberDetailSheet";
 import { NewClientBadge } from "@/components/admin/NewClientPopup";
+import { SecondVisitGift } from "@/components/admin/SecondVisitGift";
 import { MemberLedgerDialog } from "@/components/admin/MemberLedgerDialog";
 import { JournalCommandesRail } from "@/components/admin/JournalCommandesRail";
 import { QuickExpenseDialog } from "@/components/admin/finance/QuickExpenseDialog";
@@ -1911,6 +1912,13 @@ export default function JournalClient() {
                               </button>
                               {firstVisit ? (
                                 <NewClientBadge />
+                              ) : visitNumber === 2 && (row.memberID || m?.id) ? (
+                                <SecondVisitGift
+                                  memberId={(row.memberID || m?.id)!}
+                                  journalId={row.id}
+                                  name={visitorLabel(row)}
+                                  orders={coffeeByMember.get((row.memberID || m?.id)!) || []}
+                                />
                               ) : visitNumber > 1 ? (
                                 <span
                                   title={`${visitNumber} jours de visite au total`}
