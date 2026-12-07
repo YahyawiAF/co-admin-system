@@ -39,6 +39,8 @@ export async function loadPricingContext(
         fixedGraceMin: true,
         overtimeSurchargeDt: true,
         overtimeNextTierMin: true,
+        hourlyOvertimePassHours: true,
+        hourlyOvertimeDt: true,
       },
     }),
     prisma.price.findMany({

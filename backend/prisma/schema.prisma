@@ -837,6 +837,9 @@ model Facility {
   overtimeSurchargeDt         Float                @default(0.75)
   /// FIXED sessions: switch to next tier price after N minutes over
   overtimeNextTierMin         Int                  @default(30)
+  /// FIXED pack of N hours (6h): +hourlyOvertimeDt per started extra hour, max day price; 0 = off
+  hourlyOvertimePassHours     Int                  @default(6)
+  hourlyOvertimeDt            Float                @default(1)
   /// Opening hours used for occupancy; closeHour > 24 means after midnight (25 = 1h)
   openHour                    Int                  @default(8)
   closeHour                   Int                  @default(25)

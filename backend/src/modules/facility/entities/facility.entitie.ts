@@ -80,6 +80,12 @@ export class FacilityEntity {
   @ApiProperty({ required: false })
   overtimeNextTierMin?: number;
 
+  @ApiProperty({ required: false })
+  hourlyOvertimePassHours?: number;
+
+  @ApiProperty({ required: false })
+  hourlyOvertimeDt?: number;
+
   @ApiProperty()
   createdAt: Date;
 

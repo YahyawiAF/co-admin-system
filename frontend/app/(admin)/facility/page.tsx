@@ -771,6 +771,8 @@ export default function FacilityPage() {
     fixedGraceMin: "15",
     overtimeSurchargeDt: "0.75",
     overtimeNextTierMin: "30",
+    hourlyOvertimePassHours: "6",
+    hourlyOvertimeDt: "1",
   });
 
   useEffect(() => {
@@ -781,6 +783,8 @@ export default function FacilityPage() {
       fixedGraceMin: String(facility.fixedGraceMin ?? 15),
       overtimeSurchargeDt: String(facility.overtimeSurchargeDt ?? 0.75),
       overtimeNextTierMin: String(facility.overtimeNextTierMin ?? 30),
+      hourlyOvertimePassHours: String(facility.hourlyOvertimePassHours ?? 6),
+      hourlyOvertimeDt: String(facility.hourlyOvertimeDt ?? 1),
     });
   }, [facility]);
 
@@ -803,6 +807,8 @@ export default function FacilityPage() {
           Number(pricingRules.overtimeSurchargeDt) || 0
         ),
         overtimeNextTierMin,
+        hourlyOvertimePassHours: int(pricingRules.hourlyOvertimePassHours),
+        hourlyOvertimeDt: Math.max(0, Number(pricingRules.hourlyOvertimeDt) || 0),
       });
     },
     onSuccess: () => {
@@ -2507,6 +2513,18 @@ export default function FacilityPage() {
                       "Tarif suivant après (min)",
                       "Minutes de dépassement avant le tarif suivant",
                       "1",
+                    ],
+                    [
+                      "hourlyOvertimePassHours",
+                      "Forfait payé à l'heure après (h)",
+                      "Ex. 6 : forfait 6h → +X DT par heure entamée, max journée (0 = non)",
+                      "1",
+                    ],
+                    [
+                      "hourlyOvertimeDt",
+                      "Par heure en plus (DT)",
+                      "Ex. 1 : 6h30 → 8 DT, 8h → 9 DT",
+                      "0.5",
                     ],
                   ] as const
                 ).map(([key, label, hint, step]) => (
