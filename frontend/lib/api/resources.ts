@@ -1086,6 +1086,27 @@ export const moneyCheckApi = {
   removeLine: (id: string) => http.delete<MoneyCheckMonth>(`/caisse/money-check/lines/${id}`),
 };
 
+/** Journal « À faire »: today's desk jobs (built by the backend) and their ticks. */
+export type DeskTask = {
+  key: string;
+  group: "money" | "abo" | "gift" | "stock" | "boss";
+  label: string;
+  sub: string;
+  amount: number | null;
+  action: "pay" | "caisse" | "gift" | "buy" | "fill" | null;
+  ref: string | null;
+  done: { at: string; by: string | null; auto: boolean } | null;
+};
+
+export const deskTasksApi = {
+  today() {
+    return http.get<{ day: string; tasks: DeskTask[] }>(withOrgQuery("/desk-tasks"));
+  },
+  tick(data: { key: string; label: string; done: boolean; auto?: boolean }) {
+    return http.put("/desk-tasks/tick", data);
+  },
+};
+
 export const caisseApi = {
   summary(date: Date | string) {
     const d = typeof date === "string" ? date : format(date, "yyyy-MM-dd");

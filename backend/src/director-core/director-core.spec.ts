@@ -143,6 +143,12 @@ describe('directeur-update/v2', () => {
     expect(plan.priorities[0]).toMatchObject({ title: 'Relancer', legs: [], watch: [], steps: [] });
   });
 
+  it('keeps up to 5 desk tasks for the Journal « À faire »', () => {
+    const desk = ['Proposer le Pack Révisions', '', 42, 'b', 'c', 'd', 'e', 'f'];
+    const plan = parseUpdate({ format: 'directeur-update/v2', desk }, ctx, '2026-11-19');
+    expect(plan.desk).toEqual(['Proposer le Pack Révisions', 'b', 'c', 'd', 'e']);
+  });
+
   it('refuses another format', () => {
     expect(() => parseUpdate({ format: 'autre' }, ctx, '2026-11-19')).toThrow('directeur-update/v2');
   });

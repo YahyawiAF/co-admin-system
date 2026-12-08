@@ -35,6 +35,7 @@ import { AdvisorModule } from './modules/advisor/advisor.module';
 import { PromotionModule } from './modules/promotion/promotion.module';
 import { StockModule } from './modules/stock/stock.module';
 import { StaffModule } from './modules/staff/staff.module';
+import { DeskTasksModule } from './modules/desk-tasks/desk-tasks.module';
 
 @Module({
   imports: [
@@ -90,6 +91,7 @@ import { StaffModule } from './modules/staff/staff.module';
     PromotionModule,
     StockModule,
     StaffModule,
+    DeskTasksModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService],
