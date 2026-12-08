@@ -98,6 +98,7 @@ import { BuyDialog } from "@/components/admin/stock/BuyDialogs";
 import { MemberDetailSheet } from "@/components/admin/MemberDetailSheet";
 import { NewClientBadge } from "@/components/admin/NewClientPopup";
 import { SecondVisitGift } from "@/components/admin/SecondVisitGift";
+import { JournalDeskTasks } from "@/components/admin/JournalDeskTasks";
 import { MemberLedgerDialog } from "@/components/admin/MemberLedgerDialog";
 import { JournalCommandesRail } from "@/components/admin/JournalCommandesRail";
 import { QuickExpenseDialog } from "@/components/admin/finance/QuickExpenseDialog";
@@ -1305,6 +1306,15 @@ export default function JournalClient() {
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2 xl:justify-end">
+          <JournalDeskTasks
+            onPay={(id) => {
+              const row = rows.find((r) => r.id === id);
+              if (row) setReglerRow(row);
+              else router.push("/journal");
+            }}
+            onBuy={setBuyItemId}
+            giftJournalId={(memberId) => rows.find((r) => r.memberID === memberId)?.id ?? null}
+          />
           <QuickCheckInPanel
             presentMemberIds={presentMemberIds}
             onDone={() => refetch()}
@@ -1559,6 +1569,7 @@ export default function JournalClient() {
           onDone={() => {
             queryClient.invalidateQueries({ queryKey: ["stock-overview"] });
             queryClient.invalidateQueries({ queryKey: ["products"] });
+            queryClient.invalidateQueries({ queryKey: ["journal", "desk-tasks"] });
           }}
         />
       ) : null}

@@ -14,6 +14,7 @@ const UPDATE_FORMATS = ['directeur-update/v1', UPDATE_FORMAT];
 
 export const MAX_PRIORITIES = 3;
 const MAX_LEGS = 2;
+const MAX_DESK = 5;
 const MAX_WATCHES = 2;
 const MAX_LOOKS = 5;
 const MAX_NEEDS = 3;
@@ -34,7 +35,7 @@ export function updateInstructions(business: string, domain = ANY_DOMAIN): strin
       '"needs": [{ "title": "…", "problem": "ce que je ne peux pas voir ou faire", "capability": "ce qu’il faudrait coder" }], ' +
       '"add": [{ "date": "AAAA-MM-JJ", "kind": "DECISION|FACT|LESSON|TEST", "corner": "<id>", "text": "…", "detail": "…" }], ' +
       '"update": [{ "id": "<id d’une note>", "text": "…", "detail": "…" }], "remove": ["<id>"], ' +
-      '"corners": [{ "name": "Nouveau coin" }], "questions": ["…"], ' +
+      '"corners": [{ "name": "Nouveau coin" }], "questions": ["…"], "desk": ["tâche du jour pour le comptoir, 8 mots max"], ' +
       '"lessons": [{ "learnId": "<id de learn>", "claim": "ce que dit le texte", "verdict": "ADOPT|ADAPT|TEST|REJECT|SAME", "rule": "la leçon, une phrase", "why": "pourquoi, avec les chiffres", "changed": "ce que tu as changé (ADAPT)", "changeMind": "ce qui te ferait changer d’avis (REJECT)", "sameAs": "<id de leçon> (SAME)", "corner": "<id>", "domain": "* ou ${domain}" }], ' +
       '"confidence": [{ "id": "<id de leçon>", "confidence": 0-100, "why": "le résultat qui la fait bouger", "status": "ADOPTED|ADAPTED|TESTING|RETIRED" }], ' +
       '"replies": [{ "id": "<id de leçon contestée>", "reply": "ta réponse", "rule": "nouvelle phrase si tu changes", "status": "…" }] }',
@@ -44,6 +45,7 @@ export function updateInstructions(business: string, domain = ANY_DOMAIN): strin
     'Si un chiffre manque dans data, demande-le dans look (réponse au prochain export). Si l’app ne peut pas le voir ou le faire (pas d’eye ou de leg), mets-le dans needs : le propriétaire décide de le faire coder.',
     'learn : textes que le propriétaire veut t’apprendre. Découpe chacun en idées testables et juge chacune avec les principes, les leçons et les chiffres : ADOPT (tient), ADAPT (vrai mais exagéré : réécris-la et dis ce qui change), TEST (plausible, pas prouvé : ajoute aussi une priorité avec un watch qui la teste, et mets "new:<index dans lessons>" dans ses lessonIds), REJECT (fausse ou contredite : dis ce qui te ferait changer d’avis), SAME (déjà dans lessons : sameAs). Tu peux refuser : ne garde que ce qui aide CE business.',
     'lessons (export) : les leçons les plus utiles avec leurs results (les watches des priorités qui les ont utilisées). Fais bouger confidence avec ces résultats et dis pourquoi ; review = à réécrire ou retirer ; ne repropose jamais une idée de rejected. contested : le propriétaire conteste une fois, réponds dans replies (garde ou change, avec une raison). Dans chaque priorité, lessonIds = les ids des leçons qu’elle applique.',
+    `desk : ${MAX_DESK} tâches au plus pour l’accueil aujourd’hui (ex. « Proposer le Pack Révisions aux étudiants ») ; elles s’ajoutent au panneau « À faire » du Journal, qui garde qui l’a fait et quand. Pas ce que l’app liste déjà (impayés, abos qui finissent, cadeaux 2ᵉ visite, stock, caisse).`,
     'N’invente aucun chiffre. add = seulement le nouveau. Une question seulement si la réponse change une priorité. corner = un id de corners ou un coin ajouté dans corners.',
   ];
 }
@@ -85,6 +87,8 @@ export type UpdatePlan = {
   remove: string[];
   corners: Array<{ id: string; name: string }>;
   questions: string[];
+  /** Today's jobs for the desk (Journal « À faire ») */
+  desk: string[];
   warnings: string[];
 };
 
@@ -327,6 +331,7 @@ export function parseUpdate(raw: unknown, known: UpdateContext, today: string): 
   }
 
   const questions = list(x.questions).map((q) => str(q, 300)).filter((q): q is string => !!q).slice(0, 5);
+  const desk = list(x.desk).map((d) => str(d, 160)).filter((d): d is string => !!d).slice(0, MAX_DESK);
 
   return {
     format: x.format as string,
@@ -343,6 +348,7 @@ export function parseUpdate(raw: unknown, known: UpdateContext, today: string): 
     remove,
     corners,
     questions,
+    desk,
     warnings,
   };
 }

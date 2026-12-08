@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { startOfDay, subDays } from 'date-fns';
+import { DeskTasksService } from '../desk-tasks/desk-tasks.service';
 import { PrismaService } from 'database/prisma.service';
 import { dbDay, fromDbDay, localDayKey } from '../../../common/parse-local-day';
 import { computeMonthForecast, loadCalendar, loadDayFacts } from '../analytics/month-data';
@@ -78,6 +79,7 @@ export class DirectorService {
     private readonly advisor: AdvisorService,
     private readonly context: ContextService,
     private readonly measure: InitiativeMeasure,
+    private readonly desk: DeskTasksService,
   ) {}
 
   private async facilityId(facilityId?: string) {
@@ -486,6 +488,7 @@ export class DirectorService {
       ...(plan.remove.length ? [this.prisma.directorEntry.deleteMany({ where: { facilityId: id, id: { in: plan.remove } } })] : []),
     ]);
     if (plan.questions.length) await this.context.storeQuestions(id, null, plan.questions);
+    if (plan.desk.length) await this.desk.addFromDirector(plan.desk);
     const v2 = plan.format !== 'directeur-update/v1';
     const created = v2 ? await this.saveLessons(id, plan) : new Map<string, string>();
     if (v2) await this.saveActions(id, plan, created);
@@ -503,6 +506,7 @@ export class DirectorService {
       removed: plan.remove.length,
       corners: plan.corners.length,
       questions: plan.questions.length,
+      desk: plan.desk.length,
       brief: !!brief,
       warnings: plan.warnings,
     };

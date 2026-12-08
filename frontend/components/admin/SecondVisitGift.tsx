@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -25,11 +25,14 @@ export function SecondVisitGift({
   journalId,
   name,
   orders,
+  trigger,
 }: {
   memberId: string;
-  journalId: string;
+  journalId: string | null;
   name: string;
   orders: DailyProduct[];
+  /** Own button (Journal « À faire » panel) instead of the row's gold pill */
+  trigger?: (open: () => void) => ReactNode;
 }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -62,6 +65,7 @@ export function SecondVisitGift({
       toast.success(`🎁 ${chosen?.label ?? "Cadeau"} offert à ${name}`);
       qc.invalidateQueries({ queryKey: ["daily-products"] });
       qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["journal", "desk-tasks"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -76,13 +80,13 @@ export function SecondVisitGift({
 
   return (
     <>
-      <button
+      {trigger ? trigger(() => setOpen(true)) : <button
         type="button"
         onClick={() => setOpen(true)}
         className="inline-flex h-6 items-center gap-1 rounded-full bg-gradient-to-br from-amber-300 to-amber-500 px-2.5 text-[11px] font-extrabold text-amber-950 shadow-[0_0_12px_rgba(245,158,11,0.55)] transition-transform duration-150 hover:scale-105 motion-safe:animate-pulse motion-reduce:transition-none"
       >
         🎁 2ᵉ visite · Offrir
-      </button>
+      </button>}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-md gap-0 overflow-hidden rounded-[28px] border-0 p-0">
           <div className="bg-gradient-to-br from-indigo-600 to-violet-600 p-5 text-white">

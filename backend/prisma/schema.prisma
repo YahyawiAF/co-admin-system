@@ -2126,3 +2126,23 @@ model MoneyGapLine {
   @@index([month])
   @@map("money_gap_lines")
 }
+
+/// Journal « À faire » panel: a task the Directeur (Claude) wrote for the desk, or who ticked a task and when
+model DeskTask {
+  id        String    @id @default(uuid())
+  day       DateTime  @db.Date
+  /// pay:<journalId> | caisse:<day> | renew:<abonnementId> | gift:<memberId> | buy:<stockItemId> | fill:<productId> | boss:<uuid>
+  key       String
+  label     String
+  /// APP (built by the app, saved once ticked) | CLAUDE (written by the Directeur)
+  source    String    @default("APP")
+  doneAt    DateTime?
+  doneById  String?
+  doneBy    String?
+  /// Ticked by the app once the job was done from the panel (not by hand)
+  auto      Boolean   @default(false)
+  createdAt DateTime  @default(now())
+
+  @@unique([day, key])
+  @@map("desk_tasks")
+}
