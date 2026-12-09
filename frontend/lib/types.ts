@@ -1123,6 +1123,15 @@ export type OutreachOutcome =
   | "NO_ANSWER"
   | "NOT_INTERESTED";
 
+export interface UnpaidLine {
+  source: "VISIT" | "ABONNEMENT" | "LEDGER";
+  label: string;
+  listPrice: number | null;
+  amount: number;
+  date: string;
+  leaveTime: string | null;
+}
+
 export interface OutreachItem {
   memberId: string;
   name: string;
@@ -1144,6 +1153,8 @@ export interface OutreachItem {
   /** Why the member stopped coming (1 click in Relances) */
   awayReason?: AwayReason | null;
   recallAt?: string | null;
+  /** UNPAID: each thing still owed (visit = pass, its price, arrival/leave), newest first */
+  unpaid?: UnpaidLine[];
   /** Follow-up date reached: what the member answered last time */
   followUp?: {
     outreachId: string;

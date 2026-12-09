@@ -110,8 +110,19 @@ export type OutreachItem = {
   profileType: string | null;
   awayReason: string | null;
   recallAt: string | null;
+  /** UNPAID: each thing still owed (visit = pass, its price, arrival/leave), newest first. */
+  unpaid?: UnpaidLine[];
   /** Follow-up date reached: what the member answered last time. */
   followUp: { outreachId: string; outcome: string; note: string | null; contactedAt: string; at: string } | null;
+};
+
+export type UnpaidLine = {
+  source: 'VISIT' | 'ABONNEMENT' | 'LEDGER';
+  label: string;
+  listPrice: number | null;
+  amount: number;
+  date: string;
+  leaveTime: string | null;
 };
 
 function money(n: number) {
@@ -155,18 +166,28 @@ export class OutreachService {
       }),
     ]);
     const open = new Set(openVisits.map((v) => v.id));
-    const out = new Map<string, { amount: number; oldest: Date | null }>();
+    const out = new Map<string, { amount: number; oldest: Date | null; lines: UnpaidLine[] }>();
     for (const m of members) {
       let amount = 0;
       let oldest: Date | null = null;
+      const lines: UnpaidLine[] = [];
       for (const it of m.items) {
         if (it.settled) continue;
         if (it.source === 'VISIT' && it.journalId && open.has(it.journalId)) continue;
         amount += it.amount;
+        lines.push({
+          source: it.source,
+          label: it.label,
+          listPrice: it.listPrice ?? null,
+          amount: round1(it.amount),
+          date: it.date,
+          leaveTime: it.leaveTime ?? null,
+        });
         const d = new Date(it.date);
         if (!oldest || d < oldest) oldest = d;
       }
-      if (amount > 0.009) out.set(m.memberId, { amount: round1(amount), oldest });
+      lines.sort((x, y) => y.date.localeCompare(x.date));
+      if (amount > 0.009) out.set(m.memberId, { amount: round1(amount), oldest, lines });
     }
     return out;
   }
@@ -266,6 +287,7 @@ export class OutreachService {
         detail: days > 0 ? `Depuis ${days} jour${days > 1 ? 's' : ''}` : "Depuis aujourd'hui",
         value: o.amount,
         owed: o.amount,
+        unpaid: o.lines,
         ctx: { amount: money(o.amount) },
       });
     }

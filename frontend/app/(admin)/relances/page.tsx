@@ -57,7 +57,8 @@ import { PastRelanceDialog } from "@/components/admin/PastRelanceDialog";
 import { AWAY_LABEL, AwayReasonChips } from "@/components/admin/AwayReasonChips";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CHANNEL_UI, MANUAL_CHANNELS, channelLabel } from "@/lib/outreach-ui";
+import { CHANNEL_UI, MANUAL_CHANNELS, channelLabel, unpaidLineText } from "@/lib/outreach-ui";
+import { formatDt } from "@/lib/session-pricing";
 import type {
   AwayReason,
   AbonnementOffer,
@@ -68,6 +69,7 @@ import type {
   OutreachResults,
   SuiviRow,
   TopUpOffer,
+  UnpaidLine,
 } from "@/lib/types";
 
 const REASON_UI: Record<
@@ -428,6 +430,43 @@ function actionLink(item: OutreachItem) {
 const ASK_WHY = new Set<OutreachReason>(["INACTIVE", "NEW_NOT_BACK", "ABO_ENDED", "RECALL"]);
 
 /** Answers collected over 90 days. */
+/** Unpaid card: what each debt was (pass + price, day + hours) and what is still owed. */
+function UnpaidLines({ lines }: { lines: UnpaidLine[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? lines : lines.slice(0, 3);
+  return (
+    <div className="mt-1.5 space-y-1">
+      {shown.map((l, i) => {
+        const t = unpaidLineText(l);
+        return (
+          <div
+            key={`${l.date}-${i}`}
+            className="flex items-center justify-between gap-2 rounded-lg bg-rose-50 px-2 py-1 text-[11.5px] animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none dark:bg-rose-950/30"
+          >
+            <span className="min-w-0">
+              <span className="block truncate font-semibold text-foreground">{t.pass}</span>
+              <span className="block truncate text-muted-foreground">{t.when}</span>
+            </span>
+            <span className="shrink-0 font-bold tabular-nums text-rose-600">{formatDt(l.amount)}</span>
+          </div>
+        );
+      })}
+      {lines.length > 3 ? (
+        <button
+          type="button"
+          className="text-[11px] font-semibold text-primary"
+          onClick={(e) => {
+            e.stopPropagation();
+            setAll((x) => !x);
+          }}
+        >
+          {all ? "Moins" : `+${lines.length - 3} autres`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function AwayReasonsCard({ counts }: { counts?: Partial<Record<AwayReason, number>> }) {
   const rows = (Object.keys(AWAY_LABEL) as AwayReason[]).map((r) => [r, counts?.[r] ?? 0] as const);
   const total = rows.reduce((a, [, n]) => a + n, 0);
@@ -1400,6 +1439,7 @@ function RelancesBoard({
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium">{item.name}</div>
                     <div className="line-clamp-2 text-xs text-muted-foreground">{item.title}</div>
+                    {item.unpaid?.length ? <UnpaidLines lines={item.unpaid} /> : null}
                     <span className={cn("mt-1 inline-block rounded-full px-1.5 py-px text-[10.5px] font-medium", ui.tone)}>{ui.label}</span>
                   </div>
                   {item.whatsapp ? (

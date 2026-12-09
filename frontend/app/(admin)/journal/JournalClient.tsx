@@ -99,6 +99,7 @@ import { MemberDetailSheet } from "@/components/admin/MemberDetailSheet";
 import { NewClientBadge } from "@/components/admin/NewClientPopup";
 import { SecondVisitGift } from "@/components/admin/SecondVisitGift";
 import { JournalDeskTasks } from "@/components/admin/JournalDeskTasks";
+import { JournalRelances } from "@/components/admin/JournalRelances";
 import { MemberLedgerDialog } from "@/components/admin/MemberLedgerDialog";
 import { JournalCommandesRail } from "@/components/admin/JournalCommandesRail";
 import { QuickExpenseDialog } from "@/components/admin/finance/QuickExpenseDialog";
@@ -1315,6 +1316,7 @@ export default function JournalClient() {
             onBuy={setBuyItemId}
             giftJournalId={(memberId) => rows.find((r) => r.memberID === memberId)?.id ?? null}
           />
+          <JournalRelances />
           <QuickCheckInPanel
             presentMemberIds={presentMemberIds}
             onDone={() => refetch()}
