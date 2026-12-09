@@ -51,6 +51,7 @@ import {
   wantsQrCheckin,
 } from "@/lib/visitor-qr-checkin";
 import { BookingFeeNotice } from "@/components/visitor/BookingFeeNotice";
+import { TodayVisits } from "@/components/visitor/TodayVisits";
 import { useHouseRules } from "@/components/visitor/HouseRules";
 
 export default function MobileHomePage() {
@@ -392,6 +393,8 @@ export default function MobileHomePage() {
       )}
 
       {memberId ? <BookingFeeNotice memberId={memberId} arrived={!!session} /> : null}
+
+      {idle && memberId ? <TodayVisits memberId={memberId} /> : null}
 
       {idle ? (
         <StartSessionCard

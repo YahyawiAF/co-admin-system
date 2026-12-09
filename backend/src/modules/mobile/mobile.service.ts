@@ -4666,14 +4666,19 @@ export class MobileService {
     return updated;
   }
 
-  async getVisitHistory(memberId: string) {
+  /** `since` (ISO): only visits from then on (home shows today's), else the last 100. */
+  async getVisitHistory(memberId: string, since?: string) {
     const member = await this.prisma.member.findUnique({
       where: { id: memberId },
     });
     if (!member) throw new NotFoundException('Member not found');
 
+    const from = since ? new Date(since) : null;
     const journals = await this.prisma.journal.findMany({
-      where: { memberID: memberId },
+      where: {
+        memberID: memberId,
+        ...(from && !Number.isNaN(from.getTime()) ? { registredTime: { gte: from } } : {}),
+      },
       include: { prices: true },
       orderBy: { registredTime: 'desc' },
       take: 100,
@@ -4700,6 +4705,11 @@ export class MobileService {
         durationMs,
         durationLabel,
         payedAmount: j.payedAmount,
+        // Still owed after leaving unpaid: the checkout amount minus what was already received
+        amountDue:
+          j.isPayed || !j.leaveTime
+            ? 0
+            : Math.max(0, Math.round(((j.amountAtCheckout ?? j.payedAmount) - (j.paidAmount ?? 0)) * 1000) / 1000),
         isPayed: j.isPayed,
         isOpen: !j.leaveTime,
         priceId: j.priceId || null,
