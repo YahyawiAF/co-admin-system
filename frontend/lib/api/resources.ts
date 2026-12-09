@@ -1633,6 +1633,8 @@ export type MobileVisitHistoryItem = {
   durationMs?: number;
   durationLabel: string;
   payedAmount: number;
+  /** Still owed (closed and unpaid), 0 otherwise */
+  amountDue?: number;
   isPayed: boolean;
   isOpen: boolean;
   priceId?: string | null;
@@ -1936,8 +1938,9 @@ export const mobileApi = {
       skipAuth: true,
     });
   },
-  history(memberId: string) {
-    return http.get<MobileVisitHistoryItem[]>(`/mobile/history/${memberId}`, {
+  history(memberId: string, since?: string) {
+    const q = since ? `?${new URLSearchParams({ since })}` : "";
+    return http.get<MobileVisitHistoryItem[]>(`/mobile/history/${memberId}${q}`, {
       skipAuth: true,
     });
   },

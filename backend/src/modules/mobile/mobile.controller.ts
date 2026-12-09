@@ -162,8 +162,8 @@ export class MobileController {
   }
 
   @Get('history/:memberId')
-  history(@Param('memberId', ParseUUIDPipe) memberId: string) {
-    return this.mobileService.getVisitHistory(memberId);
+  history(@Param('memberId', ParseUUIDPipe) memberId: string, @Query('since') since?: string) {
+    return this.mobileService.getVisitHistory(memberId, since);
   }
 
   @Get('subscriptions/:memberId')

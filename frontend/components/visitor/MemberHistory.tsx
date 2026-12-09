@@ -403,7 +403,7 @@ export function MemberHistory({
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-sm font-semibold tabular-nums text-slate-900">
-                    {formatDt(v.payedAmount)}
+                    {formatDt(!v.isOpen && !v.isPayed && v.amountDue != null ? v.amountDue : v.payedAmount)}
                   </p>
                   <p
                     className={cn(
@@ -415,7 +415,7 @@ export function MemberHistory({
                           : "text-amber-700"
                     )}
                   >
-                    {v.isOpen ? "En cours" : v.isPayed ? "Payé" : "Non payé"}
+                    {v.isOpen ? "En cours" : v.isPayed ? "Payé" : "À payer"}
                   </p>
                 </div>
               </li>
