@@ -1222,6 +1222,9 @@ export class MemberService {
           memberName: string;
           visitorNumber: number | null;
           paymentRemindAt?: string | null;
+          /** VISIT: the pass's catalog price and when the person left */
+          listPrice?: number | null;
+          leaveTime?: string | null;
         }>;
       }
     >();
@@ -1276,6 +1279,8 @@ export class MemberService {
         date: j.registredTime.toISOString(),
         settled: false,
         label: j.prices?.name || 'Visite',
+        listPrice: j.prices?.price ?? null,
+        leaveTime: j.leaveTime ? j.leaveTime.toISOString() : null,
         journalId: j.id,
         memberId: j.memberID,
         memberName: memberName(j.members),
