@@ -41,7 +41,7 @@ export class OrganizationsController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   adminGate(
-    @Req() req: { user?: { id?: string; role?: Role } },
+    @Req() req: { user?: { id?: string; userId?: string; sub?: string; role?: Role } },
     @Query('organizationId') organizationId?: string,
   ) {
     return this.organizationsService.adminGate(req.user, organizationId);
@@ -51,7 +51,7 @@ export class OrganizationsController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   updateAdminGate(
-    @Req() req: { user?: { id?: string; role?: Role } },
+    @Req() req: { user?: { id?: string; userId?: string; sub?: string; role?: Role } },
     @Query('organizationId') organizationId: string | undefined,
     @Body() body: { enabled?: boolean; key?: string; regenerate?: boolean },
   ) {
