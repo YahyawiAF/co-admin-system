@@ -104,6 +104,7 @@ import { MemberLedgerDialog } from "@/components/admin/MemberLedgerDialog";
 import { JournalCommandesRail } from "@/components/admin/JournalCommandesRail";
 import { QuickExpenseDialog } from "@/components/admin/finance/QuickExpenseDialog";
 import { VisitorAvatar } from "@/components/visitor/MobileHeader";
+import { QuestSheet } from "@/components/visitor/quest/QuestSheet";
 import {
   abonnementsApi,
   analyticsApi,
@@ -266,6 +267,8 @@ export default function JournalClient() {
   });
   /** One dialog to settle a visit: departure, pass, late billing, debts. */
   const [reglerRow, setReglerRow] = useState<Journal | null>(null);
+  // Phone: visit whose summary sheet is open (id, so it follows live data)
+  const [sheetId, setSheetId] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -1266,6 +1269,666 @@ export default function JournalClient() {
     },
   ];
 
+  // Any other dialog opened from the phone sheet takes its place.
+  useEffect(() => {
+    if (reglerRow || editRow || seatRow || detailMember || occupancyOpen || identityRow)
+      setSheetId(null);
+  }, [reglerRow, editRow, seatRow, detailMember, occupancyOpen, identityRow]);
+
+  /** What the visit costs now, café included (same sums as the table's À payer). */
+  const visitTotal = (row: JournalListRow, cafe: number) =>
+    (row.visitCount > 1 && row.passages?.length
+      ? row.passages.reduce((sum, x) => sum + visitAmountDue(x, now), 0)
+      : amountIfPaidNow(row, now)?.amountIfPaidNow ?? visitAmountDue(row, now)) + cafe;
+
+  /** Every piece of one visit, shared by the desktop table row and the phone sheet. */
+  const visitView = (row: JournalListRow) => {
+    const m = memberOf(row);
+    const p = priceOf(row);
+    const over = isOverstay(row, now);
+    const soon = isLeavingSoon(row, now);
+    const status = visitStatus(row);
+    const cafe = cafeAmount(row);
+    const rem = remainingLabel(row);
+    const passageIds = row.passages?.length
+      ? row.passages.map((p) => p.id)
+      : [row.id];
+    const selected = passageIds.every((id) =>
+      selectedIds.has(id)
+    );
+    const seatInfo = resolveSeat(row);
+    const seat = seatInfo?.seatId || null;
+    const leftUnpaid = (row.passages?.length
+      ? row.passages
+      : [row]
+    ).some(isLeftUnpaid);
+    // Only the admin ever receives hidden rows from the API.
+    const staffHidden = (row.passages?.length
+      ? row.passages
+      : [row]
+    ).some((x) => !!x.hiddenAt);
+    // First visit ever on this day: reception greets them
+    const firstVisit =
+      !!row.isFirstVisit ||
+      !!row.passages?.some((x) => x.isFirstVisit);
+    const visitNumber = Math.max(
+      row.visitNumber ?? 0,
+      ...(row.passages ?? []).map((x) => x.visitNumber ?? 0)
+    );
+    const rowClass = cn(
+      firstVisit &&
+        "nc-row bg-gradient-to-r from-violet-50 to-transparent dark:from-violet-950/30",
+      status === "reservation" &&
+        "bg-violet-50/60 dark:bg-violet-950/20",
+      !row.isPayed &&
+        !(
+          row.passages?.length &&
+          row.passages.every((p) => p.isPayed)
+        ) &&
+        "bg-rose-50/80 dark:bg-rose-950/25",
+      over && "bg-amber-50/70 dark:bg-amber-950/20",
+      soon && !over && row.isPayed && "bg-sky-50/50 dark:bg-sky-950/15",
+      leftUnpaid &&
+        "bg-orange-100/80 shadow-[inset_4px_0_0_0_rgb(234_88_12)] dark:bg-orange-950/30",
+      selected && "bg-primary/5",
+      staffHidden &&
+        "opacity-60 shadow-[inset_4px_0_0_0_rgb(217_119_6)]"
+    );
+    const badges = (
+      <>
+        {firstVisit ? (
+          <NewClientBadge />
+        ) : visitNumber === 2 && (row.memberID || m?.id) ? (
+          <SecondVisitGift
+            memberId={(row.memberID || m?.id)!}
+            journalId={row.id}
+            name={visitorLabel(row)}
+            orders={coffeeByMember.get((row.memberID || m?.id)!) || []}
+          />
+        ) : visitNumber > 1 ? (
+          <span
+            title={`${visitNumber} jours de visite au total`}
+            className={cn(
+              "inline-flex h-5 items-center rounded-full px-2 text-[10px] font-semibold tabular-nums",
+              visitNumber === 2
+                ? "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300"
+                : visitNumber < 8
+                  ? "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300"
+                  : "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"
+            )}
+          >
+            {visitNumber}ᵉ visite
+          </span>
+        ) : null}
+        {staffHidden ? (
+          <Link
+            href="/activite"
+            title="Masqué par un employé — à confirmer ou restaurer"
+            className="inline-flex h-5 items-center rounded-full bg-amber-100 px-2 text-[10px] font-semibold text-amber-800 transition-colors hover:bg-amber-200"
+          >
+            Masqué par le staff
+          </Link>
+        ) : null}
+        {row.checkoutCount > 1 ? (
+          <Badge variant="secondary" className="h-5 text-[10px]">
+            {row.checkoutCount} check-out
+          </Badge>
+        ) : row.visitCount > 1 ? (
+          <Badge variant="secondary" className="h-5 text-[10px]">
+            {row.visitCount} passages
+          </Badge>
+        ) : null}
+        {p?.category === "ABONNEMENT" ||
+        p?.type === "abonnement" ? (
+          <Badge className="h-5 bg-violet-600 text-[10px] hover:bg-violet-600">
+            Abonné
+          </Badge>
+        ) : null}
+        {(() => {
+          const mid = row.memberID || m?.id;
+          if (!mid) return null;
+          const sub = subByMember.get(mid);
+          if (!sub) return null;
+          const left = daysLeft(sub);
+          if (left == null || left < 0 || left > 3)
+            return null;
+          return (
+            <Badge
+              variant={
+                left <= 3 ? "destructive" : "secondary"
+              }
+              className="h-5 text-[10px]"
+            >
+              Abo {left === 0 ? "J" : `J-${left}`}
+            </Badge>
+          );
+        })()}
+        {groupOf(row)?.name ? (
+          <Badge variant="outline" className="h-5 text-[10px]">
+            {groupOf(row)!.name}
+          </Badge>
+        ) : null}
+        <MemberRewardsBadges
+          member={
+            (row.memberID && memberById.get(row.memberID)) ||
+            m
+          }
+        />
+        <UnpaidDebtBadge amount={row.openDebtAmount} />
+        {row.memberID ? (
+          <AbonnementOfferBadge
+            offer={offers?.[row.memberID]}
+            name={visitorLabel(row)}
+          />
+        ) : null}
+      </>
+    );
+    return {
+      m, p, status, over, cafe, passageIds, selected, leftUnpaid, firstVisit, visitNumber, rowClass, badges,
+      select: (
+        <Checkbox
+          checked={selected}
+          onCheckedChange={() =>
+            toggleSelect(row.id, passageIds)
+          }
+          aria-label="Sélectionner"
+        />
+      ),
+      visitor: (
+        <div className="flex items-center gap-2">
+          <span className="relative shrink-0">
+            {firstVisit ? (
+              <span
+                aria-hidden
+                className="nc-ping absolute inset-0 rounded-full bg-violet-400"
+              />
+            ) : null}
+            <VisitorAvatar
+              name={visitorLabel(row)}
+              src={m?.avatarUrl}
+              className="relative h-8 w-8"
+            />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-1.5 font-medium">
+              <button
+                type="button"
+                className="text-left hover:underline"
+                title="Cliquer pour sélectionner"
+                onClick={() => toggleSelect(row.id, passageIds)}
+              >
+                {visitorLabel(row)}
+              </button>
+        {badges}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {isAnonymousVisit(row) ? (
+                <>
+                  <Badge variant="outline" className="mr-1 h-4 px-1 text-[10px]">
+                    Anon
+                  </Badge>
+                  Sans fiche membre
+                </>
+              ) : (
+                <>
+                  {m?.visitorNumber &&
+                  !visitorLabel(row).includes(`#${m.visitorNumber}`) ? (
+                    <span className="font-semibold text-foreground/70">
+                      #{m.visitorNumber} ·{" "}
+                    </span>
+                  ) : null}
+                  {m?.phone || "—"}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      ),
+      cafeCell: (
+        <>
+        {(() => {
+          const anon = isAnonymousVisit(row);
+          const mid = anon ? null : row.memberID || m?.id || null;
+          return (
+            <JournalCoffeeCell
+              memberId={mid}
+              memberName={visitorLabel(row)}
+              journalId={row.id}
+              anonymous={anon && !row.memberID && !row.isReservation}
+              dateKey={format(selectedDate, "yyyy-MM-dd")}
+              orders={
+                (mid
+                  ? coffeeByMember.get(mid)
+                  : coffeeByVisit.get(row.id)) || []
+              }
+              popularity={productPopularity}
+              people={cafePeople}
+              habit={mid ? cafeHabit.get(mid)?.ids : undefined}
+            />
+          );
+        })()}
+        </>
+      ),
+      forfait: (
+        <JournalForfaitCell
+          row={row}
+          now={now}
+          sub={(() => {
+            const mid = row.memberID || m?.id;
+            return mid ? subByMember.get(mid) ?? null : null;
+          })()}
+        />
+      ),
+      place: (
+        <>
+        {status === "present" || status === "reservation" ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1 px-2 text-xs"
+            title={
+              seat
+                ? "Voir sur le plan (double-clic pour changer)"
+                : "Assigner une place"
+            }
+            onClick={() => {
+              if (isAnonymousVisit(row)) {
+                toast.message(
+                  "Liez ou créez un membre avant d’assigner une place"
+                );
+                openIdentity(row, "link");
+                return;
+              }
+              if (seat) {
+                setFocusSeatLabel(seat);
+                setFocusSpaceId(seatInfo?.spaceId || null);
+                setOccupancyOpen(true);
+                return;
+              }
+              setSeatRow(row);
+            }}
+            onDoubleClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (isAnonymousVisit(row)) return;
+              setSeatRow(row);
+            }}
+          >
+            <MapPin className="h-3 w-3" />
+            {seat || "Assigner"}
+          </Button>
+        ) : seat ? (
+          <span
+            className="inline-flex items-center gap-1 rounded-md border border-dashed border-muted-foreground/35 bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground"
+            title={
+              seatInfo?.tableName
+                ? `Place libérée · ${seatInfo.tableName}`
+                : "Place utilisée aujourd'hui — libérée du plan"
+            }
+          >
+            <MapPin className="h-3 w-3 opacity-40" />
+            {seat}
+          </span>
+        ) : (
+          "—"
+        )}
+        </>
+      ),
+      time: (
+        <>
+        <div className="whitespace-nowrap text-sm tabular-nums">
+          {format(new Date(row.registredTime), "HH:mm")}
+          {status === "left" && row.leaveTime ? (
+            <span className="text-muted-foreground">
+              {" "}→ {format(new Date(row.leaveTime), "HH:mm")}
+            </span>
+          ) : status === "present" ? (
+            <span className="ml-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />
+              en cours
+            </span>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <span>
+            {status === "reservation"
+              ? "Réservation"
+              : durationLabel(row)}
+          </span>
+          {status === "present" &&
+          p?.billingUnit === "HOURLY" &&
+          !p.durationHours &&
+          p.category !== "ABONNEMENT" ? (
+            <span className="text-xs text-muted-foreground">
+              (compteur horaire)
+            </span>
+          ) : null}
+          {status === "present" && rem ? (
+            <span
+              className={cn(
+                "text-xs",
+                over
+                  ? "font-semibold text-amber-700"
+                  : "text-muted-foreground"
+              )}
+            >
+              ({over ? rem : `reste ${rem}`})
+            </span>
+          ) : null}
+          {over ? (
+            <Badge
+              variant="outline"
+              className="border-amber-400 text-amber-700"
+            >
+              Dépassement
+            </Badge>
+          ) : null}
+          {soon && !over ? (
+            <Badge
+              variant="outline"
+              className="border-sky-400 text-sky-700"
+            >
+              Bientôt
+            </Badge>
+          ) : null}
+          <JournalPricingStageChip row={row} now={now} />
+        </div>
+        </>
+      ),
+      amount: (
+        <>
+        {row.visitCount > 1 && row.passages?.length ? (
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              className="text-left text-sm font-medium text-primary underline-offset-2 hover:underline"
+              onClick={() =>
+                setExpandedPassages((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(row.id)) next.delete(row.id);
+                  else next.add(row.id);
+                  return next;
+                })
+              }
+            >
+              {(
+                row.passages.reduce(
+                  (sum, p) => sum + visitAmountDue(p, now),
+                  0
+                ) + cafe
+              ).toFixed(1)}{" "}
+              DT · {row.visitCount} passages
+              {cafe > 0.001 ? ` · café ${cafe.toFixed(1)}` : ""}
+              {expandedPassages.has(row.id) ? " ▾" : " ▸"}
+            </button>
+            {expandedPassages.has(row.id)
+              ? row.passages.map((p, i) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-2 rounded-md border bg-slate-50 px-2 py-1 text-xs"
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      #{i + 1} ·{" "}
+                      {format(
+                        new Date(p.registredTime),
+                        "HH:mm"
+                      )}
+                      {p.leaveTime
+                        ? ` → ${format(
+                            new Date(p.leaveTime),
+                            "HH:mm"
+                          )}`
+                        : " · en cours"}{" "}
+                      · {visitAmountDue(p, now).toFixed(1)} DT
+                      {(() => {
+                        const late = amountIfPaidNow(p, now);
+                        if (!late || late.extra <= 0.001) return null;
+                        return (
+                          <span className="ml-1 font-semibold text-orange-700">
+                            → {late.amountIfPaidNow.toFixed(1)} DT maintenant
+                          </span>
+                        );
+                      })()}
+                      {promoPriceOf(p) != null ? (
+                        <s className="ml-1 text-muted-foreground">
+                          {p.priceBeforePromo?.toFixed(1)}
+                        </s>
+                      ) : null}
+                      {promoPriceOf(p) != null ? (
+                        <span className="ml-1 font-medium text-emerald-700">
+                          promo
+                        </span>
+                      ) : null}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        title="Modifier ce passage"
+                        onClick={() => setEditRow(p)}
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </Button>
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="h-6 w-6"
+                            title="Supprimer ce passage"
+                            hidden={!canDelete}
+                          >
+                            <Trash2 className="h-3 w-3 text-destructive" />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>
+                              Supprimer le passage #{i + 1} ?
+                            </AlertDialogTitle>
+                            <AlertDialogDescription>
+                              {format(
+                                new Date(p.registredTime),
+                                "HH:mm"
+                              )}{" "}
+                              · {visitAmountDue(p, now).toFixed(1)}{" "}
+                              DT — les autres passages restent.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>
+                              Annuler
+                            </AlertDialogCancel>
+                            <AlertDialogAction
+                              onClick={() =>
+                                remove.mutate(p.id)
+                              }
+                            >
+                              Supprimer
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                      <PayStateButton
+                        status={visitStatus(p)}
+                        paid={p.isPayed}
+                        leftUnpaid={isLeftUnpaid(p)}
+                        onClick={() => setReglerRow(p)}
+                        small
+                      />
+                    </div>
+                  </div>
+                ))
+              : null}
+          </div>
+        ) : amountIfPaidNow(row, now) ? (
+          <LeftUnpaidAmount
+            info={amountIfPaidNow(row, now)!}
+            cafe={cafe}
+          />
+        ) : rowPricing(row, now) ? (
+          <JournalPricingAmountCell row={row} now={now} addon={cafe} />
+        ) : (
+          <>
+            {promoPriceOf(row) != null && cafe <= 0.001 ? (
+              <PromoPriceTag
+                row={row}
+                amount={visitAmountDue(row, now)}
+              />
+            ) : (
+              <>{(visitAmountDue(row, now) + cafe).toFixed(1)} DT</>
+            )}
+            {cafe > 0.001 ? (
+              <div className="text-[11px] tabular-nums text-amber-800">
+                dont café {cafe.toFixed(1)} DT
+              </div>
+            ) : null}
+            {status === "present" &&
+            p?.billingUnit === "HOURLY" &&
+            p.category !== "ABONNEMENT" &&
+            !p.durationHours ? (
+              <span className="ml-1 text-xs text-muted-foreground">
+                (compteur)
+              </span>
+            ) : null}
+          </>
+        )}
+        <div className="mt-1.5">
+          {row.visitCount > 1 && row.passages?.length ? (
+            <span className="text-[11px] text-muted-foreground">
+              {row.passages.filter((p) => p.isPayed).length}/
+              {row.passages.length} payés
+            </span>
+          ) : (
+            <PayStateButton
+              status={status}
+              paid={row.isPayed}
+              leftUnpaid={leftUnpaid}
+              onClick={() => setReglerRow(row)}
+            />
+          )}
+        </div>
+        </>
+      ),
+      actions: (
+        <div className="flex justify-end gap-1">
+          {status === "reservation" ? (
+            <Button
+              size="icon"
+              variant="ghost"
+              title="Confirmer l'arrivée"
+              onClick={() => confirmArrival.mutate(row)}
+            >
+              <LogIn className="h-4 w-4 text-violet-700" />
+            </Button>
+          ) : null}
+          {status === "present" ? (
+            <Button
+              size="icon"
+              variant="ghost"
+              title="Check-out"
+              onClick={() => checkout.mutate(row.id)}
+            >
+              <LogOut className="h-4 w-4 text-primary" />
+            </Button>
+          ) : null}
+          {isAnonymousVisit(row) && status === "present" ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs"
+                title="Lier à un membre"
+                onClick={() => openIdentity(row, "link")}
+              >
+                Lier
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7 text-xs"
+                title="Créer un membre"
+                onClick={() => openIdentity(row, "create")}
+              >
+                Créer
+              </Button>
+            </>
+          ) : null}
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={() => setEditRow(row)}
+          >
+            <Pencil className="h-4 w-4" />
+          </Button>
+          {m ? (
+            <MemberLedgerDialog
+              memberId={m.id}
+              memberName={visitorLabel(row)}
+              source="journal"
+              journalId={row.id}
+              defaultAmount={
+                row.isPayed
+                  ? undefined
+                  : visitAmountDue(row, now)
+              }
+              trigger={
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  title="Compte"
+                >
+                  <Banknote className="h-4 w-4" />
+                </Button>
+              }
+            />
+          ) : null}
+          {m ? (
+            <Button
+              size="icon"
+              variant="ghost"
+              title="Fiche membre"
+              onClick={() => setDetailMember(m)}
+            >
+              <UserRound className="h-4 w-4" />
+            </Button>
+          ) : null}
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button size="icon" variant="ghost" hidden={!canDelete}>
+                <Trash2 className="h-4 w-4 text-destructive" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {row.visitCount > 1
+                    ? `Supprimer les ${row.visitCount} passages ?`
+                    : "Supprimer cette entrée ?"}
+                </AlertDialogTitle>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Annuler</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => {
+                    for (const id of passageIds) {
+                      remove.mutate(id);
+                    }
+                  }}
+                >
+                  Supprimer
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      ),
+    };
+  };
+
   return (
     <div className="space-y-6 pb-24">
       {/* Header: day data on the left, actions on the right (both top-aligned, never overlapping) */}
@@ -1812,6 +2475,119 @@ export default function JournalClient() {
               )}
             </div>
           ) : (
+            <>
+              {/* Phone: one compact card per visit, tap → summary sheet */}
+              <ul className="space-y-2 bg-slate-50 p-2 md:hidden dark:bg-transparent">
+                {displayRows.map((row, i) => {
+                  const v = visitView(row);
+                  const allPaid =
+                    row.isPayed ||
+                    (!!row.passages?.length && row.passages.every((x) => x.isPayed));
+                  const chip = v.firstVisit
+                    ? { label: "Nouveau", tone: "bg-violet-100 text-violet-800" }
+                    : v.leftUnpaid
+                      ? { label: "Parti sans payer", tone: "bg-orange-100 text-orange-800" }
+                      : v.over
+                        ? { label: "Dépassement", tone: "bg-amber-100 text-amber-800" }
+                        : v.p?.category === "ABONNEMENT" || v.p?.type === "abonnement"
+                          ? { label: "Abonné", tone: "bg-violet-100 text-violet-800" }
+                          : v.visitNumber > 1
+                            ? { label: `${v.visitNumber}ᵉ visite`, tone: "bg-sky-100 text-sky-800" }
+                            : null;
+                  return (
+                    <li
+                      key={row.id}
+                      className="v-rise"
+                      style={{ animationDelay: `${Math.min(i, 10) * 30}ms` }}
+                    >
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSheetId(row.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSheetId(row.id);
+                          }
+                        }}
+                        className={cn(
+                          "flex cursor-pointer items-center gap-3 rounded-3xl bg-white p-3 shadow-sm transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none dark:bg-card",
+                          !allPaid && v.status !== "reservation" &&
+                            "shadow-[inset_4px_0_0_0_rgb(225_29_72)]",
+                          v.leftUnpaid && "shadow-[inset_4px_0_0_0_rgb(234_88_12)]",
+                          v.selected && "ring-2 ring-indigo-400"
+                        )}
+                      >
+                        <span className="relative shrink-0">
+                          <VisitorAvatar
+                            name={visitorLabel(row)}
+                            src={v.m?.avatarUrl}
+                            className="h-11 w-11"
+                          />
+                          {v.status === "present" ? (
+                            <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-500" />
+                          ) : null}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <p className="truncate font-bold text-slate-900 dark:text-foreground">
+                              {visitorLabel(row)}
+                            </p>
+                            {chip ? (
+                              <span
+                                className={cn(
+                                  "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold",
+                                  chip.tone
+                                )}
+                              >
+                                {chip.label}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="truncate text-xs tabular-nums text-slate-500">
+                            {v.status === "reservation"
+                              ? "Réservation"
+                              : `${format(new Date(row.registredTime), "HH:mm")}${
+                                  v.status === "left" && row.leaveTime
+                                    ? ` → ${format(new Date(row.leaveTime), "HH:mm")}`
+                                    : ""
+                                } · ${durationLabel(row)}`}
+                            {v.p?.name ? ` · ${v.p.name}` : ""}
+                          </p>
+                        </div>
+                        <div
+                          className="flex shrink-0 flex-col items-end gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <p
+                            className={cn(
+                              "text-sm font-extrabold tabular-nums",
+                              allPaid ? "text-slate-900 dark:text-foreground" : "text-rose-600"
+                            )}
+                          >
+                            {visitTotal(row, v.cafe).toFixed(1)} DT
+                          </p>
+                          {row.visitCount > 1 && row.passages?.length ? (
+                            <span className="text-[11px] text-muted-foreground">
+                              {row.passages.filter((x) => x.isPayed).length}/
+                              {row.passages.length} payés
+                            </span>
+                          ) : (
+                            <PayStateButton
+                              status={v.status}
+                              paid={row.isPayed}
+                              leftUnpaid={v.leftUnpaid}
+                              onClick={() => setReglerRow(row)}
+                              small
+                            />
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="hidden md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -1833,644 +2609,28 @@ export default function JournalClient() {
               </TableHeader>
               <TableBody>
                 {displayRows.map((row) => {
-                  const m = memberOf(row);
-                  const p = priceOf(row);
-                  const over = isOverstay(row, now);
-                  const soon = isLeavingSoon(row, now);
-                  const status = visitStatus(row);
-                  const cafe = cafeAmount(row);
-                  const rem = remainingLabel(row);
-                  const passageIds = row.passages?.length
-                    ? row.passages.map((p) => p.id)
-                    : [row.id];
-                  const selected = passageIds.every((id) =>
-                    selectedIds.has(id)
-                  );
-                  const seatInfo = resolveSeat(row);
-                  const seat = seatInfo?.seatId || null;
-                  const leftUnpaid = (row.passages?.length
-                    ? row.passages
-                    : [row]
-                  ).some(isLeftUnpaid);
-                  // Only the admin ever receives hidden rows from the API.
-                  const staffHidden = (row.passages?.length
-                    ? row.passages
-                    : [row]
-                  ).some((x) => !!x.hiddenAt);
-                  // First visit ever on this day: reception greets them
-                  const firstVisit =
-                    !!row.isFirstVisit ||
-                    !!row.passages?.some((x) => x.isFirstVisit);
-                  const visitNumber = Math.max(
-                    row.visitNumber ?? 0,
-                    ...(row.passages ?? []).map((x) => x.visitNumber ?? 0)
-                  );
+                  const v = visitView(row);
                   return (
                     <TableRow
                       key={row.id}
-                      data-state={selected ? "selected" : undefined}
-                      className={cn(
-                        firstVisit &&
-                          "nc-row bg-gradient-to-r from-violet-50 to-transparent dark:from-violet-950/30",
-                        status === "reservation" &&
-                          "bg-violet-50/60 dark:bg-violet-950/20",
-                        !row.isPayed &&
-                          !(
-                            row.passages?.length &&
-                            row.passages.every((p) => p.isPayed)
-                          ) &&
-                          "bg-rose-50/80 dark:bg-rose-950/25",
-                        over && "bg-amber-50/70 dark:bg-amber-950/20",
-                        soon && !over && row.isPayed && "bg-sky-50/50 dark:bg-sky-950/15",
-                        leftUnpaid &&
-                          "bg-orange-100/80 shadow-[inset_4px_0_0_0_rgb(234_88_12)] dark:bg-orange-950/30",
-                        selected && "bg-primary/5",
-                        staffHidden &&
-                          "opacity-60 shadow-[inset_4px_0_0_0_rgb(217_119_6)]"
-                      )}
+                      data-state={v.selected ? "selected" : undefined}
+                      className={v.rowClass}
                     >
-                      <TableCell>
-                        <Checkbox
-                          checked={selected}
-                          onCheckedChange={() =>
-                            toggleSelect(row.id, passageIds)
-                          }
-                          aria-label="Sélectionner"
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <span className="relative shrink-0">
-                            {firstVisit ? (
-                              <span
-                                aria-hidden
-                                className="nc-ping absolute inset-0 rounded-full bg-violet-400"
-                              />
-                            ) : null}
-                            <VisitorAvatar
-                              name={visitorLabel(row)}
-                              src={m?.avatarUrl}
-                              className="relative h-8 w-8"
-                            />
-                          </span>
-                          <div>
-                            <div className="flex flex-wrap items-center gap-1.5 font-medium">
-                              <button
-                                type="button"
-                                className="text-left hover:underline"
-                                title="Cliquer pour sélectionner"
-                                onClick={() => toggleSelect(row.id, passageIds)}
-                              >
-                                {visitorLabel(row)}
-                              </button>
-                              {firstVisit ? (
-                                <NewClientBadge />
-                              ) : visitNumber === 2 && (row.memberID || m?.id) ? (
-                                <SecondVisitGift
-                                  memberId={(row.memberID || m?.id)!}
-                                  journalId={row.id}
-                                  name={visitorLabel(row)}
-                                  orders={coffeeByMember.get((row.memberID || m?.id)!) || []}
-                                />
-                              ) : visitNumber > 1 ? (
-                                <span
-                                  title={`${visitNumber} jours de visite au total`}
-                                  className={cn(
-                                    "inline-flex h-5 items-center rounded-full px-2 text-[10px] font-semibold tabular-nums",
-                                    visitNumber === 2
-                                      ? "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300"
-                                      : visitNumber < 8
-                                        ? "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300"
-                                        : "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"
-                                  )}
-                                >
-                                  {visitNumber}ᵉ visite
-                                </span>
-                              ) : null}
-                              {staffHidden ? (
-                                <Link
-                                  href="/activite"
-                                  title="Masqué par un employé — à confirmer ou restaurer"
-                                  className="inline-flex h-5 items-center rounded-full bg-amber-100 px-2 text-[10px] font-semibold text-amber-800 transition-colors hover:bg-amber-200"
-                                >
-                                  Masqué par le staff
-                                </Link>
-                              ) : null}
-                              {row.checkoutCount > 1 ? (
-                                <Badge variant="secondary" className="h-5 text-[10px]">
-                                  {row.checkoutCount} check-out
-                                </Badge>
-                              ) : row.visitCount > 1 ? (
-                                <Badge variant="secondary" className="h-5 text-[10px]">
-                                  {row.visitCount} passages
-                                </Badge>
-                              ) : null}
-                              {p?.category === "ABONNEMENT" ||
-                              p?.type === "abonnement" ? (
-                                <Badge className="h-5 bg-violet-600 text-[10px] hover:bg-violet-600">
-                                  Abonné
-                                </Badge>
-                              ) : null}
-                              {(() => {
-                                const mid = row.memberID || m?.id;
-                                if (!mid) return null;
-                                const sub = subByMember.get(mid);
-                                if (!sub) return null;
-                                const left = daysLeft(sub);
-                                if (left == null || left < 0 || left > 3)
-                                  return null;
-                                return (
-                                  <Badge
-                                    variant={
-                                      left <= 3 ? "destructive" : "secondary"
-                                    }
-                                    className="h-5 text-[10px]"
-                                  >
-                                    Abo {left === 0 ? "J" : `J-${left}`}
-                                  </Badge>
-                                );
-                              })()}
-                              {groupOf(row)?.name ? (
-                                <Badge variant="outline" className="h-5 text-[10px]">
-                                  {groupOf(row)!.name}
-                                </Badge>
-                              ) : null}
-                              <MemberRewardsBadges
-                                member={
-                                  (row.memberID && memberById.get(row.memberID)) ||
-                                  m
-                                }
-                              />
-                              <UnpaidDebtBadge amount={row.openDebtAmount} />
-                              {row.memberID ? (
-                                <AbonnementOfferBadge
-                                  offer={offers?.[row.memberID]}
-                                  name={visitorLabel(row)}
-                                />
-                              ) : null}
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                              {isAnonymousVisit(row) ? (
-                                <>
-                                  <Badge variant="outline" className="mr-1 h-4 px-1 text-[10px]">
-                                    Anon
-                                  </Badge>
-                                  Sans fiche membre
-                                </>
-                              ) : (
-                                <>
-                                  {m?.visitorNumber &&
-                                  !visitorLabel(row).includes(`#${m.visitorNumber}`) ? (
-                                    <span className="font-semibold text-foreground/70">
-                                      #{m.visitorNumber} ·{" "}
-                                    </span>
-                                  ) : null}
-                                  {m?.phone || "—"}
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {(() => {
-                          const anon = isAnonymousVisit(row);
-                          const mid = anon ? null : row.memberID || m?.id || null;
-                          return (
-                            <JournalCoffeeCell
-                              memberId={mid}
-                              memberName={visitorLabel(row)}
-                              journalId={row.id}
-                              anonymous={anon && !row.memberID && !row.isReservation}
-                              dateKey={format(selectedDate, "yyyy-MM-dd")}
-                              orders={
-                                (mid
-                                  ? coffeeByMember.get(mid)
-                                  : coffeeByVisit.get(row.id)) || []
-                              }
-                              popularity={productPopularity}
-                              people={cafePeople}
-                              habit={mid ? cafeHabit.get(mid)?.ids : undefined}
-                            />
-                          );
-                        })()}
-                      </TableCell>
-                      <TableCell>
-                        <JournalForfaitCell
-                          row={row}
-                          now={now}
-                          sub={(() => {
-                            const mid = row.memberID || m?.id;
-                            return mid ? subByMember.get(mid) ?? null : null;
-                          })()}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        {status === "present" || status === "reservation" ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-7 gap-1 px-2 text-xs"
-                            title={
-                              seat
-                                ? "Voir sur le plan (double-clic pour changer)"
-                                : "Assigner une place"
-                            }
-                            onClick={() => {
-                              if (isAnonymousVisit(row)) {
-                                toast.message(
-                                  "Liez ou créez un membre avant d’assigner une place"
-                                );
-                                openIdentity(row, "link");
-                                return;
-                              }
-                              if (seat) {
-                                setFocusSeatLabel(seat);
-                                setFocusSpaceId(seatInfo?.spaceId || null);
-                                setOccupancyOpen(true);
-                                return;
-                              }
-                              setSeatRow(row);
-                            }}
-                            onDoubleClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              if (isAnonymousVisit(row)) return;
-                              setSeatRow(row);
-                            }}
-                          >
-                            <MapPin className="h-3 w-3" />
-                            {seat || "Assigner"}
-                          </Button>
-                        ) : seat ? (
-                          <span
-                            className="inline-flex items-center gap-1 rounded-md border border-dashed border-muted-foreground/35 bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground"
-                            title={
-                              seatInfo?.tableName
-                                ? `Place libérée · ${seatInfo.tableName}`
-                                : "Place utilisée aujourd'hui — libérée du plan"
-                            }
-                          >
-                            <MapPin className="h-3 w-3 opacity-40" />
-                            {seat}
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className="whitespace-nowrap text-sm tabular-nums">
-                          {format(new Date(row.registredTime), "HH:mm")}
-                          {status === "left" && row.leaveTime ? (
-                            <span className="text-muted-foreground">
-                              {" "}→ {format(new Date(row.leaveTime), "HH:mm")}
-                            </span>
-                          ) : status === "present" ? (
-                            <span className="ml-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />
-                              en cours
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                          <span>
-                            {status === "reservation"
-                              ? "Réservation"
-                              : durationLabel(row)}
-                          </span>
-                          {status === "present" &&
-                          p?.billingUnit === "HOURLY" &&
-                          !p.durationHours &&
-                          p.category !== "ABONNEMENT" ? (
-                            <span className="text-xs text-muted-foreground">
-                              (compteur horaire)
-                            </span>
-                          ) : null}
-                          {status === "present" && rem ? (
-                            <span
-                              className={cn(
-                                "text-xs",
-                                over
-                                  ? "font-semibold text-amber-700"
-                                  : "text-muted-foreground"
-                              )}
-                            >
-                              ({over ? rem : `reste ${rem}`})
-                            </span>
-                          ) : null}
-                          {over ? (
-                            <Badge
-                              variant="outline"
-                              className="border-amber-400 text-amber-700"
-                            >
-                              Dépassement
-                            </Badge>
-                          ) : null}
-                          {soon && !over ? (
-                            <Badge
-                              variant="outline"
-                              className="border-sky-400 text-sky-700"
-                            >
-                              Bientôt
-                            </Badge>
-                          ) : null}
-                          <JournalPricingStageChip row={row} now={now} />
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {row.visitCount > 1 && row.passages?.length ? (
-                          <div className="space-y-1.5">
-                            <button
-                              type="button"
-                              className="text-left text-sm font-medium text-primary underline-offset-2 hover:underline"
-                              onClick={() =>
-                                setExpandedPassages((prev) => {
-                                  const next = new Set(prev);
-                                  if (next.has(row.id)) next.delete(row.id);
-                                  else next.add(row.id);
-                                  return next;
-                                })
-                              }
-                            >
-                              {(
-                                row.passages.reduce(
-                                  (sum, p) => sum + visitAmountDue(p, now),
-                                  0
-                                ) + cafe
-                              ).toFixed(1)}{" "}
-                              DT · {row.visitCount} passages
-                              {cafe > 0.001 ? ` · café ${cafe.toFixed(1)}` : ""}
-                              {expandedPassages.has(row.id) ? " ▾" : " ▸"}
-                            </button>
-                            {expandedPassages.has(row.id)
-                              ? row.passages.map((p, i) => (
-                                  <div
-                                    key={p.id}
-                                    className="flex items-center justify-between gap-2 rounded-md border bg-slate-50 px-2 py-1 text-xs"
-                                  >
-                                    <span className="min-w-0 flex-1 truncate">
-                                      #{i + 1} ·{" "}
-                                      {format(
-                                        new Date(p.registredTime),
-                                        "HH:mm"
-                                      )}
-                                      {p.leaveTime
-                                        ? ` → ${format(
-                                            new Date(p.leaveTime),
-                                            "HH:mm"
-                                          )}`
-                                        : " · en cours"}{" "}
-                                      · {visitAmountDue(p, now).toFixed(1)} DT
-                                      {(() => {
-                                        const late = amountIfPaidNow(p, now);
-                                        if (!late || late.extra <= 0.001) return null;
-                                        return (
-                                          <span className="ml-1 font-semibold text-orange-700">
-                                            → {late.amountIfPaidNow.toFixed(1)} DT maintenant
-                                          </span>
-                                        );
-                                      })()}
-                                      {promoPriceOf(p) != null ? (
-                                        <s className="ml-1 text-muted-foreground">
-                                          {p.priceBeforePromo?.toFixed(1)}
-                                        </s>
-                                      ) : null}
-                                      {promoPriceOf(p) != null ? (
-                                        <span className="ml-1 font-medium text-emerald-700">
-                                          promo
-                                        </span>
-                                      ) : null}
-                                    </span>
-                                    <div className="flex shrink-0 items-center gap-0.5">
-                                      <Button
-                                        type="button"
-                                        size="icon"
-                                        variant="ghost"
-                                        className="h-6 w-6"
-                                        title="Modifier ce passage"
-                                        onClick={() => setEditRow(p)}
-                                      >
-                                        <Pencil className="h-3 w-3" />
-                                      </Button>
-                                      <AlertDialog>
-                                        <AlertDialogTrigger asChild>
-                                          <Button
-                                            type="button"
-                                            size="icon"
-                                            variant="ghost"
-                                            className="h-6 w-6"
-                                            title="Supprimer ce passage"
-                                            hidden={!canDelete}
-                                          >
-                                            <Trash2 className="h-3 w-3 text-destructive" />
-                                          </Button>
-                                        </AlertDialogTrigger>
-                                        <AlertDialogContent>
-                                          <AlertDialogHeader>
-                                            <AlertDialogTitle>
-                                              Supprimer le passage #{i + 1} ?
-                                            </AlertDialogTitle>
-                                            <AlertDialogDescription>
-                                              {format(
-                                                new Date(p.registredTime),
-                                                "HH:mm"
-                                              )}{" "}
-                                              · {visitAmountDue(p, now).toFixed(1)}{" "}
-                                              DT — les autres passages restent.
-                                            </AlertDialogDescription>
-                                          </AlertDialogHeader>
-                                          <AlertDialogFooter>
-                                            <AlertDialogCancel>
-                                              Annuler
-                                            </AlertDialogCancel>
-                                            <AlertDialogAction
-                                              onClick={() =>
-                                                remove.mutate(p.id)
-                                              }
-                                            >
-                                              Supprimer
-                                            </AlertDialogAction>
-                                          </AlertDialogFooter>
-                                        </AlertDialogContent>
-                                      </AlertDialog>
-                                      <PayStateButton
-                                        status={visitStatus(p)}
-                                        paid={p.isPayed}
-                                        leftUnpaid={isLeftUnpaid(p)}
-                                        onClick={() => setReglerRow(p)}
-                                        small
-                                      />
-                                    </div>
-                                  </div>
-                                ))
-                              : null}
-                          </div>
-                        ) : amountIfPaidNow(row, now) ? (
-                          <LeftUnpaidAmount
-                            info={amountIfPaidNow(row, now)!}
-                            cafe={cafe}
-                          />
-                        ) : rowPricing(row, now) ? (
-                          <JournalPricingAmountCell row={row} now={now} addon={cafe} />
-                        ) : (
-                          <>
-                            {promoPriceOf(row) != null && cafe <= 0.001 ? (
-                              <PromoPriceTag
-                                row={row}
-                                amount={visitAmountDue(row, now)}
-                              />
-                            ) : (
-                              <>{(visitAmountDue(row, now) + cafe).toFixed(1)} DT</>
-                            )}
-                            {cafe > 0.001 ? (
-                              <div className="text-[11px] tabular-nums text-amber-800">
-                                dont café {cafe.toFixed(1)} DT
-                              </div>
-                            ) : null}
-                            {status === "present" &&
-                            p?.billingUnit === "HOURLY" &&
-                            p.category !== "ABONNEMENT" &&
-                            !p.durationHours ? (
-                              <span className="ml-1 text-xs text-muted-foreground">
-                                (compteur)
-                              </span>
-                            ) : null}
-                          </>
-                        )}
-                        <div className="mt-1.5">
-                          {row.visitCount > 1 && row.passages?.length ? (
-                            <span className="text-[11px] text-muted-foreground">
-                              {row.passages.filter((p) => p.isPayed).length}/
-                              {row.passages.length} payés
-                            </span>
-                          ) : (
-                            <PayStateButton
-                              status={status}
-                              paid={row.isPayed}
-                              leftUnpaid={leftUnpaid}
-                              onClick={() => setReglerRow(row)}
-                            />
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          {status === "reservation" ? (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              title="Confirmer l'arrivée"
-                              onClick={() => confirmArrival.mutate(row)}
-                            >
-                              <LogIn className="h-4 w-4 text-violet-700" />
-                            </Button>
-                          ) : null}
-                          {status === "present" ? (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              title="Check-out"
-                              onClick={() => checkout.mutate(row.id)}
-                            >
-                              <LogOut className="h-4 w-4 text-primary" />
-                            </Button>
-                          ) : null}
-                          {isAnonymousVisit(row) && status === "present" ? (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-7 text-xs"
-                                title="Lier à un membre"
-                                onClick={() => openIdentity(row, "link")}
-                              >
-                                Lier
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                className="h-7 text-xs"
-                                title="Créer un membre"
-                                onClick={() => openIdentity(row, "create")}
-                              >
-                                Créer
-                              </Button>
-                            </>
-                          ) : null}
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => setEditRow(row)}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          {m ? (
-                            <MemberLedgerDialog
-                              memberId={m.id}
-                              memberName={visitorLabel(row)}
-                              source="journal"
-                              journalId={row.id}
-                              defaultAmount={
-                                row.isPayed
-                                  ? undefined
-                                  : visitAmountDue(row, now)
-                              }
-                              trigger={
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  title="Compte"
-                                >
-                                  <Banknote className="h-4 w-4" />
-                                </Button>
-                              }
-                            />
-                          ) : null}
-                          {m ? (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              title="Fiche membre"
-                              onClick={() => setDetailMember(m)}
-                            >
-                              <UserRound className="h-4 w-4" />
-                            </Button>
-                          ) : null}
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button size="icon" variant="ghost" hidden={!canDelete}>
-                                <Trash2 className="h-4 w-4 text-destructive" />
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>
-                                  {row.visitCount > 1
-                                    ? `Supprimer les ${row.visitCount} passages ?`
-                                    : "Supprimer cette entrée ?"}
-                                </AlertDialogTitle>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Annuler</AlertDialogCancel>
-                                <AlertDialogAction
-                                  onClick={() => {
-                                    for (const id of passageIds) {
-                                      remove.mutate(id);
-                                    }
-                                  }}
-                                >
-                                  Supprimer
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
-                        </div>
-                      </TableCell>
+                      <TableCell>{v.select}</TableCell>
+                      <TableCell>{v.visitor}</TableCell>
+                      <TableCell>{v.cafeCell}</TableCell>
+                      <TableCell>{v.forfait}</TableCell>
+                      <TableCell>{v.place}</TableCell>
+                      <TableCell>{v.time}</TableCell>
+                      <TableCell>{v.amount}</TableCell>
+                      <TableCell className="text-right">{v.actions}</TableCell>
                     </TableRow>
                   );
                 })}
               </TableBody>
             </Table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
@@ -2565,6 +2725,192 @@ export default function JournalClient() {
           </div>
         </div>
       ) : null}
+
+      {(() => {
+        const row = sheetId ? displayRows.find((r) => r.id === sheetId) : null;
+        if (!row) return null;
+        const v = visitView(row);
+        const total = visitTotal(row, v.cafe);
+        const multi = row.visitCount > 1 && !!row.passages?.length;
+        const unpaidPassage = multi ? row.passages!.find((x) => !x.isPayed) : null;
+        const allPaid = multi ? !unpaidPassage : row.isPayed;
+        const tile =
+          "flex flex-col items-center justify-center gap-1 rounded-2xl bg-slate-50 py-2 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:bg-muted dark:text-foreground";
+        const main =
+          v.status === "reservation"
+            ? { label: "Confirmer l’arrivée", run: () => confirmArrival.mutate(row) }
+            : !allPaid
+              ? {
+                  label: `Régler ${total.toFixed(1)} DT`,
+                  run: () => setReglerRow(unpaidPassage ?? row),
+                }
+              : v.status === "present"
+                ? { label: "Départ", run: () => checkout.mutate(row.id) }
+                : { label: "Modifier", run: () => setEditRow(row) };
+        return (
+          <QuestSheet
+            open
+            onOpenChange={(o) => !o && setSheetId(null)}
+            ignoreGate
+            tone="violet"
+            eyebrow="Visite du jour"
+            icon={
+              <VisitorAvatar
+                name={visitorLabel(row)}
+                src={v.m?.avatarUrl}
+                className="h-10 w-10 ring-2 ring-amber-300"
+              />
+            }
+            title={<span className="truncate">{visitorLabel(row)}</span>}
+            subtitle={
+              v.status === "reservation"
+                ? "Réservation"
+                : `${format(new Date(row.registredTime), "HH:mm")}${
+                    row.leaveTime ? ` → ${format(new Date(row.leaveTime), "HH:mm")}` : " · en cours"
+                  } · ${durationLabel(row)}`
+            }
+            reward={{ label: "À payer", value: `${total.toFixed(1)} DT` }}
+            chip={{
+              label: "État",
+              value:
+                v.status === "reservation"
+                  ? "Réservé"
+                  : allPaid
+                    ? "Payé"
+                    : v.leftUnpaid
+                      ? "Parti"
+                      : "À payer",
+            }}
+            footer={
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={main.run}
+                  className="h-14 w-full rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 text-base font-extrabold text-white shadow-lg shadow-violet-500/30 transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none"
+                >
+                  {main.label}
+                </button>
+                <div className="grid grid-cols-4 gap-2">
+                  <button type="button" className={tile} onClick={() => setEditRow(row)}>
+                    <Pencil className="h-5 w-5" />
+                    Modifier
+                  </button>
+                  {v.status === "present" ? (
+                    <button type="button" className={tile} onClick={() => checkout.mutate(row.id)}>
+                      <LogOut className="h-5 w-5" />
+                      Départ
+                    </button>
+                  ) : null}
+                  {v.m ? (
+                    <MemberLedgerDialog
+                      memberId={v.m.id}
+                      memberName={visitorLabel(row)}
+                      source="journal"
+                      journalId={row.id}
+                      defaultAmount={row.isPayed ? undefined : visitAmountDue(row, now)}
+                      trigger={
+                        <button type="button" className={tile}>
+                          <Banknote className="h-5 w-5" />
+                          Compte
+                        </button>
+                      }
+                    />
+                  ) : null}
+                  {v.m ? (
+                    <button type="button" className={tile} onClick={() => setDetailMember(v.m!)}>
+                      <UserRound className="h-5 w-5" />
+                      Fiche
+                    </button>
+                  ) : null}
+                  {isAnonymousVisit(row) && v.status === "present" ? (
+                    <>
+                      <button type="button" className={tile} onClick={() => openIdentity(row, "link")}>
+                        <UserRound className="h-5 w-5" />
+                        Lier
+                      </button>
+                      <button type="button" className={tile} onClick={() => openIdentity(row, "create")}>
+                        <UserRound className="h-5 w-5" />
+                        Créer
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <label className="flex h-10 items-center gap-2 text-xs font-semibold text-slate-600">
+                    <Checkbox
+                      checked={v.selected}
+                      onCheckedChange={() => toggleSelect(row.id, v.passageIds)}
+                    />
+                    Sélectionner
+                  </label>
+                  {canDelete ? (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <button type="button" className="h-10 px-2 text-xs font-semibold text-rose-600">
+                          Supprimer
+                        </button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>
+                            {row.visitCount > 1
+                              ? `Supprimer les ${row.visitCount} passages ?`
+                              : "Supprimer cette entrée ?"}
+                          </AlertDialogTitle>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Annuler</AlertDialogCancel>
+                          <AlertDialogAction
+                            onClick={() => {
+                              for (const id of v.passageIds) remove.mutate(id);
+                            }}
+                          >
+                            Supprimer
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  ) : null}
+                </div>
+              </div>
+            }
+          >
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {v.badges}
+                {v.m?.phone ? (
+                  <a href={`tel:${v.m.phone}`} className="text-xs font-medium text-indigo-700">
+                    {v.m.phone}
+                  </a>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ["Pass", v.forfait],
+                    ["Place", v.place],
+                    ["Temps", v.time],
+                    ["Café", v.cafeCell],
+                  ] as const
+                ).map(([label, node]) => (
+                  <div key={label} className="min-w-0 rounded-2xl bg-slate-50 p-3 dark:bg-muted">
+                    <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      {label}
+                    </p>
+                    {node}
+                  </div>
+                ))}
+              </div>
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-muted">
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  À payer
+                </p>
+                {v.amount}
+              </div>
+            </div>
+          </QuestSheet>
+        );
+      })()}
 
       <JournalEditSheet
         journal={editRow}
