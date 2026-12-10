@@ -17,6 +17,8 @@ export function adminGateDeviceToken(key: string) {
   return createHash('sha256').update(`admin-gate:${key}`).digest('hex');
 }
 
+type GateUser = { id?: string; userId?: string; sub?: string; role?: Role } | undefined;
+
 @Injectable()
 export class OrganizationsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -280,10 +282,12 @@ export class OrganizationsService {
 
   /** Owners only (not staff): platform admins, or an org admin of this organization */
   private async gateOrgId(
-    user: { id?: string; role?: Role } | undefined,
+    user: GateUser,
     organizationId?: string,
   ) {
-    if (!user?.id) throw new ForbiddenException('Accès refusé');
+    // The access token's payload carries `userId` (not `id`), see AuthService.getTokens
+    const userId = user?.id ?? user?.userId ?? user?.sub;
+    if (!user || !userId) throw new ForbiddenException('Accès refusé');
     if (user.role === Role.SUPER_ADMIN || user.role === Role.ADMIN) {
       const id =
         organizationId ||
@@ -298,7 +302,7 @@ export class OrganizationsService {
     }
     const membership = await this.prisma.organizationMembership.findFirst({
       where: {
-        userId: user.id,
+        userId,
         ...(organizationId ? { organizationId } : {}),
         role: { in: [Role.ORG_ADMIN, Role.FACILITY_ADMIN, Role.ADMIN] },
       },
@@ -309,7 +313,7 @@ export class OrganizationsService {
   }
 
   async adminGate(
-    user: { id?: string; role?: Role } | undefined,
+    user: GateUser,
     organizationIdParam?: string,
   ) {
     const organizationId = await this.gateOrgId(user, organizationIdParam);
@@ -331,7 +335,7 @@ export class OrganizationsService {
   }
 
   async updateAdminGate(
-    user: { id?: string; role?: Role } | undefined,
+    user: GateUser,
     organizationIdParam: string | undefined,
     body: { enabled?: boolean; key?: string; regenerate?: boolean },
   ) {
