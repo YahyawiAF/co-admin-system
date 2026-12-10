@@ -99,8 +99,9 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Switch off (or API unreachable): desktops stay free, phones go to /m.
-  if (!gate?.hidden && !isMobile) {
+  // shortcut: computers ignore « Cacher l’admin » so the owner can get back in
+  // after switching it on from a locked laptop; revert once the switch is off again.
+  if (!isMobile) {
     return NextResponse.next();
   }
 
