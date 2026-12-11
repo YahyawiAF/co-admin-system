@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { Check, Crown, Loader2 } from "lucide-react";
 import { useOrg } from "@/lib/org";
 import { ScanQrPresence } from "@/components/visitor/ScanQrPresence";
@@ -82,6 +83,27 @@ export function StartSessionCard({
   const usesPass = hasActiveSubscription && !creditUsed;
   const hoursLeft = dailyRemainingHours ?? subscriptionHoursRemaining;
 
+  // Once the card scrolls under the header, keep the same action pinned just below it
+  const cardRef = useRef<HTMLElement>(null);
+  const [pinned, setPinned] = useState(false);
+  const [barTop, setBarTop] = useState(60);
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const headerBottom = () =>
+      document.querySelector("header")?.getBoundingClientRect().bottom ?? 60;
+    const io = new IntersectionObserver(
+      ([e]) => {
+        const top = Math.round(headerBottom());
+        setBarTop(top);
+        setPinned(!e.isIntersecting && e.boundingClientRect.top < top);
+      },
+      { rootMargin: `-${Math.round(headerBottom())}px 0px 0px 0px` },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   const line = usesPass
     ? hoursLeft != null
       ? `${Number(hoursLeft).toFixed(1)} h dispo aujourd’hui`
@@ -91,7 +113,8 @@ export function StartSessionCard({
       : null;
 
   return (
-    <section className="v-rise relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 p-3.5 text-white shadow-[0_14px_28px_-14px_rgb(var(--indigo-600)/0.85)] [animation-delay:60ms]">
+    <>
+    <section ref={cardRef} className="v-rise relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 p-3.5 text-white shadow-[0_14px_28px_-14px_rgb(var(--indigo-600)/0.85)] [animation-delay:60ms]">
       <span aria-hidden className="v-twinkle absolute right-10 top-2.5 h-1 w-1 rounded-full bg-indigo-100" />
       <span aria-hidden className="v-twinkle absolute right-28 top-5 h-[3px] w-[3px] rounded-full bg-amber-200 [animation-delay:0.8s]" />
       <div className="flex items-center gap-1.5">
@@ -136,5 +159,24 @@ export function StartSessionCard({
         <p className="mt-2 rounded-xl bg-white/15 px-2 py-1 text-center text-xs font-semibold">{error}</p>
       ) : null}
     </section>
+    <div
+      aria-hidden={!pinned}
+      style={{ top: barTop }}
+      className={`fixed inset-x-0 z-40 mx-auto max-w-[480px] px-3 pt-2 transition-all duration-200 motion-reduce:transition-none ${
+        pinned ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-2 opacity-0"
+      }`}
+    >
+      <button
+        type="button"
+        tabIndex={pinned ? 0 : -1}
+        disabled={pending}
+        onClick={onStart}
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 text-sm font-extrabold text-white shadow-lg shadow-indigo-600/30 active:scale-[0.98] disabled:opacity-80"
+      >
+        {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" strokeWidth={3} />}
+        {pending ? "Pointage…" : "Je suis arrivé"}
+      </button>
+    </div>
+    </>
   );
 }
