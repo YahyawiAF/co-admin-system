@@ -10,7 +10,7 @@ import { bookingRequestsApi } from "@/lib/api/resources";
 import type { BookingRequest, Space } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "./DemandesView";
-import { BOOKING_COLORS, PART_LABEL, dt, initialsOf, labelsOf, partOf, spaceOfBooking, type DayPart } from "./shared";
+import { ABONNE_COLOR, BOOKING_COLORS, PART_LABEL, dt, initialsOf, labelsOf, partOf, spaceOfBooking, type DayPart } from "./shared";
 
 type SlotFilter = "all" | DayPart;
 
@@ -43,6 +43,13 @@ export function DayPlanView({
     queryFn: () => bookingRequestsApi.list(undefined, dayIso),
     refetchInterval: 20_000,
   });
+  // Abonnés' « Place réservée » during the shown slot
+  const [from, to] = slot === "am" ? ["00:00", "13:00"] : slot === "pm" ? ["13:00", "23:59"] : ["00:00", "23:59"];
+  const { data: aboSeats = [] } = useQuery({
+    queryKey: ["abonnement-seats", dayIso, from, to],
+    queryFn: () => bookingRequestsApi.abonnementSeats(dayIso, from, to),
+    staleTime: 60_000,
+  });
 
   const list = useMemo(
     () => dayRows.filter((r) => r.status !== "REJECTED" && matches(partOf(r), slot)),
@@ -71,10 +78,14 @@ export function DayPlanView({
             owner[l] = r;
           }
         }
+        for (const a of aboSeats) {
+          if (seatInfo[a.label] || (a.spaceId && a.spaceId !== space.id)) continue;
+          seatInfo[a.label] = { initials: initialsOf(a.name), color: ABONNE_COLOR, title: `Abonné · ${a.name || "place fixe"}` };
+        }
         const total = (space.tables || []).reduce((n, t) => n + (t.seats || []).filter((s) => s.isActive !== false).length, 0);
         return { space, seatInfo, owner, used: Object.keys(seatInfo).length, total };
       }),
-    [spaces, list, colorOf]
+    [spaces, list, colorOf, aboSeats]
   );
 
   const focus = list.find((r) => r.id === focusId) ?? null;
@@ -169,7 +180,7 @@ export function DayPlanView({
                 <div className="mb-2 flex items-center justify-between">
                   <p className="text-sm font-extrabold">{space.name}</p>
                   <span className="text-xs font-bold text-muted-foreground">
-                    {used}/{total} places réservées
+                    {used}/{total} places prises
                   </span>
                 </div>
                 <ChairMap
@@ -242,6 +253,10 @@ export function DayPlanView({
             <span className="flex items-center gap-1.5">
               <span className="h-3 w-3 rounded bg-indigo-600" />
               Acceptée
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded" style={{ background: ABONNE_COLOR }} />
+              Abonné (place fixe)
             </span>
             <span className="flex items-center gap-1.5">
               <span className="h-3 w-3 rounded bg-white shadow-[inset_0_0_0_2px_#4f46e5]" />

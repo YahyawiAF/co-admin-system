@@ -2395,6 +2395,11 @@ export const bookingRequestsApi = {
       `/mobile/admin/booking-requests/${id}/taken-seats`
     );
   },
+  /** « Plan du jour »: abonnés' fixed seats on that date / time range */
+  abonnementSeats(date: string, start?: string, end?: string) {
+    const q = new URLSearchParams({ date, ...(start ? { start } : {}), ...(end ? { end } : {}) }).toString();
+    return http.get<{ spaceId: string | null; label: string; name: string | null }[]>(`/mobile/admin/abonnement-seats?${q}`);
+  },
   /** Move a booking to other free seats (same number of places) */
   changeSeats(id: string, seatLabels: string[], seatSpaceId?: string) {
     return http.patch<BookingRequest>(`/mobile/admin/booking-requests/${id}/seats`, { seatLabels, seatSpaceId });

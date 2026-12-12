@@ -707,6 +707,17 @@ export class MobileController {
     return this.mobileService.holdBookingSeats(id);
   }
 
+  /** « Plan du jour »: abonnement fixed seats on that date (and time range). */
+  @Get('admin/abonnement-seats')
+  @UseGuards(JwtAuthGuard)
+  abonnementSeats(
+    @Query('date') date: string,
+    @Query('start') start?: string,
+    @Query('end') end?: string,
+  ) {
+    return this.mobileService.abonnementSeatsOn(date, start || undefined, end || undefined);
+  }
+
   @Get('admin/booking-requests/:id/taken-seats')
   @UseGuards(JwtAuthGuard)
   bookingTakenSeats(@Param('id', ParseUUIDPipe) id: string) {

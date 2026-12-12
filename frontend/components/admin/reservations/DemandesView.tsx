@@ -24,7 +24,7 @@ import { TablePhoto } from "@/components/visitor/reserve/TablePhoto";
 import { bookingRequestsApi } from "@/lib/api/resources";
 import type { BookingRequest, Space } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { dt, initialsOf, labelsOf, overlaps, seatSpacesOf, spaceOfBooking, tableOfLabel } from "./shared";
+import { ABONNE_COLOR, dt, initialsOf, labelsOf, overlaps, seatSpacesOf, spaceOfBooking, tableOfLabel } from "./shared";
 
 type Status = BookingRequest["status"];
 
@@ -278,7 +278,7 @@ function RequestDetail({
     }
     for (const t of taken) {
       if (t.by !== "abonnement" || out[t.label] || (t.spaceId && t.spaceId !== space?.id)) continue;
-      out[t.label] = { initials: initialsOf(t.name), color: "#b45309", title: `Abonné · ${t.name || "place fixe"}` };
+      out[t.label] = { initials: initialsOf(t.name), color: ABONNE_COLOR, title: `Abonné · ${t.name || "place fixe"}` };
     }
     return out;
   }, [others, spaces, space?.id, taken]);
@@ -511,7 +511,7 @@ function RequestDetail({
                   Autre réservation
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="h-3 w-3 rounded bg-amber-700" />
+                  <span className="h-3 w-3 rounded" style={{ background: ABONNE_COLOR }} />
                   Abonné (place fixe)
                 </span>
                 <span className="flex items-center gap-1.5">

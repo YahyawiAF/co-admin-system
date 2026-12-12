@@ -92,7 +92,7 @@ import {
   spaceAllowsSeat,
   spaceAllowsWhole,
 } from './space-occupy';
-import { bookingLabels, seatClashes, takenSeats } from './booking-seats';
+import { bookingLabels, seatClashes, takenSeats, type TakenSeat } from './booking-seats';
 import { saleSnapshotFromPrice } from './sale-snapshot';
 import { switchOpenSessionToSubscription } from './session-to-subscription';
 import { syncAbonnementPayments } from '../abonnement/abonnement-revenue';
@@ -1774,6 +1774,22 @@ export class MobileService {
       bookingId: row.id,
       memberId: row.memberId,
     });
+    return this.withSeatNames(seats);
+  }
+
+  /** Reception's « Plan du jour »: abonnement fixed seats on a date / time range, with names. */
+  async abonnementSeatsOn(date: string, startTime = '00:00', endTime = '23:59') {
+    const startAt = new Date(`${date}T${startTime}:00`);
+    const endAt = new Date(`${date}T${endTime}:00`);
+    if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) {
+      throw new BadRequestException('Date invalide');
+    }
+    // shortcut: not scoped by organization, like listBookingRequests; scope both if a second org books
+    const { seats } = await this.slotOccupancy(undefined, startAt, endAt);
+    return this.withSeatNames(seats.filter((t) => t.by === 'abonnement'));
+  }
+
+  private async withSeatNames(seats: TakenSeat[]) {
     const ids = [...new Set(seats.map((s) => s.memberId).filter((v): v is string => !!v))];
     const members = ids.length
       ? await this.prisma.member.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true } })
@@ -1789,7 +1805,7 @@ export class MobileService {
 
   /** Bookings overlapping a slot + seats they and dedicated-seat abonnements hold. */
   private async slotOccupancy(
-    organizationId: string,
+    organizationId: string | undefined,
     startAt: Date,
     endAt: Date,
     except: { bookingId?: string; memberId?: string } = {},
@@ -1799,7 +1815,7 @@ export class MobileService {
         status: { in: [VisitRequestStatus.PENDING, VisitRequestStatus.APPROVED] },
         startAt: { lt: endAt },
         endAt: { gt: startAt },
-        member: { organizationId },
+        ...(organizationId ? { member: { organizationId } } : {}),
         ...(except.bookingId ? { NOT: { id: except.bookingId } } : {}),
       },
       select: { id: true, kind: true, spaceId: true, seatSpaceId: true, seatLabel: true, seatLabels: true },
@@ -1808,7 +1824,7 @@ export class MobileService {
       where: {
         reservedSeatLabel: { not: null },
         hiddenAt: null,
-        members: { organizationId },
+        ...(organizationId ? { members: { organizationId } } : {}),
       },
       select: {
         memberID: true,
