@@ -92,6 +92,7 @@ import {
   spaceAllowsSeat,
   spaceAllowsWhole,
 } from './space-occupy';
+import { bookingLabels, seatClashes, takenSeats } from './booking-seats';
 import { saleSnapshotFromPrice } from './sale-snapshot';
 import { switchOpenSessionToSubscription } from './session-to-subscription';
 import { syncAbonnementPayments } from '../abonnement/abonnement-revenue';
@@ -1745,8 +1746,9 @@ export class MobileService {
   }
 
   /**
-   * Seats / rooms already asked for (pending or approved) on that date and time:
-   * the visitor map shows them as occupied.
+   * Seats / rooms not bookable on that date and time: asked for by others
+   * (pending or approved) or the fixed seat of a running abonnement.
+   * The visitor map shows them as occupied.
    */
   async bookingAvailability(opts: {
     orgSlug?: string;
@@ -1760,26 +1762,72 @@ export class MobileService {
     if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) {
       throw new BadRequestException('Horaires invalides');
     }
-    const rows = await this.prisma.bookingRequest.findMany({
+    const { seats, rooms } = await this.slotOccupancy(org.id, startAt, endAt);
+    return { seats: seats.map(({ spaceId, label, by }) => ({ spaceId, label, by })), rooms };
+  }
+
+  /** Reception: seats a booking can't move to (other bookings + abonnement fixed seats, with names). */
+  async bookingTakenSeats(id: string) {
+    const row = await this.prisma.bookingRequest.findUnique({ where: { id }, include: { member: true } });
+    if (!row) throw new NotFoundException('Réservation introuvable');
+    const { seats } = await this.slotOccupancy(row.member.organizationId, row.startAt, row.endAt, {
+      bookingId: row.id,
+      memberId: row.memberId,
+    });
+    const ids = [...new Set(seats.map((s) => s.memberId).filter((v): v is string => !!v))];
+    const members = ids.length
+      ? await this.prisma.member.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true } })
+      : [];
+    const nameOf = new Map(members.map((m) => [m.id, [m.firstName, m.lastName].filter(Boolean).join(' ')]));
+    return seats.map(({ spaceId, label, by, memberId }) => ({
+      spaceId,
+      label,
+      by,
+      name: memberId ? nameOf.get(memberId) || null : null,
+    }));
+  }
+
+  /** Bookings overlapping a slot + seats they and dedicated-seat abonnements hold. */
+  private async slotOccupancy(
+    organizationId: string,
+    startAt: Date,
+    endAt: Date,
+    except: { bookingId?: string; memberId?: string } = {},
+  ) {
+    const bookings = await this.prisma.bookingRequest.findMany({
       where: {
         status: { in: [VisitRequestStatus.PENDING, VisitRequestStatus.APPROVED] },
         startAt: { lt: endAt },
         endAt: { gt: startAt },
-        member: { organizationId: org.id },
+        member: { organizationId },
+        ...(except.bookingId ? { NOT: { id: except.bookingId } } : {}),
       },
-      select: { kind: true, spaceId: true, seatSpaceId: true, seatLabel: true, seatLabels: true },
+      select: { id: true, kind: true, spaceId: true, seatSpaceId: true, seatLabel: true, seatLabels: true },
     });
-    const seats: { spaceId: string | null; label: string }[] = [];
-    const rooms: string[] = [];
-    for (const r of rows) {
-      if (r.kind === BookingRequestKind.ROOM) {
-        if (r.spaceId) rooms.push(r.spaceId);
-        continue;
-      }
-      const labels = r.seatLabels?.length ? r.seatLabels : r.seatLabel ? [r.seatLabel] : [];
-      for (const label of labels) seats.push({ spaceId: r.seatSpaceId || r.spaceId, label });
-    }
-    return { seats, rooms };
+    const abonnements = await this.prisma.abonnement.findMany({
+      where: {
+        reservedSeatLabel: { not: null },
+        hiddenAt: null,
+        members: { organizationId },
+      },
+      select: {
+        memberID: true,
+        registredDate: true,
+        leaveDate: true,
+        terminatedAt: true,
+        reservedSeatLabel: true,
+        reservedSeatSpaceId: true,
+        spaceId: true,
+        price: { select: { reserveSeat: true, reserveSeatFromHour: true, reserveSeatToHour: true } },
+      },
+    });
+    return {
+      bookings,
+      seats: takenSeats({ bookings, abonnements, startAt, endAt, exceptMemberId: except.memberId }),
+      rooms: bookings
+        .filter((b) => b.kind === BookingRequestKind.ROOM && b.spaceId)
+        .map((b) => b.spaceId as string),
+    };
   }
 
   /** First free non-overflow seat (stable order), then overflow if needed. */
@@ -6634,30 +6682,20 @@ export class MobileService {
       );
     }
     spaceName = space.name;
-    // Same date + overlapping time: don't give the same seat / room twice
-    const overlapping = await this.prisma.bookingRequest.findMany({
-      where: {
-        status: { in: [VisitRequestStatus.PENDING, VisitRequestStatus.APPROVED] },
-        startAt: { lt: endAt },
-        endAt: { gt: startAt },
-        member: { organizationId: member.organizationId },
-      },
-      select: { kind: true, spaceId: true, seatSpaceId: true, seatLabel: true, seatLabels: true },
+    // Same date + overlapping time: don't give the same seat / room twice,
+    // nor an abonnement's fixed seat
+    const occupancy = await this.slotOccupancy(member.organizationId, startAt, endAt, {
+      memberId: member.id,
     });
     if (kind === BookingRequestKind.ROOM) {
-      if (overlapping.some((o) => o.kind === BookingRequestKind.ROOM && o.spaceId === spaceIdToCheck)) {
+      if (occupancy.rooms.includes(spaceIdToCheck)) {
         throw new ConflictException(`${space.name} est déjà réservée sur ce créneau`);
       }
     } else {
-      const taken = new Set(
-        overlapping
-          .filter((o) => (o.seatSpaceId || o.spaceId) === spaceIdToCheck)
-          .flatMap((o) => (o.seatLabels?.length ? o.seatLabels : o.seatLabel ? [o.seatLabel] : [])),
-      );
-      const clash = seatLabels.filter((l) => taken.has(l));
+      const clash = seatClashes(occupancy.seats, spaceIdToCheck, seatLabels);
       if (clash.length) {
         throw new ConflictException(
-          `Déjà réservé sur ce créneau : ${clash.join(', ')}`,
+          `Déjà pris sur ce créneau : ${clash.join(', ')}`,
         );
       }
     }
@@ -6923,6 +6961,17 @@ export class MobileService {
     if (row.status !== VisitRequestStatus.PENDING) {
       throw new ConflictException('Déjà traitée');
     }
+    if (row.kind === BookingRequestKind.SEAT) {
+      // Taken since the request (abonnement fixed seat, other booking): change the seat first
+      const { seats } = await this.slotOccupancy(row.member.organizationId, row.startAt, row.endAt, {
+        bookingId: row.id,
+        memberId: row.memberId,
+      });
+      const clash = seatClashes(seats, (row.seatSpaceId || row.spaceId) ?? '', bookingLabels(row));
+      if (clash.length) {
+        throw new ConflictException(`Déjà pris sur ce créneau : ${clash.join(', ')} — changez la place`);
+      }
+    }
     const price = await this.prisma.price.findFirst({
       where: {
         isActive: true,
@@ -7034,6 +7083,91 @@ export class MobileService {
       }
     }
     return { ...this.serializeBooking(row), seatsHeld: true };
+  }
+
+  /**
+   * Reception moves a pending or accepted seat booking to other free seats
+   * (same number of places, so the fee stays right). Seats already held on
+   * the plan move with it.
+   */
+  async changeBookingSeats(id: string, dto: { seatLabels: string[]; seatSpaceId?: string }) {
+    const row = await this.prisma.bookingRequest.findUnique({ where: { id }, include: { member: true } });
+    if (!row) throw new NotFoundException('Réservation introuvable');
+    if (row.kind !== BookingRequestKind.SEAT) {
+      throw new BadRequestException('Réservation de salle : pas de place à changer');
+    }
+    if (row.status === VisitRequestStatus.REJECTED) {
+      throw new ConflictException('Réservation annulée ou refusée');
+    }
+    if (row.endAt.getTime() < Date.now()) {
+      throw new ConflictException('Réservation déjà passée');
+    }
+    const before = bookingLabels(row);
+    const labels = [...new Set((dto.seatLabels || []).map((l) => (l || '').trim()).filter(Boolean))];
+    if (labels.length !== before.length) {
+      throw new BadRequestException(`Choisissez ${before.length} place(s)`);
+    }
+    const oldSpaceId = row.seatSpaceId || row.spaceId;
+    const spaceId = dto.seatSpaceId || oldSpaceId;
+    if (!spaceId) throw new BadRequestException('Choisissez un espace');
+    const space = await this.prisma.space.findUnique({ where: { id: spaceId } });
+    if (!space) throw new NotFoundException('Espace introuvable');
+    const found = await this.prisma.seat.count({ where: { spaceId, label: { in: labels }, isActive: true } });
+    if (found !== labels.length) throw new BadRequestException(`Place introuvable dans ${space.name}`);
+    const { seats } = await this.slotOccupancy(row.member.organizationId, row.startAt, row.endAt, {
+      bookingId: row.id,
+      memberId: row.memberId,
+    });
+    const clash = seatClashes(seats, spaceId, labels);
+    if (clash.length) throw new ConflictException(`Déjà pris sur ce créneau : ${clash.join(', ')}`);
+
+    // Seats held on today's plan for this booking move too
+    const held = oldSpaceId
+      ? await this.prisma.seatBooking.findMany({
+          where: {
+            eventKey: 'collabora-hub',
+            memberId: row.memberId,
+            isPermanent: false,
+            spaceId: oldSpaceId,
+            seatId: { in: before },
+          },
+        })
+      : [];
+    if (held.length) {
+      await this.prisma.seatBooking.deleteMany({ where: { id: { in: held.map((h) => h.id) } } });
+      for (const label of labels) {
+        await this.bookSeatForMember(row.memberId, label, { spaceId, keepExisting: true });
+      }
+    }
+    const updated = await this.prisma.bookingRequest.update({
+      where: { id },
+      data: {
+        seatLabel: labels[0],
+        seatLabels: labels,
+        seatSpaceId: spaceId,
+        spaceId,
+        spaceName: space.name,
+      },
+      include: { member: true },
+    });
+    await this.prisma.opsEvent.create({
+      data: {
+        type: 'booking.seat_changed',
+        memberId: row.memberId,
+        seatId: labels[0],
+        meta: { bookingId: id, fromSeats: before, fromSpaceId: oldSpaceId, toSeats: labels, spaceId } as never,
+      },
+    });
+    this.eventsGateway.sendTableUpdates({ type: 'booking_seat_changed', memberId: row.memberId });
+    if (updated.status === VisitRequestStatus.APPROVED) {
+      void this.pushService.sendToMember(updated.memberId, {
+        title: 'Place changée',
+        body: `Votre réservation : place ${labels.join(', ')} (${space.name}).`,
+        tag: `book-seat-${updated.id}`,
+        url: '/m',
+      });
+    }
+    return { ...this.serializeBooking(updated), seatsHeld: held.length > 0 };
   }
 
   /**

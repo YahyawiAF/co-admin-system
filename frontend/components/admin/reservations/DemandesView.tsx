@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { AlertTriangle, Ban, Check, CheckCircle2, DoorOpen, Phone, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Ban, Check, CheckCircle2, DoorOpen, Phone, Trash2, X } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,7 +24,7 @@ import { TablePhoto } from "@/components/visitor/reserve/TablePhoto";
 import { bookingRequestsApi } from "@/lib/api/resources";
 import type { BookingRequest, Space } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { dt, initialsOf, labelsOf, overlaps, spaceOfBooking, tableOfLabel } from "./shared";
+import { dt, initialsOf, labelsOf, overlaps, seatSpacesOf, spaceOfBooking, tableOfLabel } from "./shared";
 
 type Status = BookingRequest["status"];
 
@@ -238,7 +239,14 @@ function RequestDetail({
 }) {
   const [keepFee, setKeepFee] = useState(true);
   const labels = labelsOf(r);
-  const space = r.kind === "SEAT" ? spaceOfBooking(r, spaces) : spaces.find((s) => s.id === r.spaceId);
+  const bookedSpace = r.kind === "SEAT" ? spaceOfBooking(r, spaces) : spaces.find((s) => s.id === r.spaceId);
+  // « Changer la place »: draft seats, maybe in another space
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<string[]>([]);
+  const [editSpaceId, setEditSpaceId] = useState<string | null>(null);
+  const space = (editing && spaces.find((s) => s.id === editSpaceId)) || bookedSpace;
+  const canChangeSeat =
+    mayWrite && r.kind === "SEAT" && r.status !== "REJECTED" && new Date(r.endAt).getTime() > Date.now() && labels.length > 0;
   const dayIso = format(new Date(r.startAt), "yyyy-MM-dd");
   const [tableId, setTableId] = useState<string | null>(() => tableOfLabel(space, labels[0])?.id ?? null);
   const table = space?.tables?.find((t) => t.id === tableId) ?? null;
@@ -247,6 +255,13 @@ function RequestDetail({
   const { data: dayRows = [] } = useQuery({
     queryKey: ["booking-requests", "day", dayIso],
     queryFn: () => bookingRequestsApi.list(undefined, dayIso),
+    staleTime: 15_000,
+  });
+  // Abonnement fixed seats on this slot (other bookings come from dayRows, with their colors)
+  const { data: taken = [] } = useQuery({
+    queryKey: ["booking-taken-seats", r.id],
+    queryFn: () => bookingRequestsApi.takenSeats(r.id),
+    enabled: r.kind === "SEAT",
     staleTime: 15_000,
   });
   const others = useMemo(
@@ -261,11 +276,40 @@ function RequestDetail({
         out[l] = { initials: initialsOf(o.memberName), color: "#64748b", pending: o.status === "PENDING", title: o.memberName || "Visiteur" };
       }
     }
+    for (const t of taken) {
+      if (t.by !== "abonnement" || out[t.label] || (t.spaceId && t.spaceId !== space?.id)) continue;
+      out[t.label] = { initials: initialsOf(t.name), color: "#b45309", title: `Abonné · ${t.name || "place fixe"}` };
+    }
     return out;
-  }, [others, spaces, space?.id]);
+  }, [others, spaces, space?.id, taken]);
+  const queryClient = useQueryClient();
+  const saveSeats = useMutation({
+    mutationFn: () => bookingRequestsApi.changeSeats(r.id, draft, space?.id),
+    onSuccess: () => {
+      toast.success(`Place changée : ${draft.join(", ")}`);
+      setEditing(false);
+      queryClient.invalidateQueries({ queryKey: ["booking-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["booking-taken-seats"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const pickSeat = (label: string, tid: string | null) => {
+    if (tid) setTableId(tid);
+    if (seatInfo[label]) return toast.error(`${label} est déjà prise (${seatInfo[label].title})`);
+    setDraft((d) => {
+      if (d.includes(label)) return d.filter((l) => l !== label);
+      const next = [...d, label];
+      return next.length > labels.length ? next.slice(next.length - labels.length) : next;
+    });
+  };
+  const startEdit = () => {
+    setDraft(labels);
+    setEditSpaceId(bookedSpace?.id ?? null);
+    setEditing(true);
+  };
   const conflicts =
     r.kind === "SEAT"
-      ? labels.filter((l) => seatInfo[l]).map((l) => `${l} (${seatInfo[l].title})`)
+      ? (space?.id === bookedSpace?.id ? labels : []).filter((l) => seatInfo[l]).map((l) => `${l} (${seatInfo[l].title})`)
       : others.filter((o) => o.kind === "ROOM" && o.spaceId === r.spaceId).map((o) => o.memberName || "Visiteur");
 
   const places = r.kind === "SEAT" ? labels.length || r.places || 1 : r.places || 1;
@@ -293,6 +337,12 @@ function RequestDetail({
             Demandé le {format(new Date(r.createdAt), "d MMM 'à' HH:mm", { locale: fr })}
           </p>
         </div>
+        {canChangeSeat && !editing ? (
+          <Button variant="outline" disabled={busy} onClick={startEdit}>
+            <ArrowLeftRight className="mr-1 h-4 w-4" />
+            Changer la place
+          </Button>
+        ) : null}
         {mayWrite && r.status === "APPROVED" ? (
           <AlertDialog onOpenChange={(o) => o && setKeepFee(true)}>
             <AlertDialogTrigger asChild>
@@ -392,7 +442,7 @@ function RequestDetail({
       >
         {conflicts.length ? <AlertTriangle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
         {conflicts.length
-          ? `Déjà demandé sur ce créneau : ${conflicts.join(", ")}`
+          ? `Déjà pris sur ce créneau : ${conflicts.join(", ")}`
           : "Aucun conflit sur ce créneau"}
       </div>
 
@@ -401,6 +451,49 @@ function RequestDetail({
           <span className="font-bold">Note du visiteur : </span>
           {r.note}
         </p>
+      ) : null}
+
+      {editing ? (
+        <div className="v-rise mt-4 flex flex-wrap items-center gap-2 rounded-xl bg-indigo-50 px-3 py-2.5 ring-1 ring-indigo-200">
+          <p className="mr-auto text-sm font-bold text-indigo-950">
+            Touchez {labels.length > 1 ? `${labels.length} places libres` : "une place libre"} · {draft.join(", ") || "—"}
+          </p>
+          {seatSpacesOf(spaces).length > 1
+            ? seatSpacesOf(spaces).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-pressed={s.id === space?.id}
+                  onClick={() => {
+                    if (s.id === space?.id) return;
+                    setEditSpaceId(s.id);
+                    setDraft([]);
+                    setTableId(null);
+                  }}
+                  className={cn(
+                    "h-9 rounded-lg px-3 text-[13px] font-bold transition-[background-color,color,box-shadow] duration-200 motion-reduce:transition-none",
+                    s.id === space?.id ? "bg-indigo-600 text-white" : "bg-white text-indigo-900 ring-1 ring-indigo-200 hover:bg-indigo-100"
+                  )}
+                >
+                  {s.name}
+                </button>
+              ))
+            : null}
+          <Button variant="ghost" disabled={saveSeats.isPending} onClick={() => setEditing(false)}>
+            Annuler
+          </Button>
+          <Button
+            disabled={
+              saveSeats.isPending ||
+              draft.length !== labels.length ||
+              (space?.id === bookedSpace?.id && draft.every((l) => labels.includes(l)))
+            }
+            onClick={() => saveSeats.mutate()}
+          >
+            <Check className="mr-1 h-4 w-4" />
+            Enregistrer
+          </Button>
+        </div>
       ) : null}
 
       {space && r.kind === "SEAT" ? (
@@ -418,6 +511,10 @@ function RequestDetail({
                   Autre réservation
                 </span>
                 <span className="flex items-center gap-1.5">
+                  <span className="h-3 w-3 rounded bg-amber-700" />
+                  Abonné (place fixe)
+                </span>
+                <span className="flex items-center gap-1.5">
                   <span className="h-3 w-3 rounded bg-white shadow-[inset_0_0_0_2px_#059669]" />
                   Libre
                 </span>
@@ -425,9 +522,10 @@ function RequestDetail({
             </div>
             <ChairMap
               space={space}
-              picked={labels}
+              picked={editing ? draft : labels}
               initials={initialsOf(r.memberName)}
               seatInfo={seatInfo}
+              onSeat={editing ? pickSeat : undefined}
               activeTableId={tableId}
               onActiveTable={setTableId}
               showLabels

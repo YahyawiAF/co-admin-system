@@ -707,6 +707,25 @@ export class MobileController {
     return this.mobileService.holdBookingSeats(id);
   }
 
+  @Get('admin/booking-requests/:id/taken-seats')
+  @UseGuards(JwtAuthGuard)
+  bookingTakenSeats(@Param('id', ParseUUIDPipe) id: string) {
+    return this.mobileService.bookingTakenSeats(id);
+  }
+
+  /** Reception moves a booking to other free seats (also after acceptance). */
+  @Patch('admin/booking-requests/:id/seats')
+  @UseGuards(JwtAuthGuard)
+  changeBookingSeats(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { seatLabels?: string[]; seatSpaceId?: string },
+  ) {
+    return this.mobileService.changeBookingSeats(id, {
+      seatLabels: Array.isArray(body?.seatLabels) ? body.seatLabels.map(String) : [],
+      seatSpaceId: typeof body?.seatSpaceId === 'string' ? body.seatSpaceId : undefined,
+    });
+  }
+
   @Delete('admin/booking-requests/:id')
   @UseGuards(JwtAuthGuard)
   deleteBooking(@Param('id', ParseUUIDPipe) id: string) {
