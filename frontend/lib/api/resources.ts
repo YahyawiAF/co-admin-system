@@ -2343,7 +2343,8 @@ export const mobileApi = {
   bookingAvailability(org: string, date: string, start: string, end: string) {
     const q = new URLSearchParams({ org, date, start, end }).toString();
     return http.get<{
-      seats: { spaceId: string | null; label: string }[];
+      /** by: another booking, or an abonnement's fixed seat */
+      seats: { spaceId: string | null; label: string; by?: "booking" | "abonnement" }[];
       rooms: string[];
     }>(`/mobile/booking-availability?${q}`, { skipAuth: true });
   },
@@ -2387,6 +2388,16 @@ export const bookingRequestsApi = {
   /** On the day: mark the accepted places as taken on the plan */
   holdSeats(id: string) {
     return http.patch<BookingRequest>(`/mobile/admin/booking-requests/${id}/hold-seats`, {});
+  },
+  /** Seats this booking can't move to on its slot (other bookings, abonnement fixed seats) */
+  takenSeats(id: string) {
+    return http.get<{ spaceId: string | null; label: string; by: "booking" | "abonnement"; name: string | null }[]>(
+      `/mobile/admin/booking-requests/${id}/taken-seats`
+    );
+  },
+  /** Move a booking to other free seats (same number of places) */
+  changeSeats(id: string, seatLabels: string[], seatSpaceId?: string) {
+    return http.patch<BookingRequest>(`/mobile/admin/booking-requests/${id}/seats`, { seatLabels, seatSpaceId });
   },
   approve(id: string) {
     return http.patch<BookingRequest>(
