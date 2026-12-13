@@ -32,6 +32,7 @@ import {
   Layers,
   TriangleAlert,
   X,
+  Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -1171,12 +1172,10 @@ function AbonnementsInner() {
                     checked={form.watch("isPayed")}
                     onCheckedChange={(v) => {
                       form.setValue("isPayed", v);
-                      const due = amountDueFor(
-                        form.getValues("priceId"),
-                        form.getValues("memberID"),
-                      );
-                      if (v && due != null) {
-                        form.setValue("payedAmount", due);
+                      // Same price as the summary below (seat supplement, editing price)
+                      if (v) {
+                        syncPaidAmount();
+                        setRestMode("debt");
                       }
                     }}
                   />
@@ -1254,6 +1253,19 @@ function AbonnementsInner() {
                           aria-hidden={remaining <= 0.009}
                         >
                           <span className="block overflow-hidden">
+                            <button
+                              type="button"
+                              tabIndex={remaining > 0.009 ? undefined : -1}
+                              onClick={() => {
+                                form.setValue("payedAmount", catalog);
+                                form.setValue("isPayed", true);
+                                setRestMode("debt");
+                              }}
+                              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-emerald-700 active:scale-[0.98] motion-reduce:transition-none"
+                            >
+                              <Check className="h-4 w-4" />
+                              Encaisser {remaining.toFixed(1)} DT · payé
+                            </button>
                             <span className="mt-2 grid grid-cols-2 gap-1.5">
                               {(
                                 [
@@ -1873,15 +1885,8 @@ function AbonnementsInner() {
                                     </Badge>
                                   ) : null}
                                 </>
-                              ) : remaining > 0.009 && received > 0.009 ? (
-                                <Badge
-                                  variant="secondary"
-                                  className="bg-amber-100 text-amber-900"
-                                >
-                                  Reste {remaining.toFixed(0)} DT
-                                </Badge>
                               ) : (
-                                <Badge variant="secondary">Non payé</Badge>
+                                <RestPayButton abonnement={a} received={received} remaining={remaining} />
                               )}
                               {!a.isPayed && a.paymentRemindAt && remindLeft != null ? (
                                 <Badge
@@ -2234,6 +2239,105 @@ function AbonnementsInner() {
         />
       ) : null}
     </div>
+  );
+}
+
+/** Unpaid badge in the table: click → collect the rest (or part of it) today. */
+function RestPayButton({
+  abonnement: a,
+  received,
+  remaining,
+}: {
+  abonnement: Abonnement;
+  received: number;
+  remaining: number;
+}) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const pay = useMutation({
+    mutationFn: (amt: number) =>
+      abonnementsApi.update(a.id, {
+        isPayed: true,
+        payedAmount: Math.round((received + amt) * 100) / 100,
+      }),
+    onSuccess: (_r, amt) => {
+      toast.success(amt >= remaining - 0.009 ? "Abonnement payé" : `${amt} DT encaissés`);
+      setOpen(false);
+      queryClient.invalidateQueries({ queryKey: queryKeys.abonnements });
+      queryClient.invalidateQueries({ queryKey: queryKeys.debtors });
+      queryClient.invalidateQueries({ queryKey: ["caisse-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["journal"] });
+      queryClient.invalidateQueries({ queryKey: ["member-ledger", a.memberID] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const typed = Number(amount);
+  const amt = amount.trim() && typed > 0 ? Math.min(typed, remaining) : remaining;
+  const label = received > 0.009 ? `Reste ${remaining.toFixed(0)} DT` : "Non payé";
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) setAmount("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold transition-[background-color,box-shadow] duration-150 hover:shadow-[inset_0_0_0_1px_currentColor] motion-reduce:transition-none",
+            received > 0.009
+              ? "bg-amber-100 text-amber-900 hover:bg-amber-200"
+              : "bg-secondary text-secondary-foreground hover:bg-secondary/70",
+          )}
+          aria-label={`${label} — encaisser`}
+        >
+          {label}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 space-y-2 p-3">
+        <p className="text-sm font-semibold">
+          Reste {remaining.toFixed(1)} DT
+          {received > 0.009 ? (
+            <span className="font-normal text-muted-foreground"> · déjà {received.toFixed(1)} DT</span>
+          ) : null}
+        </p>
+        <Button
+          type="button"
+          className="w-full gap-1.5 bg-emerald-600 hover:bg-emerald-700"
+          disabled={pay.isPending || remaining <= 0.009}
+          onClick={() => pay.mutate(remaining)}
+        >
+          <Check className="h-4 w-4" />
+          Encaisser {remaining.toFixed(1)} DT
+        </Button>
+        <div className="flex items-center gap-1.5">
+          <Input
+            type="number"
+            step="0.1"
+            min={0}
+            placeholder="Autre montant"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            className="h-8 text-sm"
+            aria-label="Montant encaissé"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8"
+            disabled={pay.isPending || !(typed > 0)}
+            onClick={() => pay.mutate(amt)}
+          >
+            OK
+          </Button>
+        </div>
+        <p className="text-[11px] text-muted-foreground">Compté dans la caisse d’aujourd’hui.</p>
+      </PopoverContent>
+    </Popover>
   );
 }
 
