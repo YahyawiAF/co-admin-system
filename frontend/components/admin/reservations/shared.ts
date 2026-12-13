@@ -1,7 +1,9 @@
 import type { BookingRequest, Facility, Space } from "@/lib/types";
 
 /** One color per booking on the day plan. */
-export const BOOKING_COLORS = ["#4f46e5", "#0e7490", "#c2410c", "#be185d", "#15803d", "#7c3aed", "#b45309"];
+export const BOOKING_COLORS = ["#4f46e5", "#0e7490", "#c2410c", "#be185d", "#15803d", "#7c3aed"];
+/** An abonné's « Place réservée » (kept out of BOOKING_COLORS). */
+export const ABONNE_COLOR = "#b45309";
 
 /** Prefer the real desk facility (has places/spaces), not empty auto-created shells. */
 export function pickMainFacility(facilities: Facility[]) {

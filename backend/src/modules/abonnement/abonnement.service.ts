@@ -13,6 +13,7 @@ import { EventsGateway } from '../webSocket/events.gateway';
 import { saleSnapshotFromPrice } from '../mobile/sale-snapshot';
 import { switchOpenSessionToSubscription } from '../mobile/session-to-subscription';
 import { syncAbonnementPayments } from './abonnement-revenue';
+import { assertSeatAllowed, nextSeatFee, reservedSeatContext } from './reserved-seat-rules';
 import { endOfDay, isSameDay, startOfDay } from 'date-fns';
 import { SyncOutboxService } from '../erp-sync/sync-outbox.service';
 
@@ -104,6 +105,18 @@ export class AbonnementService {
       if (credit > 0.009) {
         discount.amountDue = Math.round((discount.amountDue - credit) * 100) / 100;
       }
+      // « Place réservée »: 1-month tarifs only, within the limit, supplement owed unless « Offert »
+      let seatFee = 0;
+      if (createAbonnementDto.reservedSeatLabel?.trim()) {
+        const ctx = await reservedSeatContext(this.prisma, {
+          memberId: memberID,
+          start: new Date(createAbonnementDto.registredDate),
+          leave: createAbonnementDto.leaveDate ? new Date(createAbonnementDto.leaveDate) : null,
+        });
+        assertSeatAllowed({ price: existingPrice, ...ctx });
+        seatFee = nextSeatFee({ hadSeat: false, hasSeat: true, facilityFee: ctx.fee });
+        discount.amountDue = Math.round((discount.amountDue + seatFee) * 100) / 100;
+      }
       // "Offert": staff gives part of the price away — lowers what is owed, no debt
       const offered = this.clampOffered(createAbonnementDto.offeredAmount, discount.amountDue);
       if (offered) {
@@ -128,6 +141,7 @@ export class AbonnementService {
           discountPercent: discount.discountPercent,
           amountDue: discount.amountDue,
           offeredAmount: offered,
+          seatFee: seatFee || null,
           ...creditSnapshot,
           stayedPeriode: createAbonnementDto.stayedPeriode, // fornt end calculate leave time
           priceId: priceId,
@@ -332,12 +346,43 @@ export class AbonnementService {
           }
         }
       }
-      // Price before any gift: freshly computed, or the stored one plus the old gift
+      // « Place réservée » added, kept or removed: its supplement follows
+      const labelAfter =
+        updateAbonnementDto.reservedSeatLabel !== undefined
+          ? updateAbonnementDto.reservedSeatLabel?.trim() || null
+          : current.reservedSeatLabel;
+      const hadSeat = !!current.reservedSeatLabel;
+      let facilitySeatFee = 0;
+      if (labelAfter && !hadSeat) {
+        const ctx = await reservedSeatContext(this.prisma, {
+          memberId: memberID || current.memberID,
+          start: new Date(updateAbonnementDto.registredDate ?? current.registredDate),
+          leave:
+            updateAbonnementDto.leaveDate ?? current.leaveDate
+              ? new Date((updateAbonnementDto.leaveDate ?? current.leaveDate)!)
+              : null,
+          exceptId: id,
+        });
+        const priceAfter = priceChanged
+          ? await this.prisma.price.findUnique({ where: { id: priceId } })
+          : current.price;
+        assertSeatAllowed({ price: priceAfter, ...ctx });
+        facilitySeatFee = ctx.fee;
+      }
+      const seatFee = nextSeatFee({
+        hadSeat,
+        hasSeat: !!labelAfter,
+        currentFee: current.seatFee,
+        facilityFee: facilitySeatFee,
+      });
+      const seatDelta = Math.round((seatFee - (current.seatFee ?? 0)) * 100) / 100;
+      // Price before any gift: freshly computed (+ seat), or the stored one plus the old gift
       const baseDue =
-        discount?.amountDue ??
-        (current.amountDue != null
-          ? Math.round((current.amountDue + (current.offeredAmount || 0)) * 100) / 100
-          : null);
+        discount != null
+          ? Math.round((discount.amountDue + seatFee) * 100) / 100
+          : current.amountDue != null
+            ? Math.round((current.amountDue + (current.offeredAmount || 0) + seatDelta) * 100) / 100
+            : null;
       const offerSent = updateAbonnementDto.offeredAmount !== undefined;
       const offered =
         baseDue == null
@@ -359,9 +404,11 @@ export class AbonnementService {
         amountDue != null &&
         (updateAbonnementDto.isPayed !== undefined ||
           updateAbonnementDto.payedAmount !== undefined ||
-          offerSent)
+          offerSent ||
+          seatDelta !== 0)
           ? this.settlePayment(
-              updateAbonnementDto.isPayed ?? current.isPayed,
+              // Seat supplement changed: paid or not follows the money already received
+              updateAbonnementDto.isPayed ?? (seatDelta !== 0 ? true : current.isPayed),
               markedPaid
                 ? amountDue
                 : updateAbonnementDto.payedAmount ?? current.payedAmount,
@@ -391,6 +438,7 @@ export class AbonnementService {
           ...rest,
           ...(discount ?? {}),
           ...(amountDue != null ? { amountDue, offeredAmount: offered ?? null } : {}),
+          seatFee: seatFee || null,
           ...(payment
             ? {
                 ...payment,

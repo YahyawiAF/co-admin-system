@@ -119,6 +119,18 @@ export class CreateFacilityDto {
   @IsBoolean()
   reservationAutoApprove?: boolean;
 
+  @ApiProperty({ required: false, nullable: true, description: 'Max « Place réservée » held at once (null = no limit)' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  reservedSeatLimit?: number | null;
+
+  @ApiProperty({ required: false, description: '« Place réservée » supplement (DT) on a 1-month abonnement' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  reservedSeatFee?: number;
+
   @ApiProperty({
     required: false,
     description:
