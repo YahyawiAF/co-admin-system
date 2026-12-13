@@ -93,6 +93,7 @@ import {
   spaceAllowsWhole,
 } from './space-occupy';
 import { bookingLabels, seatClashes, takenSeats, type TakenSeat } from './booking-seats';
+import { assertSeatAllowed, nextSeatFee, reservedSeatContext } from '../abonnement/reserved-seat-rules';
 import { saleSnapshotFromPrice } from './sale-snapshot';
 import { switchOpenSessionToSubscription } from './session-to-subscription';
 import { syncAbonnementPayments } from '../abonnement/abonnement-revenue';
@@ -2945,8 +2946,16 @@ export class MobileService {
 
     const discount = await this.resolveVisitDiscount(dto.memberId, price);
     const afterGroup = this.applyPercentOff(price.price, discount.percent);
-    const { amount: remisedPrice, snapshot: promoSnapshot } =
+    const { amount: promoPrice, snapshot: promoSnapshot } =
       await this.applyAppPromo(dto.memberId, dto.priceId, afterGroup);
+    // « Place réservée »: 1-month tarifs only, within the limit, supplement added to the price
+    let seatFee = 0;
+    if (dto.reservedSeatLabel?.trim()) {
+      const ctx = await reservedSeatContext(this.prisma, { memberId: dto.memberId, start: now, leave: leaveDate });
+      assertSeatAllowed({ price, ...ctx });
+      seatFee = nextSeatFee({ hadSeat: false, hasSeat: true, facilityFee: ctx.fee });
+    }
+    const remisedPrice = Math.round((promoPrice + seatFee) * 100) / 100;
     const isPayed = dto.isPayed ?? true;
     let spaceName: string | null = null;
     const spaceId = dto.reservedSeatSpaceId || price.spaceId || null;
@@ -2973,6 +2982,7 @@ export class MobileService {
         ...promoSnapshot,
         discountPercent: discount.percent > 0 ? discount.percent : null,
         amountDue: remisedPrice,
+        seatFee: seatFee || null,
         hoursQuota:
           price.billingUnit === BillingUnit.HOURLY ? price.durationHours : null,
         hoursUsed: 0,

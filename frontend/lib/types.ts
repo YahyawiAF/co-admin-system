@@ -405,6 +405,8 @@ export interface Abonnement {
   amountDue?: number | null;
   /** Part of the price given away by staff ("Offert"); amountDue is already reduced by it */
   offeredAmount?: number | null;
+  /** « Place réservée » supplement included in amountDue */
+  seatFee?: number | null;
   /** Each amount collected (advance, remainder…) — revenue is counted on its paidAt */
   payments?: { id: string; amount: number; paidAt: string }[];
   /** Sent only: day the new money was collected (late entry, ISO) */
@@ -453,6 +455,10 @@ export interface Facility {
   reservationMaxDaysAhead?: number;
   reservationMaxPlaces?: number;
   reservationAutoApprove?: boolean;
+  /** « Place réservée » of 1-month abonnements: max held at once (null = no limit) */
+  reservedSeatLimit?: number | null;
+  /** « Place réservée » supplement (DT), owed unless « Offert » */
+  reservedSeatFee?: number;
   appInstallGlobalPromoActive?: boolean;
   appInstallGlobalPromoKind?: PromoValueKind | null;
   appInstallGlobalPromoValue?: number | null;

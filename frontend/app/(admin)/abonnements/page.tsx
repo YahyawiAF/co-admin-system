@@ -93,7 +93,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { abonnementsApi, caisseApi, membersApi, pricesApi } from "@/lib/api/resources";
+import { abonnementsApi, caisseApi, facilityApi, membersApi, pricesApi } from "@/lib/api/resources";
+import { pickMainFacility } from "@/components/admin/reservations/shared";
 import { queryKeys } from "@/lib/query-client";
 import {
   PriceCategory,
@@ -282,6 +283,12 @@ function AbonnementsInner() {
     queryKey: queryKeys.prices,
     queryFn: () => pricesApi.list(),
   });
+  // « Place réservée » rules (Réservations › Réglages): limit + supplement
+  const { data: facilities = [] } = useQuery({
+    queryKey: queryKeys.facility,
+    queryFn: () => facilityApi.list(),
+  });
+  const facility = useMemo(() => pickMainFacility(facilities), [facilities]);
   const { data: debtorsData } = useQuery({
     queryKey: queryKeys.debtors,
     queryFn: () => membersApi.debtors(false),
@@ -603,20 +610,30 @@ function AbonnementsInner() {
     return remised == null ? null : Math.max(0, Math.round((remised - credit) * 100) / 100);
   };
 
+  /** « Place réservée » supplement (same rule as the server): kept seat keeps its old one, new seat pays today's. */
+  const seatFeeFor = (label: string | undefined) => {
+    if (!label?.trim()) return 0;
+    if (editing?.reservedSeatLabel) return editing.seatFee ?? 0;
+    return Math.max(0, facility?.reservedSeatFee ?? 0);
+  };
+
   /**
    * Price owed before any gift. Editing with the same tarif and member: the
    * stored price (keeps a top-up credit), plus the gift already given.
+   * Both include the « Place réservée » supplement.
    */
   const formCatalog = (priceId: string, memberId: string) => {
+    const seatFee = seatFeeFor(form.getValues("reservedSeatLabel"));
     if (
       editing &&
       editing.amountDue != null &&
       editing.priceId === priceId &&
       editing.memberID === memberId
     ) {
-      return Math.round((editing.amountDue + (editing.offeredAmount || 0)) * 100) / 100;
+      return Math.round((editing.amountDue + (editing.offeredAmount || 0) + seatFee - (editing.seatFee ?? 0)) * 100) / 100;
     }
-    return amountDueFor(priceId, memberId, editing ? 0 : passCredit);
+    const due = amountDueFor(priceId, memberId, editing ? 0 : passCredit);
+    return due == null ? null : Math.round((due + seatFee) * 100) / 100;
   };
 
   /** Paid less than the price: the rest is still owed, or given away by staff ("Offert"). */
@@ -626,7 +643,7 @@ function AbonnementsInner() {
   }, [open, editing]);
 
   const syncPaidAmount = () => {
-    const due = amountDueFor(form.getValues("priceId"), form.getValues("memberID"));
+    const due = formCatalog(form.getValues("priceId"), form.getValues("memberID"));
     if (due == null) return;
     form.setValue("payedAmount", form.getValues("isPayed") ? due : 0);
   };
@@ -981,10 +998,13 @@ function AbonnementsInner() {
   const selectedPrice = subPrices.find((p) => p.id === form.watch("priceId"));
   const isHoursPool = selectedPrice?.billingUnit === "HOURLY";
   const reservedSeatLabel = form.watch("reservedSeatLabel") || "";
-  const showSeatPicker =
-    !!selectedPrice?.reserveSeat ||
-    !!reservedSeatLabel ||
-    !!editing?.reservedSeatLabel;
+  // Owner's rule: a « Place réservée » only with a 1-month abonnement (seats given before stay editable)
+  const isMonthPrice = (selectedPrice?.periodDays ?? 0) >= 28 && (selectedPrice?.periodDays ?? 0) <= 31;
+  const showSeatPicker = isMonthPrice || !!editing?.reservedSeatLabel;
+  const seatsHeld = rows.filter((a) => isActiveSub(a) && a.reservedSeatLabel && a.id !== editing?.id).length;
+  const seatLimit = facility?.reservedSeatLimit ?? null;
+  const seatFull = seatLimit != null && seatsHeld >= seatLimit && !editing?.reservedSeatLabel;
+  const seatFeeNow = seatFeeFor(reservedSeatLabel);
 
   const hasReservedSeats = rows.some(
     (a) => isActiveSub(a) && a.reservedSeatLabel,
@@ -1210,6 +1230,9 @@ function AbonnementsInner() {
                         ) : (
                           <>Tarif : {catalog} DT</>
                         )}
+                        {seatFeeNow > 0 ? (
+                          <span className="font-medium text-amber-800"> (dont place réservée +{seatFeeNow.toFixed(1)} DT)</span>
+                        ) : null}
                         {remaining > 0.009 && restMode === "gift" ? (
                           <span className="font-medium text-emerald-700">
                             {" "}
@@ -1389,24 +1412,41 @@ function AbonnementsInner() {
                 ) : null}
                 {showSeatPicker ? (
                   <div className="space-y-2">
-                    <Label>
+                    <Label className="flex flex-wrap items-center gap-2">
                       Place réservée
                       {selectedPrice?.reserveSeat ? " (obligatoire)" : ""}
+                      {(facility?.reservedSeatFee ?? 0) > 0 || seatFeeNow > 0 ? (
+                        <span className="rounded-md bg-amber-100 px-1.5 py-px text-xs font-bold text-amber-900">
+                          +{(reservedSeatLabel ? seatFeeNow : facility?.reservedSeatFee ?? 0).toFixed(1)} DT
+                        </span>
+                      ) : null}
+                      {seatLimit != null ? (
+                        <span className="text-xs font-normal text-muted-foreground">
+                          {seatsHeld}/{seatLimit} prises
+                        </span>
+                      ) : null}
                     </Label>
-                    <AbonnementSeatMap
-                      selectedLabel={reservedSeatLabel || null}
-                      selectedSpaceId={form.watch("reservedSeatSpaceId") || null}
-                      currentMemberId={form.watch("memberID") || null}
-                      onSelect={(label, sid) => {
-                        form.setValue("reservedSeatLabel", label || "");
-                        form.setValue("reservedSeatSpaceId", sid || "");
-                      }}
-                    />
+                    {seatFull ? (
+                      <p className="v-rise rounded-md bg-rose-50 px-2 py-1.5 text-xs font-medium text-rose-800">
+                        Plus de place réservée disponible ({seatsHeld}/{seatLimit}). Changez la limite dans Réservations › Réglages.
+                      </p>
+                    ) : (
+                      <AbonnementSeatMap
+                        selectedLabel={reservedSeatLabel || null}
+                        selectedSpaceId={form.watch("reservedSeatSpaceId") || null}
+                        currentMemberId={form.watch("memberID") || null}
+                        onSelect={(label, sid) => {
+                          form.setValue("reservedSeatLabel", label || "");
+                          form.setValue("reservedSeatSpaceId", sid || "");
+                          // Paid ticked: the amount follows the new price (seat supplement included)
+                          if (form.getValues("isPayed")) syncPaidAmount();
+                        }}
+                      />
+                    )}
                   </div>
                 ) : selectedPrice ? (
                   <p className="text-xs text-muted-foreground">
-                    Ce tarif n’attribue pas de place dédiée. Activez l’option
-                    dans Tarifs si besoin.
+                    Place réservée : seulement avec un abonnement 1 mois.
                   </p>
                 ) : null}
                 <DialogFooter>

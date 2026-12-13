@@ -474,6 +474,8 @@ model Abonnement {
   hoursUsed           Float               @default(0)
   reservedSeatLabel   String?
   reservedSeatSpaceId String?
+  /// Supplement for the « Place réservée » included in amountDue (snapshot of Facility.reservedSeatFee)
+  seatFee             Float?
   /// When to ask the client for payment (unpaid abonnements)
   paymentRemindAt     DateTime?
   /// Hidden by a staff member (delete in "hide" mode) — invisible to staff, waits for admin review
@@ -819,6 +821,9 @@ model Facility {
   reservationMaxPlaces        Int                  @default(4)
   /// Approve visitor reservations without reception
   reservationAutoApprove      Boolean              @default(false)
+  /// « Place réservée » of 1-month abonnements: max held at once (null = no limit) and supplement (DT)
+  reservedSeatLimit           Int?
+  reservedSeatFee             Float                @default(0)
   receptionAway               Boolean              @default(false)
   receptionAwayStartedAt      DateTime?
   /// Global one-time promo for installing the app (DT or %)

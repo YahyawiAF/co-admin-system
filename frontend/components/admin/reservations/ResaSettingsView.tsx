@@ -35,7 +35,15 @@ export function ResaSettingsView({ facility, spaces }: { facility: Facility | un
   };
 
   // ----- Fee + rules -----
-  const [resa, setResa] = useState({ fee: "2", perPlace: false, maxDaysAhead: "14", maxPlaces: "4", autoApprove: false });
+  const [resa, setResa] = useState({
+    fee: "2",
+    perPlace: false,
+    maxDaysAhead: "14",
+    maxPlaces: "4",
+    autoApprove: false,
+    seatLimit: "",
+    seatFee: "0",
+  });
   useEffect(() => {
     if (!facility) return;
     setResa({
@@ -44,6 +52,8 @@ export function ResaSettingsView({ facility, spaces }: { facility: Facility | un
       maxDaysAhead: String(facility.reservationMaxDaysAhead ?? 14),
       maxPlaces: String(facility.reservationMaxPlaces ?? 4),
       autoApprove: !!facility.reservationAutoApprove,
+      seatLimit: facility.reservedSeatLimit == null ? "" : String(facility.reservedSeatLimit),
+      seatFee: String(facility.reservedSeatFee ?? 0),
     });
   }, [facility]);
   const fee = Math.max(0, Number(resa.fee.replace(",", ".")) || 0);
@@ -55,6 +65,9 @@ export function ResaSettingsView({ facility, spaces }: { facility: Facility | un
         reservationMaxDaysAhead: Math.max(1, Math.round(Number(resa.maxDaysAhead) || 14)),
         reservationMaxPlaces: Math.max(1, Math.round(Number(resa.maxPlaces) || 4)),
         reservationAutoApprove: resa.autoApprove,
+        // Empty = no limit
+        reservedSeatLimit: resa.seatLimit.trim() === "" ? null : Math.max(0, Math.round(Number(resa.seatLimit) || 0)),
+        reservedSeatFee: Math.max(0, Number(resa.seatFee.replace(",", ".")) || 0),
       }),
     onSuccess: () => {
       toast.success("Réglages enregistrés");
@@ -174,6 +187,40 @@ export function ResaSettingsView({ facility, spaces }: { facility: Facility | un
                 <span className="mt-0.5 block text-xs font-normal text-muted-foreground">Sinon l’accueil valide chaque demande</span>
               </Label>
               <Switch id="resa-auto" checked={resa.autoApprove} onCheckedChange={(v) => setResa((r) => ({ ...r, autoApprove: v }))} />
+            </div>
+          </div>
+        </section>
+
+        <section className={CARD}>
+          <p className={TITLE}>Places réservées (abonnés)</p>
+          <div className="mt-3 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="seat-limit">
+                Maximum en même temps
+                <span className="mt-0.5 block text-xs font-normal text-muted-foreground">Vide = sans limite</span>
+              </Label>
+              <Input
+                id="seat-limit"
+                type="number"
+                min={0}
+                className="w-20"
+                placeholder="∞"
+                value={resa.seatLimit}
+                onChange={(e) => setResa((r) => ({ ...r, seatLimit: e.target.value }))}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="seat-fee">
+                Supplément (DT)
+                <span className="mt-0.5 block text-xs font-normal text-muted-foreground">Abonnement 1 mois seulement</span>
+              </Label>
+              <Input
+                id="seat-fee"
+                inputMode="decimal"
+                className="w-20"
+                value={resa.seatFee}
+                onChange={(e) => setResa((r) => ({ ...r, seatFee: e.target.value }))}
+              />
             </div>
           </div>
         </section>
