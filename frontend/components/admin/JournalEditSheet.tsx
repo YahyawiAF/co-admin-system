@@ -30,6 +30,7 @@ import {
   isActiveVisit,
   isJournalPack,
   memberOf,
+  peopleOf,
   visitAmountDue,
   visitPaidAmount,
 } from "@/lib/journal-utils";
@@ -423,7 +424,9 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
               <div className="grid max-h-56 gap-2 overflow-y-auto pt-2 sm:grid-cols-3">
                 {journalPacks.slice(0, 12).map((p) => {
                   const pct = memberDiscountPercent(memberOf(journal), p);
-                  const amount = Math.round((p.price || 0) * (1 - pct / 100) * 1000) / 1000;
+                  // Group visit: the amount owed is for everyone
+                  const amount =
+                    Math.round((p.price || 0) * (1 - pct / 100) * peopleOf(journal ?? {}) * 1000) / 1000;
                   const on = priceId === p.id && fixTariff;
                   return (
                     <button

@@ -8,6 +8,9 @@ import {
   IsBoolean,
   IsOptional,
   ValidateIf,
+  IsInt,
+  Min,
+  Max,
 } from 'class-validator';
 
 export class AddJournalDto {
@@ -78,4 +81,12 @@ export class AddJournalDto {
   @IsString()
   @ApiProperty({ required: false })
   public groupVisitId?: string;
+
+  /** People on this one visit (friends who came with the one who pointed): amount × people. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  @ApiProperty({ required: false, default: 1 })
+  public people?: number;
 }

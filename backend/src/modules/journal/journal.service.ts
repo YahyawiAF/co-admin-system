@@ -27,6 +27,7 @@ import {
   tarifFixedAfterLeave,
   LatePaymentRow,
   latePaymentInfo,
+  scaleForPeople,
 } from '../mobile/visit-amount';
 import { SyncOutboxService } from '../erp-sync/sync-outbox.service';
 
@@ -480,6 +481,18 @@ export class JournalService {
           }
         }
       }
+      // Group size changed: the amounts owed follow (N × tarif); live pricing does the rest
+      const people = updateJournalDto.people;
+      if (
+        existing &&
+        people !== undefined &&
+        people !== (existing.people || 1) &&
+        data.payedAmount === undefined &&
+        fullDue === undefined
+      ) {
+        const scaled = scaleForPeople(existing, people);
+        Object.assign(data, scaled);
+      }
       if (fullDue !== undefined && offered !== undefined) {
         const gift = Math.min(offered, fullDue);
         data.payedAmount = Math.round(Math.max(0, fullDue - gift) * 1000) / 1000;
@@ -536,6 +549,7 @@ export class JournalService {
   private async tariffEditSnapshot(
     existing: {
       priceId: string | null;
+      people?: number | null;
       payedAmount: number;
       leaveTime: Date | null;
       isReservation: boolean;
@@ -555,12 +569,14 @@ export class JournalService {
     const price = priceId
       ? await this.prisma.price.findUnique({ where: { id: priceId } })
       : null;
+    // Amounts here are for the whole group; fixedAmount is kept per person
+    const n = Math.max(1, dto.people ?? existing.people ?? 1);
     const amount =
       dto.payedAmount !== undefined && dto.payedAmount !== null
         ? Math.max(0, Number(dto.payedAmount))
         : price?.price != null
           ? Math.round(
-              price.price * (1 - memberDiscountPercent(existing.members, price) / 100) * 1000,
+              price.price * (1 - memberDiscountPercent(existing.members, price) / 100) * n * 1000,
             ) / 1000
           : Number(existing.payedAmount ?? 0);
     const isPack =
@@ -577,7 +593,7 @@ export class JournalService {
       fixedPriceId: isPack ? price!.id : null,
       fixedServiceName: isPack ? price!.name : null,
       fixedDurationHours: isPack ? price!.durationHours : null,
-      fixedAmount: isPack ? amount : null,
+      fixedAmount: isPack ? Math.round((amount / n) * 1000) / 1000 : null,
       fixedAt: new Date(),
       lastPricingNotice: null,
       // The edited amount becomes the base for a late payment
@@ -818,3 +834,4 @@ export class JournalService {
     return this.linkMember(journalId, member.id);
   }
 }
+

@@ -100,6 +100,7 @@ import { syncAbonnementPayments } from '../abonnement/abonnement-revenue';
 import { ladderFor, pricingNoticeKey } from './session-pricing';
 import {
   computeRowPricing,
+  peopleOf,
   DiscountPrice,
   loadPricingContext,
   memberDiscountPercent,
@@ -2834,7 +2835,8 @@ export class MobileService {
       data: {
         pricingMode: 'FIXED',
         priceId: price.id,
-        payedAmount: amount,
+        // Group visit: everyone gets the new pass (fixedAmount stays per person)
+        payedAmount: Math.round(amount * peopleOf(journal) * 1000) / 1000,
         ...promoData,
         fixedPriceId: price.id,
         fixedServiceName: price.name,

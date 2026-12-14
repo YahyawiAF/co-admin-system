@@ -176,6 +176,8 @@ export type PricedJournalRow = {
   fixedAt?: Date | string | null;
   paidAmount?: number | null;
   promoDiscount?: number | null;
+  /** Friends on this one visit: amounts owed are × people (fixedAmount stays per person) */
+  people?: number | null;
   prices?: {
     id?: string;
     name?: string | null;
@@ -203,7 +205,42 @@ export function isTierPricedRow(row: PricedJournalRow): boolean {
   return !!hours && hours > 0;
 }
 
+/** People billed on the visit (1 when unset). */
+export function peopleOf(row: { people?: number | null }): number {
+  return Math.max(1, Math.round(row.people ?? 1));
+}
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** One person's pricing × n (group check-in). */
+export function scalePricing(p: SessionPricingResult, n: number): SessionPricingResult {
+  if (n === 1) return p;
+  return {
+    ...p,
+    baseAmount: round3(p.baseAmount * n),
+    extraAmount: round3(p.extraAmount * n),
+    amountDue: round3(p.amountDue * n),
+    nextAmount: p.nextAmount == null ? null : round3(p.nextAmount * n),
+  };
+}
+
+/** Pricing of the whole visit: one person's tier / overtime × people. */
 export function computeRowPricing(
+  row: PricedJournalRow,
+  ctx: PricingContext,
+  at?: Date | number,
+): SessionPricingResult | null {
+  const n = peopleOf(row);
+  // payedAmount is the group total; the per-person maths may fall back on it
+  const one = onePersonPricing(
+    n > 1 && row.payedAmount != null ? { ...row, payedAmount: row.payedAmount / n } : row,
+    ctx,
+    at,
+  );
+  return one && scalePricing(one, n);
+}
+
+function onePersonPricing(
   row: PricedJournalRow,
   ctx: PricingContext,
   at?: Date | number,
@@ -318,8 +355,10 @@ export function pricingPayload(
       row.pricingMode === 'AUTO'
         ? null
         : row.fixedDurationHours ?? row.prices?.durationHours ?? null,
+    // Per person: the frontend re-runs the tiers for one person, then × people
     fixedAmount:
-      row.pricingMode === 'AUTO' ? null : pricing.baseAmount,
+      row.pricingMode === 'AUTO' ? null : round3(pricing.baseAmount / peopleOf(row)),
+    people: peopleOf(row),
     fixedAt: row.fixedAt ?? null,
     paidAmount,
     balanceDue: Math.max(0, Math.round((amountDue - paidAmount) * 1000) / 1000),

@@ -406,10 +406,23 @@ export function liveRowPricing(
         : null,
   });
   if (!live) return p;
+  const group = scalePricing(live, p.people ?? 1);
   return {
     ...p,
-    ...live,
-    balanceDue: Math.max(0, round3(live.amountDue - (p.paidAmount || 0))),
+    ...group,
+    balanceDue: Math.max(0, round3(group.amountDue - (p.paidAmount || 0))),
+  };
+}
+
+/** One person's pricing × n (group check-in, mirrors the backend). */
+export function scalePricing(p: SessionPricingResult, n: number): SessionPricingResult {
+  if (!(n > 1)) return p;
+  return {
+    ...p,
+    baseAmount: round3(p.baseAmount * n),
+    extraAmount: round3(p.extraAmount * n),
+    amountDue: round3(p.amountDue * n),
+    nextAmount: p.nextAmount == null ? null : round3(p.nextAmount * n),
   };
 }
 

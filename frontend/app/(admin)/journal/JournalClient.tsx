@@ -90,6 +90,11 @@ import { UnpaidDebtBadge } from "@/components/admin/UnpaidDebtBadge";
 import { AbonnementOfferBadge } from "@/components/admin/AbonnementOfferBadge";
 import { MemberRewardsBadges } from "@/components/admin/MemberRewardsBadges";
 import { JournalEditSheet } from "@/components/admin/JournalEditSheet";
+import {
+  canSetPeople,
+  JournalPeopleStepper,
+  PeopleChip,
+} from "@/components/admin/JournalPeopleStepper";
 import { AssignSeatDialog } from "@/components/admin/AssignSeatDialog";
 import { CheckInScanDialog } from "@/components/admin/CheckInScanDialog";
 import { JournalCoffeeCell, type CafePerson } from "@/components/admin/JournalCoffeeCell";
@@ -137,6 +142,7 @@ import {
   visitorLabel,
   isAnonymousVisit,
   groupOf,
+  peopleOf,
   groupJournalByPerson,
   isAbonnementVisit,
   hasUnpaidOvertime,
@@ -1459,6 +1465,21 @@ export default function JournalClient() {
               >
                 {visitorLabel(row)}
               </button>
+              {canSetPeople(row) ? (
+                <button
+                  type="button"
+                  title="Nombre de personnes"
+                  onClick={() => setSheetId(row.id)}
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors duration-200",
+                    peopleOf(row) > 1
+                      ? "bg-violet-600 text-white"
+                      : "bg-slate-100 text-slate-500 hover:bg-violet-100 hover:text-violet-800 dark:bg-muted"
+                  )}
+                >
+                  👥 {peopleOf(row) > 1 ? peopleOf(row) : "+"}
+                </button>
+              ) : null}
         {badges}
             </div>
             <div className="text-xs text-muted-foreground">
@@ -2533,6 +2554,7 @@ export default function JournalClient() {
                             <p className="truncate font-bold text-slate-900 dark:text-foreground">
                               {visitorLabel(row)}
                             </p>
+                            <PeopleChip row={row} />
                             {chip ? (
                               <span
                                 className={cn(
@@ -2876,6 +2898,12 @@ export default function JournalClient() {
             }
           >
             <div className="space-y-2">
+              {canSetPeople(row) ? (
+                <JournalPeopleStepper
+                  row={row}
+                  perPerson={visitAmountDue(row, now) / peopleOf(row)}
+                />
+              ) : null}
               <div className="flex flex-wrap items-center gap-1.5">
                 {v.badges}
                 {v.m?.phone ? (
