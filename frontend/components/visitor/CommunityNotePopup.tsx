@@ -94,7 +94,7 @@ export function CommunityNotePopup() {
     nudge.kind === "note" ? href("/community?tab=feed") : href("/community");
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 px-3">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+var(--checkin-bar,0px)+env(safe-area-inset-bottom))] z-50 px-3">
       <div className="pointer-events-auto mx-auto flex max-w-[456px] items-center gap-2.5 rounded-2xl bg-white p-2.5 shadow-lg ring-1 ring-slate-900/5 animate-in fade-in slide-in-from-bottom-4 duration-300">
         <Link
           href={target}

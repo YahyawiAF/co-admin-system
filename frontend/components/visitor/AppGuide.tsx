@@ -11,6 +11,7 @@ import {
   type TouchEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import {
   CalendarDays,
   ChevronLeft,
@@ -80,7 +81,7 @@ function isIosSafari() {
 
 /* ---------- context ---------- */
 
-export type GuideCard = "welcome" | "arrival" | "points" | "level" | "cafe" | "install";
+export type GuideCard = "welcome" | "arrival" | "points" | "level" | "cafe" | "install" | "arrive";
 
 type Ctx = {
   /** Open the guide, optionally on one card (e.g. "points" from the profile). */
@@ -168,7 +169,8 @@ function AppGuide({
   onInstalled: () => void;
   onClose: () => void;
 }) {
-  const { org } = useOrg();
+  const { org, href } = useOrg();
+  const router = useRouter();
   const { player } = usePlayer(memberId);
   const [mounted, setMounted] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -191,7 +193,8 @@ function AppGuide({
     });
   }, []);
 
-  const cards: GuideCard[] = ["welcome", "arrival", "points", "level", "cafe", "install"];
+  // Ends on the check-in, not on « Vous êtes prêt » (members thought they were done)
+  const cards: GuideCard[] = ["welcome", "arrival", "points", "level", "cafe", "install", "arrive"];
   const [idx, setIdx] = useState(() => Math.max(0, cards.indexOf(start)));
   const last = idx === cards.length - 1;
   const card = cards[idx]!;
@@ -222,23 +225,28 @@ function AppGuide({
   const canNative = !!deferred && !env.ios;
   const iosOther = env.ios && !env.safari;
 
+  const next = () => setIdx((i) => Math.min(cards.length - 1, i + 1));
+
   async function primary() {
-    if (!last) return setIdx((i) => i + 1);
     if (card === "install" && !env.standalone) {
       if (canNative) {
         await deferred!.prompt();
         onInstalled();
-        return leave();
+        return next();
       }
       if (!iosOther && installStep < steps.length - 1) return setInstallStep((s) => s + 1);
     }
+    if (!last) return next();
+    // Same check-in as the home button: the home runs it on ?arrive=1
     leave();
+    router.push(`${href("")}?arrive=1`);
   }
 
-  const primaryLabel = !last
-    ? "Suivant"
-    : env.standalone
-      ? "C’est parti"
+  const installing = card === "install" && !env.standalone;
+  const primaryLabel = last
+    ? "Je suis arrivé"
+    : !installing
+      ? "Suivant"
       : canNative
         ? "Installer l’app"
         : iosOther
@@ -293,13 +301,13 @@ function AppGuide({
     arrival: {
       eyebrow: "En arrivant",
       title: "Pointez en un tap",
-      text: "Touchez « Pointer mon arrivée » sur l’accueil, ou scannez le QR à l’entrée. Le tarif se choisit tout seul.",
+      text: "Touchez « Je suis arrivé », en bas de chaque écran, ou scannez le QR à l’entrée. Le tarif se choisit tout seul.",
       hero: (
         <MiniCard>
           <Label>Mission du jour</Label>
           <p className="text-base font-extrabold text-slate-900">Arrivé ? Un tap.</p>
           <div className="relative flex h-11 items-center justify-center rounded-full bg-indigo-600 text-sm font-extrabold text-white">
-            Pointer mon arrivée
+            Je suis arrivé
             <span
               aria-hidden
               className="absolute -bottom-2 right-6 h-8 w-8 rounded-full border-2 border-white bg-white/60 shadow-md motion-safe:animate-[guide-tap_1.6s_ease-in-out_infinite]"
@@ -390,8 +398,8 @@ function AppGuide({
     install: env.standalone
       ? {
           eyebrow: "C’est prêt",
-          title: "Vous êtes prêt !",
-          text: "L’app est déjà sur votre écran. Pointez votre arrivée pour gagner vos premiers points.",
+          title: "L’app est installée",
+          text: "Vos points sont comptés.",
           hero: (
             <span className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500 text-4xl text-white shadow-[0_0_0_10px_rgba(16,185,129,0.25)]">
               ✓
@@ -400,7 +408,7 @@ function AppGuide({
         }
       : canNative
         ? {
-            eyebrow: "Dernière étape",
+            eyebrow: "Sur votre écran",
             title: "Installez l’app en un tap",
             text: `Une icône sur votre écran, ouverte en un geste. +${POINT_AMOUNTS.INSTALL_PWA ?? 0} pts, et vos points sont comptés.`,
             hero: (
@@ -413,7 +421,7 @@ function AppGuide({
             ),
           }
         : {
-            eyebrow: "Dernière étape",
+            eyebrow: "Sur votre écran",
             title: iosOther ? "Ouvrez la page dans Safari" : "Ajoutez l’app à l’écran d’accueil",
             text: iosOther
               ? "Sur iPhone, l’installation marche seulement dans Safari. Vous pourrez aussi le faire plus tard depuis l’accueil."
@@ -436,6 +444,21 @@ function AppGuide({
               </div>
             ),
           },
+    arrive: {
+      eyebrow: "Dernière étape",
+      title: "Vous êtes sur place ?",
+      text: "Un tap, et vos points commencent.",
+      hero: (
+        <div className="flex flex-col items-center gap-3 text-white">
+          <span className="flex h-24 w-24 items-center justify-center rounded-full bg-white/15 shadow-[0_0_0_12px_rgba(255,255,255,0.08)]">
+            <MapPin className="h-11 w-11 motion-safe:animate-bounce" />
+          </span>
+          <span className="rounded-full bg-gradient-to-br from-amber-300 to-amber-500 px-3 py-1 text-xs font-black text-amber-950">
+            +{EARN_POINTS_PER_DT} pts / DT
+          </span>
+        </div>
+      ),
+    },
   };
 
   return createPortal(
@@ -556,20 +579,24 @@ function AppGuide({
           </button>
           <Button
             type="button"
-            className="h-12 flex-1 rounded-full text-[15px] font-extrabold"
+            className={cn(
+              "h-12 flex-1 rounded-full text-[15px] font-extrabold",
+              last && "v-glow bg-gradient-to-r from-indigo-600 to-violet-600"
+            )}
             onClick={() => void primary()}
           >
-            {canNative && last && !env.standalone ? <Download className="mr-1.5 h-4 w-4" /> : null}
+            {canNative && installing ? <Download className="mr-1.5 h-4 w-4" /> : null}
+            {last ? <MapPin className="mr-1.5 h-4 w-4" /> : null}
             {primaryLabel}
           </Button>
         </div>
-        {last && !env.standalone && !iosOther ? (
+        {(installing && !iosOther) || last ? (
           <button
             type="button"
-            onClick={leave}
+            onClick={last ? leave : next}
             className="relative -mt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-xs font-semibold text-slate-500"
           >
-            Plus tard
+            {last ? "Pas encore sur place" : "Plus tard"}
           </button>
         ) : null}
       </div>
