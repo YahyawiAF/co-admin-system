@@ -5,6 +5,7 @@ import {
   fixedPackAmount,
   promoOutsidePrice,
   memberDiscountPercent,
+  peopleOf,
   PricedJournalRow,
   PricingContext,
 } from './session-pricing-context';
@@ -50,7 +51,7 @@ export function visitAmountAt(
       p.price || 0,
       memberDiscountPercent(row.members, p),
     );
-    return Math.max(row.payedAmount || 0, hours * rate);
+    return Math.max(row.payedAmount || 0, hours * rate * peopleOf(row));
   }
   const pricing = computeRowPricing(row, ctx, at);
   return pricing ? pricing.amountDue : null;
@@ -106,7 +107,7 @@ function fixedForfaitAmount(row: LatePaymentRow): number | null {
     discounted = percentOff(p.price, memberDiscountPercent(row.members, p));
   }
   if (discounted == null) return null;
-  return Math.round(Math.max(0, discounted - promoOutsidePrice(row)) * 1000) / 1000;
+  return Math.round(Math.max(0, discounted * peopleOf(row) - promoOutsidePrice(row)) * 1000) / 1000;
 }
 
 /**
@@ -173,4 +174,28 @@ export function lateAmountForMode(
   if (mode === 'checkout') return info.amountAtCheckout;
   if (mode === 'fixed' && info.amountFixed != null) return info.amountFixed;
   return info.amountIfPaidNow;
+}
+
+/**
+ * Stored amounts after the group size changes from `existing.people` to `people`
+ * (the gift stays as it was; fixedAmount is per person so it does not move).
+ */
+export function scaleForPeople(
+  existing: {
+    people?: number | null;
+    payedAmount: number;
+    offeredAmount?: number | null;
+    amountAtCheckout?: number | null;
+  },
+  people: number,
+): { payedAmount: number; amountAtCheckout?: number } {
+  const ratio = people / Math.max(1, existing.people || 1);
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const gift = existing.offeredAmount || 0;
+  return {
+    payedAmount: r3(Math.max(0, ((existing.payedAmount || 0) + gift) * ratio - gift)),
+    ...(existing.amountAtCheckout != null
+      ? { amountAtCheckout: r3(existing.amountAtCheckout * ratio) }
+      : {}),
+  };
 }

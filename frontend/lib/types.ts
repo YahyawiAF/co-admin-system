@@ -288,6 +288,8 @@ export interface Journal {
   isAnonymous?: boolean;
   guestName?: string | null;
   groupVisitId?: string | null;
+  /** Friends on this one visit: amount owed = people × tarif, counts as 1 visit */
+  people?: number | null;
   createdAt?: string;
   updatedAt?: string;
   createdbyUserID?: string | null;
@@ -336,8 +338,10 @@ export type SessionPricingPayload = import("@/lib/session-pricing").SessionPrici
   fixedPriceId: string | null;
   fixedServiceName: string | null;
   fixedDurationHours: number | null;
+  /** Per person (the amounts above are already × people) */
   fixedAmount: number | null;
   fixedAt: string | null;
+  people?: number;
   paidAmount: number;
   balanceDue: number;
   discountPercent: number;

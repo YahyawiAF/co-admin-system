@@ -402,6 +402,8 @@ model Journal {
   members            Member?            @relation(fields: [memberID], references: [id])
   prices             Price?             @relation(fields: [priceId], references: [id])
   groupVisitId       String?
+  /// Friends checked in on this one visit (one person points for all): amounts owed are × people, stats count 1 visit
+  people             Int                @default(1)
   /// AUTO = price follows pack tiers by elapsed time; FIXED = pack chosen (overtime rules apply)
   pricingMode        JournalPricingMode @default(FIXED)
   /// Original fixed tariff snapshot (kept even when overtime moves the price to the next tier)

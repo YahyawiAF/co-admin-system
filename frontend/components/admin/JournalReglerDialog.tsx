@@ -35,6 +35,7 @@ import {
   priceOf,
   promoShare,
   rowPricing,
+  peopleOf,
   rowPricingAt,
   visitAmountDue,
   visitPaidAmount,
@@ -42,6 +43,7 @@ import {
 } from "@/lib/journal-utils";
 import {
   computeSessionPricing,
+  scalePricing,
   formatDt,
   ladderFor,
   type PricingTier,
@@ -309,7 +311,8 @@ export function JournalReglerDialog({
           category: pickedTier.category ?? null,
         },
       });
-      return round3(Math.max(0, res?.amountDue ?? amount));
+      // Group visit: the pass is for everyone
+      return round3(Math.max(0, (res?.amountDue ?? amount) * peopleOf(row)));
     }
     if (late) return lateAmountForMode(late, lateMode);
     if (present && row.pricing) {
@@ -503,6 +506,7 @@ export function JournalReglerDialog({
           category: pickedTier.category ?? null,
         },
       });
+      res = res && scalePricing(res, peopleOf(row));
     } else {
       res = rowPricingAt(row, billedAt);
     }

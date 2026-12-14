@@ -7,6 +7,7 @@ import type {
 import { memberDiscountPercent } from "@/lib/member-discount";
 import {
   computeSessionPricing,
+  scalePricing,
   liveRowPricing,
   type PricingTier,
   type SessionPricingResult,
@@ -181,7 +182,7 @@ export function rowPricingAt(row: Journal, at: number): SessionPricingResult | n
   const p = row.pricing;
   if (!p || !pricingLadder?.length) return null;
   const mode = row.pricingMode ?? p.mode;
-  return computeSessionPricing({
+  const one = computeSessionPricing({
     mode,
     registredTime: row.registredTime,
     at,
@@ -199,6 +200,12 @@ export function rowPricingAt(row: Journal, at: number): SessionPricingResult | n
           }
         : null,
   });
+  return one && scalePricing(one, peopleOf(row));
+}
+
+/** People billed on one visit (1 when unset). */
+export function peopleOf(row: Pick<Journal, "people">): number {
+  return Math.max(1, Math.round(row.people ?? 1));
 }
 
 /** Expected end: FIXED pack end, AUTO current tier end, or pack durationHours; null if unknown / open hourly meter. */
@@ -241,7 +248,7 @@ export function visitAmountDue(row: Journal, now = Date.now()): number {
     const hours = billableHours(new Date(row.registredTime).getTime(), now);
     const pct = memberDiscountPercent(memberOf(row), price);
     const rate = (price.price || 0) * (1 - pct / 100);
-    return Math.max(row.payedAmount || 0, Math.round(hours * rate * 100) / 100);
+    return Math.max(row.payedAmount || 0, Math.round(hours * rate * peopleOf(row) * 100) / 100);
   }
   return row.payedAmount || 0;
 }
@@ -351,7 +358,8 @@ export function isLikelyForgotCheckout(row: Journal, now = Date.now()): boolean 
   const pricing = rowPricing(row, now);
   if (!pricing || !pricing.overtime) return false;
   const paid = visitPaidAmount(row);
-  return paid > 0 && paid + 0.001 >= (pricing.fixedAmount ?? pricing.baseAmount);
+  const pack = pricing.fixedAmount != null ? pricing.fixedAmount * peopleOf(row) : pricing.baseAmount;
+  return paid > 0 && paid + 0.001 >= pack;
 }
 
 /** Overtime (or balance) still unpaid on a pack / auto visit. */
