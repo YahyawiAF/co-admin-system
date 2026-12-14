@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -148,6 +148,16 @@ export default function MobileHomePage() {
       startAuto.mutate();
     });
   };
+
+  // ?arrive=1 comes from the bottom « Je suis arrivé » bar on any tab or the guide's last step
+  const searchParams = useSearchParams();
+  const arriveAsked = searchParams.get("arrive") === "1";
+  useEffect(() => {
+    if (!arriveAsked || !ready || !memberId || !status || statusIsPlaceholder || !rulesSettled) return;
+    router.replace(href(""));
+    if (!status.session && !status.pendingRequest) startSession();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per ?arrive=1
+  }, [arriveAsked, ready, memberId, status, statusIsPlaceholder, rulesSettled]);
 
   /**
    * QR scan = pointage:
@@ -345,6 +355,20 @@ export default function MobileHomePage() {
 
       {idle && !showQrWelcome ? <HomeStories /> : null}
 
+      {/* Check-in first: above the level card, the strongest block of the screen */}
+      {idle ? (
+        <StartSessionCard
+          hasActiveSubscription={!!status?.hasActiveSubscription}
+          subscriptionName={status?.subscription?.price?.name}
+          subscriptionHoursRemaining={status?.subscription?.hoursRemaining}
+          dailyRemainingHours={periodSub ? dailyRem : null}
+          pending={startAuto.isPending}
+          error={scanError}
+          onStart={startSession}
+        />
+      ) : null}
+
+
       {/* Hero — compact greeting / post-pointage grace */}
       {session ? (
         <ActiveSessionPanel
@@ -395,18 +419,6 @@ export default function MobileHomePage() {
       {memberId ? <BookingFeeNotice memberId={memberId} arrived={!!session} /> : null}
 
       {idle && memberId ? <TodayVisits memberId={memberId} /> : null}
-
-      {idle ? (
-        <StartSessionCard
-          hasActiveSubscription={!!status?.hasActiveSubscription}
-          subscriptionName={status?.subscription?.price?.name}
-          subscriptionHoursRemaining={status?.subscription?.hoursRemaining}
-          dailyRemainingHours={periodSub ? dailyRem : null}
-          pending={startAuto.isPending}
-          error={scanError}
-          onStart={startSession}
-        />
-      ) : null}
 
       {idle ? subscriptionCard(true) : pending && !session ? subscriptionCard(false) : null}
 

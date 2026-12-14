@@ -23,6 +23,7 @@ import { AppGuideProvider, useAppGuide } from "@/components/visitor/AppGuide";
 import { LevelUpWatcher } from "@/components/visitor/LevelUp";
 import { useModalGate } from "@/lib/modal-gate";
 import { OfflineBanner } from "@/components/visitor/OfflineBanner";
+import { CheckinBar } from "@/components/visitor/StartSessionCard";
 
 /** Every member, PIN or not, installed app or browser. Events live in Profil and the home stories. */
 const MEMBER_NAV = [
@@ -137,6 +138,9 @@ function MobileShellInner({ children }: { children: ReactNode }) {
           <OfflineBanner />
           {onboarded ? <VisitorAlerts promptNotify={rest === "" || rest === "/"} /> : null}
           {children}
+          {onboarded ? (
+            <CheckinBar hidden={keyboardOpen || rest.startsWith("/session")} />
+          ) : null}
           {onboarded ? <StaffMessageModal /> : null}
         </div>
       )}
