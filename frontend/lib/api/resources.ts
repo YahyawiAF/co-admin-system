@@ -1204,6 +1204,17 @@ export type DailyExpenseInput = {
   isPersonal?: boolean;
 };
 
+export type DueBill = {
+  id: string;
+  name: string;
+  amount: number;
+  dueDate: string;
+  /** yyyy-MM the charge is for */
+  forMonth: string;
+  /** Days until due: negative = late, 0 = today */
+  days: number;
+};
+
 export const dailyExpensesApi = {
   list(from: string, to = from) {
     return http.get<DailyExpense[]>(`/expenses/daily?from=${from}&to=${to}`);
@@ -1219,6 +1230,10 @@ export const dailyExpensesApi = {
   },
   suggestions() {
     return http.get<ExpenseSuggestion[]>("/expenses/daily/suggestions");
+  },
+  /** Monthly charges late or due within 3 days (Journal « Rappels ») */
+  due() {
+    return http.get<DueBill[]>("/expenses/due");
   },
   month(year: number, month: number) {
     return http.get<ExpenseMonthOverview>(

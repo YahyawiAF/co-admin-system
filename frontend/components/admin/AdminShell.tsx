@@ -42,7 +42,7 @@ import { BookingRequestBell } from "@/components/admin/BookingRequestBell";
 import { CheckoutNotify } from "@/components/admin/CheckoutNotify";
 import { AdminAlerts } from "@/components/admin/AdminAlerts";
 import { disableAdminPush } from "@/lib/admin-alerts";
-import { JournalAlertNavBell } from "@/components/admin/JournalAlertCenter";
+import { JournalAlertNavBell, useDueBills } from "@/components/admin/JournalAlertCenter";
 import { SeatOccupancyBoard } from "@/components/admin/SeatOccupancyBoard";
 import { JournalAlertsProvider } from "@/lib/journal-alerts-context";
 import { RefreshButton } from "@/components/RefreshButton";
@@ -94,7 +94,9 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
     refetchInterval: 5 * 60_000,
   });
   const newClients = memberStats?.newToday ?? 0;
+  const billsNow = useDueBills().filter((b) => b.days <= 0).length;
   const badges: Record<string, number> = {
+    "/journal": billsNow,
     "/relances": outreach?.todo.length ?? 0,
     "/activite": staffSummary?.pending ?? 0,
   };
@@ -152,7 +154,11 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
               <span
                 className={cn(
                   "ml-auto rounded-full px-1.5 text-[11px] font-semibold tabular-nums",
-                  active ? "bg-primary-foreground/20" : "bg-amber-100 text-amber-800",
+                  active
+                    ? "bg-primary-foreground/20"
+                    : item.href === "/journal"
+                      ? "bg-rose-600 text-white"
+                      : "bg-amber-100 text-amber-800",
                 )}
               >
                 {badges[item.href]}

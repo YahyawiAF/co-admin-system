@@ -54,6 +54,12 @@ export class ExpensesController {
     );
   }
 
+  @Get('due')
+  @ApiOperation({ summary: 'Monthly charges late or due within 3 days (Journal reminders)' })
+  async due() {
+    return this.expensesService.dueBills();
+  }
+
   @Post('daily')
   @ApiOperation({ summary: 'Record a spent amount (quick expense or paid charge)' })
   async createDailyExpense(@Body() body: QuickExpenseInput) {

@@ -1,5 +1,6 @@
 // src/expenses/expenses.service.ts
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { ExpenseType, Prisma } from '@prisma/client';
 import {
   differenceInCalendarDays,
@@ -14,6 +15,7 @@ import { CreateExpenseDto } from './dtos/createExp.dto';
 import { ExpenseEntity } from './entities/exp.entitie';
 import { UpdateExpDto } from './dtos/updateExp.dto';
 import { PrismaService } from 'database/prisma.service';
+import { PushService } from '../push/push.service';
 import {
   dbDay,
   localDayKey,
@@ -27,6 +29,7 @@ import {
   monthKeyOf,
   normalizeCategory,
   normalizeSource,
+  pickDueBills,
   shareIn,
   type ExpenseCategory,
 } from './expense-amount';
@@ -71,7 +74,55 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 @Injectable()
 export class ExpensesService {
-  constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger(ExpensesService.name);
+
+  constructor(
+    private prisma: PrismaService,
+    private push: PushService,
+  ) {}
+
+  /** Monthly charges late or due within 3 days, last month's unpaid included (Journal « Rappels »). */
+  async dueBills(now = new Date()) {
+    const today = startOfDay(now);
+    const prev = subMonths(today, 1);
+    const [last, cur, templates] = await Promise.all([
+      this.monthOverview(prev.getFullYear(), prev.getMonth() + 1),
+      this.monthOverview(today.getFullYear(), today.getMonth() + 1),
+      this.prisma.expense.findMany({ where: { type: 'MENSUEL' }, select: { id: true, createdAt: true } }),
+    ]);
+    return pickDueBills(
+      [
+        { forMonth: monthKeyOf(prev), recurring: last.recurring },
+        { forMonth: monthKeyOf(today), recurring: cur.recurring },
+      ],
+      new Map(templates.map((t) => [t.id, t.createdAt])),
+      today,
+    );
+  }
+
+  /** 8:00 every day: phone push for charges due today or late (the owner missed Internet on 15 Dec 2026). */
+  @Cron('0 8 * * *', { timeZone: 'Africa/Tunis' })
+  async pushDueBills() {
+    try {
+      const bills = (await this.dueBills()).filter((b) => b.days <= 0);
+      if (!bills.length) return;
+      const first = bills[0];
+      const title =
+        bills.length === 1
+          ? `${first.name} · ${first.amount} DT ${first.days < 0 ? `en retard ${-first.days} j` : "à payer aujourd'hui"}`
+          : `${bills.length} factures à payer`;
+      const body = bills.map((b) => `${b.name} ${b.amount} DT`).join(' · ');
+      const orgs = await this.prisma.adminPushSubscription.findMany({
+        distinct: ['organizationId'],
+        select: { organizationId: true },
+      });
+      for (const o of orgs) {
+        await this.push.sendToOrgAdmins(o.organizationId, { title, body, tag: 'bills-due', url: '/journal' });
+      }
+    } catch (err) {
+      this.logger.error('Bills push failed', err as Error);
+    }
+  }
 
   async create(createExpenseDto: CreateExpenseDto) {
     return new ExpenseEntity(

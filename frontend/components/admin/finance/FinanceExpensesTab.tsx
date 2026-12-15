@@ -84,7 +84,7 @@ function SourcePicker({
 }
 
 /** Pay a recurring charge (amount editable: électricité varies) or record a one-off charge. */
-function PayChargeDialog({
+export function PayChargeDialog({
   open,
   onOpenChange,
   charge,
@@ -93,7 +93,7 @@ function PayChargeDialog({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   /** null = one-off charge of the month */
-  charge: Charge | null;
+  charge: Pick<Charge, "id" | "name" | "amount"> | null;
   monthKey: string;
 }) {
   const queryClient = useQueryClient();
