@@ -1,5 +1,6 @@
 "use client";
 
+import { useExpenseCategories } from "@/lib/expense-categories";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addDays, format, isToday, subDays } from "date-fns";
@@ -43,7 +44,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
-import { EXPENSE_CATEGORIES, caisseApi, dailyExpensesApi, type ExpenseCategory } from "@/lib/api/resources";
+import { caisseApi, dailyExpensesApi, type ExpenseCategory } from "@/lib/api/resources";
 import type { DayFinanceSummary } from "@/lib/types";
 import { EXPENSE_SOURCE_LABEL, dt, invalidateMoney } from "@/lib/finance-queries";
 import { QuickExpenseDialog } from "./QuickExpenseDialog";
@@ -62,7 +63,7 @@ const parseAmount = (s: string) => Number(s.replace(",", "."));
 const shortDay = (key: string) =>
   format(new Date(`${key}T12:00:00`), "EEE d MMM", { locale: fr });
 
-type MoveKind = "to-coffre" | "from-coffre" | "out" | "in";
+export type MoveKind = "to-coffre" | "from-coffre" | "out" | "in";
 const MOVES: Record<MoveKind, { title: string; hint: string; type: "IN" | "OUT"; coffre: boolean }> = {
   "to-coffre": {
     title: "Verser au coffre",
@@ -90,7 +91,7 @@ const MOVES: Record<MoveKind, { title: string; hint: string; type: "IN" | "OUT";
   },
 };
 
-function MovementDialog({
+export function MovementDialog({
   kind,
   onClose,
   date,
@@ -171,14 +172,60 @@ function MovementDialog({
   );
 }
 
-function CloseDialog({
+const DENOMS = [50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1];
+
+/** Count the drawer with bill / coin buttons: tap « 20 » three times = 60 DT. */
+function CashCounter({ counts, onChange, disabled }: { counts: Record<number, number>; onChange: (c: Record<number, number>) => void; disabled?: boolean }) {
+  const add = (d: number, by: number) => onChange({ ...counts, [d]: Math.max(0, (counts[d] ?? 0) + by) });
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {DENOMS.map((d) => {
+        const n = counts[d] ?? 0;
+        return (
+          <div key={d} className="relative">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => add(d, 1)}
+              className={cn(
+                "grid w-full justify-items-center rounded-2xl border-2 px-2 py-2.5 transition-[background-color,border-color,transform] duration-150 active:scale-95 disabled:opacity-60 motion-reduce:transition-none",
+                n ? "border-teal-600 bg-teal-50 dark:bg-teal-950/40" : "border-transparent bg-muted/60 hover:bg-muted",
+              )}
+            >
+              <span className="text-lg font-extrabold tabular-nums">
+                {String(d).replace(".", ",")}
+                {d >= 5 ? <span className="text-xs font-semibold text-muted-foreground"> DT</span> : null}
+              </span>
+              <span className="text-xs font-semibold tabular-nums text-muted-foreground">×{n}</span>
+            </button>
+            {n && !disabled ? (
+              <button
+                type="button"
+                aria-label={`Retirer un ${d}`}
+                onClick={() => add(d, -1)}
+                className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-background text-sm font-bold shadow-sm animate-in zoom-in-50 duration-150 motion-reduce:animate-none"
+              >
+                −
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function CloseDialog({
   open,
   onOpenChange,
   summary,
+  blind = false,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   summary: DayFinanceSummary;
+  /** Reception counts without seeing the expected amount; the gap shows after « Valider le compte ». */
+  blind?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [counted, setCounted] = useState("");
@@ -188,18 +235,23 @@ function CloseDialog({
   const [fixAmount, setFixAmount] = useState("");
   const [fixLabel, setFixLabel] = useState("");
   const [fixCategory, setFixCategory] = useState<ExpenseCategory>("AUTRE");
+  const { data: expenseCats = [] } = useExpenseCategories();
+  const [counts, setCounts] = useState<Record<number, number>>({});
+  const [revealed, setRevealed] = useState(!blind);
   useEffect(() => {
     if (!open) return;
+    setCounts({});
+    setRevealed(!blind);
     setCounted("");
     setKept(String(summary.openingFloat || 0));
     setNotes("");
     setMissing(null);
     setFixLabel("");
     setFixCategory("AUTRE");
-  }, [open, summary.openingFloat]);
+  }, [open, summary.openingFloat, blind]);
 
   const countedValue = parseAmount(counted);
-  const hasCount = counted !== "" && Number.isFinite(countedValue);
+  const hasCount = revealed && counted !== "" && Number.isFinite(countedValue);
   const gap = hasCount ? Math.round((countedValue - summary.expectedClose) * 100) / 100 : 0;
   const isMissing = hasCount && gap <= -GAP_NEEDS_NOTE;
   // Recording the forgotten expense / coffre deposit explains (part of) the gap
@@ -269,23 +321,34 @@ function CloseDialog({
         <div className="space-y-5">
           <div className="space-y-1.5">
             <Label className="text-sm">1. Comptez les espèces dans le tiroir</Label>
+            <CashCounter
+              counts={counts}
+              disabled={blind && revealed}
+              onChange={(c) => {
+                setCounts(c);
+                const total = Math.round(DENOMS.reduce((a, d) => a + d * (c[d] ?? 0), 0) * 100) / 100;
+                setCounted(total ? String(total) : "");
+              }}
+            />
             <Input
-              autoFocus
               inputMode="decimal"
-              placeholder="Montant compté"
+              placeholder="ou tapez le total compté"
               value={counted}
+              readOnly={blind && revealed}
               onChange={(e) => setCounted(e.target.value.replace(/[^\d.,]/g, ""))}
               className="h-14 text-3xl font-semibold tabular-nums"
             />
-            <button
-              type="button"
-              className="rounded-md border bg-emerald-50 px-3 py-1.5 text-sm font-semibold tabular-nums text-emerald-800 hover:bg-emerald-100"
-              onClick={() => setCounted(summary.expectedClose.toFixed(2))}
-            >
-              {dt(summary.expectedClose, 2)}
-            </button>
+            {blind ? null : (
+              <button
+                type="button"
+                className="rounded-md border bg-emerald-50 px-3 py-1.5 text-sm font-semibold tabular-nums text-emerald-800 hover:bg-emerald-100"
+                onClick={() => setCounted(summary.expectedClose.toFixed(2))}
+              >
+                {dt(summary.expectedClose, 2)}
+              </button>
+            )}
             <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Attendu {dt(summary.expectedClose, 2)}</span>
+              <span className="text-muted-foreground">{revealed ? `Attendu ${dt(summary.expectedClose, 2)}` : "🙈 L'attendu s'affiche après « Valider le compte »."}</span>
               {hasCount ? (
                 <span
                   className={cn(
@@ -341,9 +404,9 @@ function CloseDialog({
                           onChange={(e) => setFixCategory(e.target.value as ExpenseCategory)}
                           className="h-10 w-full rounded-md border bg-background px-2 text-sm"
                         >
-                          {EXPENSE_CATEGORIES.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.label}
+                          {expenseCats.filter((c) => !c.archived).map((c) => (
+                            <option key={c.key} value={c.key}>
+                              {c.emoji} {c.name}
                             </option>
                           ))}
                         </select>
@@ -383,8 +446,26 @@ function CloseDialog({
             </div>
           ) : null}
 
-          <div className="space-y-1.5">
+          {revealed ? (
+          <>
+          <div className="space-y-1.5 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
             <Label className="text-sm">2. Monnaie à garder dans le tiroir pour demain</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {[0, 20, 50, 100].map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={parseAmount(kept) === v}
+                  onClick={() => setKept(String(v))}
+                  className={cn(
+                    "rounded-full border px-3 py-1.5 text-sm font-semibold tabular-nums transition-colors duration-200 motion-reduce:transition-none",
+                    parseAmount(kept) === v ? "border-foreground bg-foreground text-background" : "hover:bg-muted/60",
+                  )}
+                >
+                  {v} DT
+                </button>
+              ))}
+            </div>
             <Input
               inputMode="decimal"
               value={kept}
@@ -402,8 +483,15 @@ function CloseDialog({
               <span className="tabular-nums">{dt(keptValue, 2)}</span>
             </div>
           </div>
+          </>
+          ) : null}
         </div>
         <DialogFooter>
+          {!revealed ? (
+            <Button className="w-full" size="lg" disabled={!(countedValue >= 0) || counted === ""} onClick={() => setRevealed(true)}>
+              Valider le compte · {dt(Number.isFinite(countedValue) ? countedValue : 0, 2)}
+            </Button>
+          ) : (
           <Button
             className="w-full"
             size="lg"
@@ -413,6 +501,7 @@ function CloseDialog({
             <Lock className="mr-2 h-4 w-4" />
             Clôturer
           </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

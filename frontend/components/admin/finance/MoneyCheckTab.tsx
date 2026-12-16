@@ -1,5 +1,6 @@
 "use client";
 
+import { useExpenseCategories } from "@/lib/expense-categories";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -14,7 +15,6 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
-  EXPENSE_CATEGORIES,
   moneyCheckApi,
   type ExpenseCategory,
   type MoneyCheckMonth,
@@ -377,6 +377,7 @@ function ExplainDialog({ month, onClose }: { month: MoneyCheckMonth | null; onCl
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
   const [category, setCategory] = useState<ExpenseCategory>("AUTRE");
+  const { data: expenseCats = [] } = useExpenseCategories();
   const [fromSafe, setFromSafe] = useState(false);
 
   const bounds = useMemo(() => {
@@ -529,9 +530,9 @@ function ExplainDialog({ month, onClose }: { month: MoneyCheckMonth | null; onCl
                     onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
                     className="h-10 w-full rounded-md border bg-background px-2 text-sm"
                   >
-                    {EXPENSE_CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
+                    {expenseCats.filter((c) => !c.archived).map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {c.emoji} {c.name}
                       </option>
                     ))}
                   </select>

@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { CalendarRange, MoreHorizontal, Trash2 } from "lucide-react";
+import { CalendarRange, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,30 +17,94 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ListPager, usePaged } from "@/components/ui/list-pager";
 import { cn } from "@/lib/utils";
-import { dailyExpensesApi, type DailyExpense, type ExpenseMonthOverview } from "@/lib/api/resources";
+import { dailyExpensesApi, type DailyExpense, type ExpenseCategoryDef, type ExpenseMonthOverview } from "@/lib/api/resources";
 import { EXPENSE_SOURCE_LABEL, dt, invalidateMoney } from "@/lib/finance-queries";
+import { categoryOf } from "@/lib/expense-categories";
 import { InfoButton, InfoCalc } from "./InfoModal";
 
 const shiftMonth = (key: string, by: number) => format(new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1 + by, 1), "yyyy-MM");
 const monthName = (key: string) => format(new Date(`${key}-15T12:00:00`), "MMMM yyyy", { locale: fr });
 const monthShort = (key: string) => format(new Date(`${key}-15T12:00:00`), "MMM yy", { locale: fr });
+const dayKey = (r: DailyExpense) => format(new Date(r.date ?? r.createdAt), "yyyy-MM-dd");
 const pill = "inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold";
 
-type Row = DailyExpense & { group: "fixe" | "jour" };
+export type ExpenseRow = DailyExpense & { group: "fixe" | "jour" };
 
-/** Every expense that counts in the month, filterable, with « pour quel mois » editable on each line. */
-export function ExpenseMonthList({ data, monthKey }: { data: ExpenseMonthOverview; monthKey: string }) {
+/** Every expense that counts in the month (charges + daily). */
+export function monthRows(data: ExpenseMonthOverview): ExpenseRow[] {
+  const fixed = [...data.recurring.flatMap((c) => c.payments), ...data.oneOff].map((r) => ({ ...r, group: "fixe" as const }));
+  const daily = data.daily.rows.map((r) => ({ ...r, group: "jour" as const }));
+  return [...fixed, ...daily].sort((a, b) => (b.date ?? b.createdAt).localeCompare(a.date ?? a.createdAt));
+}
+
+/** Change a row's category in one click (menu of the owner's categories). */
+export function CategoryMenu({ row, cats }: { row: DailyExpense; cats: ExpenseCategoryDef[] }) {
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<string>("all");
+  const c = categoryOf(cats, row.category);
+  const retag = useMutation({
+    mutationFn: (key: string) => dailyExpensesApi.update(row.id, { category: key }),
+    onSuccess: (r) => {
+      toast.success(`${r.label} → ${r.categoryLabel}`);
+      invalidateMoney(qc);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          style={{ ["--c" as string]: c.color }}
+          className={cn(pill, "bg-[color-mix(in_srgb,var(--c)_16%,transparent)] text-foreground transition-transform duration-150 hover:scale-105 motion-reduce:transition-none")}
+        >
+          {c.name}
+          {row.categoryGuessed ? " ?" : ""} ▾
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {cats.filter((x) => !x.archived).map((x) => (
+          <DropdownMenuItem key={x.key} onClick={() => retag.mutate(x.key)}>
+            <span className="mr-2" aria-hidden>{x.emoji}</span>
+            {x.name}
+            {x.key === row.category && !row.categoryGuessed ? " ✓" : ""}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
-  const rows = useMemo<Row[]>(() => {
-    const fixed = [...data.recurring.flatMap((c) => c.payments), ...data.oneOff].map((r) => ({ ...r, group: "fixe" as const }));
-    const daily = data.daily.rows.map((r) => ({ ...r, group: "jour" as const }));
-    return [...fixed, ...daily].sort((a, b) => (b.date ?? b.createdAt).localeCompare(a.date ?? a.createdAt));
-  }, [data]);
-  const cats = useMemo(() => [...new Map(rows.map((r) => [r.category ?? "AUTRE", r.categoryLabel ?? "Autre"])).entries()], [rows]);
-  const shown = rows.filter((r) => filter === "all" || r.group === filter || r.category === filter);
-  const paged = usePaged(shown, 20, filter);
+/** The month's expenses: filtered by the tile clicked above, as a list or day by day, 20 per page. */
+export function ExpenseMonthList({
+  data,
+  monthKey,
+  cats,
+  filter,
+  onFilter,
+  view,
+  onView,
+  onEdit,
+  onAddDay,
+}: {
+  data: ExpenseMonthOverview;
+  monthKey: string;
+  cats: ExpenseCategoryDef[];
+  /** "all" | "fixe" | "jour" | category key | "todo" (à classer) */
+  filter: string;
+  onFilter: (f: string) => void;
+  view: "list" | "day";
+  onView: (v: "list" | "day") => void;
+  onEdit: (row: DailyExpense) => void;
+  onAddDay: (date: string) => void;
+}) {
+  const qc = useQueryClient();
+  const rows = useMemo(() => monthRows(data), [data]);
+  const shown = rows.filter(
+    (r) => filter === "all" || r.group === filter || (filter === "todo" ? !r.category : r.category === filter),
+  );
+  const paged = usePaged(shown, 20, `${filter}-${view}`);
+  const filterLabel =
+    filter === "todo" ? "❔ À classer" : filter === "fixe" ? "Charges" : filter === "jour" ? "Achats du jour" : `${categoryOf(cats, filter).emoji} ${categoryOf(cats, filter).name}`;
 
   const retag = useMutation({
     mutationFn: ({ id, forMonth, spreadMonths }: { id: string; forMonth: string; spreadMonths: number }) =>
@@ -60,106 +124,157 @@ export function ExpenseMonthList({ data, monthKey }: { data: ExpenseMonthOvervie
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const chip = (k: string, label: string) => (
+  const line = (r: ExpenseRow) => {
+    const paid = r.paidAmount ?? r.amount;
+    const c = categoryOf(cats, r.category);
+    return (
+      <div key={`${r.id}-${r.group}`} className="flex items-center gap-3 border-b py-2.5 animate-in fade-in-0 duration-200 motion-reduce:animate-none last:border-0">
+        <span
+          aria-hidden
+          style={{ ["--c" as string]: c.color }}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--c)_14%,transparent)]"
+        >
+          {c.emoji}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-semibold">{r.label}</div>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            {view === "list" ? <span className="tabular-nums">{format(new Date(r.date ?? r.createdAt), "dd/MM")}</span> : null}
+            <span>{EXPENSE_SOURCE_LABEL[r.source]}</span>
+            <CategoryMenu row={r} cats={cats} />
+            {r.group === "fixe" ? <span className={cn(pill, "bg-muted text-muted-foreground")}>charge</span> : null}
+            {r.afterCount ? <span className={cn(pill, "bg-orange-100 text-orange-800")}>déclarée après coup</span> : null}
+            {r.otherMonth && r.months?.length ? (
+              <span className={cn(pill, "bg-sky-100 text-sky-800")}>
+                {r.months.length > 1 ? `${monthShort(r.months[0])} → ${monthShort(r.months[r.months.length - 1])}` : `pour ${monthName(r.months[0])}`}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <span className={cn("text-right font-bold tabular-nums", r.isPersonal ? "text-muted-foreground" : "text-rose-600")}>
+          −{dt(r.amount, 2)}
+          {paid > r.amount + 0.01 ? <span className="block text-[11px] font-normal text-muted-foreground">sur {dt(paid, 2)} payés</span> : null}
+        </span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Actions">
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => onEdit(r)}>
+              <Pencil className="mr-2 h-4 w-4" />
+              Modifier
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {[-1, 0, 1].map((by) => {
+              const k = shiftMonth(monthKey, by);
+              return (
+                <DropdownMenuItem key={k} onClick={() => retag.mutate({ id: r.id, forMonth: k, spreadMonths: 1 })}>
+                  <CalendarRange className="mr-2 h-4 w-4" />
+                  Pour {monthName(k)}
+                </DropdownMenuItem>
+              );
+            })}
+            {[6, 12].map((n) => (
+              <DropdownMenuItem key={n} onClick={() => retag.mutate({ id: r.id, forMonth: r.months?.[0] ?? monthKey, spreadMonths: n })}>
+                <CalendarRange className="mr-2 h-4 w-4" />
+                Répartir sur {n} mois
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="text-destructive" onClick={() => remove.mutate(r.id)}>
+              <Trash2 className="mr-2 h-4 w-4" />
+              Supprimer
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  };
+
+  const days = [...new Set(paged.pageItems.map(dayKey))];
+  const viewBtn = (v: "list" | "day", text: string) => (
     <button
-      key={k}
       type="button"
-      onClick={() => setFilter(k)}
+      onClick={() => onView(v)}
+      aria-pressed={view === v}
       className={cn(
-        "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors duration-200",
-        filter === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted/60",
+        "rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-200 motion-reduce:transition-none",
+        view === v ? "bg-background text-foreground shadow-sm" : "text-muted-foreground",
       )}
     >
-      {label}
+      {text}
     </button>
   );
 
   return (
     <Card className="shadow-none">
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0 pb-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <CardTitle className="text-base">Toutes les dépenses de {monthName(monthKey)}</CardTitle>
-            <InfoButton title="Pour quel mois une dépense compte">
-              <p>Chaque dépense compte dans <b>le mois pour lequel elle est</b>, pas le jour où elle est payée.</p>
-              <InfoCalc>
-                Loyer d’octobre payé le 4 novembre → bénéfice d’octobre −2 000
-                <br />
-                Novembre ne bouge pas, même si l’argent est sorti en novembre
-              </InfoCalc>
-              <p>« Répartir » divise une grosse dépense (matériel, réparation) sur plusieurs mois : 600 DT sur 6 mois = 100 DT par mois.</p>
-              <p>L’argent, lui, sort le jour du paiement : la caisse, le coffre et la banque le voient ce jour-là (onglet Argent).</p>
-            </InfoButton>
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">Mal classée ? « ⋯ » → changez son mois.</p>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 pb-3">
+        <div className="flex items-center gap-2">
+          <CardTitle className="text-base">
+            {filter === "all" ? "Toutes les dépenses" : `${filterLabel} · ${dt(shown.reduce((a, r) => a + r.amount, 0))}`}
+          </CardTitle>
+          <InfoButton title="Pour quel mois une dépense compte">
+            <p>Chaque dépense compte dans <b>le mois pour lequel elle est</b>, pas le jour où elle est payée.</p>
+            <InfoCalc>
+              Loyer d’octobre payé le 4 novembre → bénéfice d’octobre −2 000
+              <br />
+              Novembre ne bouge pas, même si l’argent est sorti en novembre
+            </InfoCalc>
+            <p>« Répartir » divise une grosse dépense (matériel, réparation) sur plusieurs mois : 600 DT sur 6 mois = 100 DT par mois.</p>
+            <p>Mal classée ? « ⋯ » → changez son mois. Mauvaise catégorie ? Cliquez son étiquette.</p>
+          </InfoButton>
+        </div>
+        <div className="inline-flex rounded-full bg-muted p-0.5">
+          {viewBtn("list", "Liste")}
+          {viewBtn("day", "Jour par jour")}
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="flex flex-wrap gap-1.5">
-          {chip("all", "Tout")}
-          {chip("fixe", "Charges fixes")}
-          {chip("jour", "Achats du jour")}
-          {cats.map(([k, label]) => chip(k, label))}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {filter !== "all" ? (
+            <button
+              type="button"
+              onClick={() => onFilter("all")}
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary animate-in zoom-in-95 fade-in-0 duration-200 motion-reduce:animate-none"
+            >
+              {filterLabel}
+              <X className="h-3.5 w-3.5" aria-label="Retirer le filtre" />
+            </button>
+          ) : (
+            (["fixe", "jour"] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => onFilter(k)}
+                className="rounded-full border px-3 py-1.5 text-xs font-medium transition-colors duration-200 hover:bg-muted/60 motion-reduce:transition-none"
+              >
+                {k === "fixe" ? "Charges" : "Achats du jour"}
+              </button>
+            ))
+          )}
         </div>
         {shown.length ? (
           <div className="text-sm">
-            {paged.pageItems.map((r) => {
-              const paid = r.paidAmount ?? r.amount;
-              const d = r.date ?? r.createdAt;
-              return (
-                <div key={`${r.id}-${r.group}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b py-2.5 animate-in fade-in-0 duration-200 motion-reduce:animate-none last:border-0">
-                  <span className="w-14 shrink-0 tabular-nums text-muted-foreground">{format(new Date(d), "dd/MM")}</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate font-medium">{r.label}</span>
-                      {r.categoryLabel ? <span className={cn(pill, "bg-muted text-muted-foreground")}>{r.categoryLabel}</span> : null}
-                      {r.afterCount ? <span className={cn(pill, "bg-orange-100 text-orange-800")}>déclarée après coup</span> : null}
-                      {r.otherMonth && r.months?.length ? (
-                        <span className={cn(pill, "bg-sky-100 text-sky-800")}>
-                          {r.months.length > 1 ? `${monthShort(r.months[0])} → ${monthShort(r.months[r.months.length - 1])}` : `pour ${monthName(r.months[0])}`}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {r.group === "fixe" ? "Charge" : "Achat du jour"} · {EXPENSE_SOURCE_LABEL[r.source]}
-                    </div>
-                  </div>
-                  <span className="text-right font-semibold tabular-nums text-rose-600">
-                    −{dt(r.amount, 2)}
-                    {paid > r.amount + 0.01 ? <span className="block text-[11px] font-normal text-muted-foreground">sur {dt(paid, 2)} payés</span> : null}
-                  </span>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Actions">
-                        <MoreHorizontal className="h-4 w-4" />
+            {view === "list"
+              ? paged.pageItems.map(line)
+              : days.map((d) => {
+                  const dayRows = paged.pageItems.filter((r) => dayKey(r) === d);
+                  return (
+                    <div key={d}>
+                      <div className="flex justify-between pb-1 pt-3 text-sm font-bold capitalize text-muted-foreground">
+                        <span>{format(new Date(`${d}T12:00:00`), "EEEE d MMM", { locale: fr })}</span>
+                        <span className="tabular-nums">−{dt(dayRows.reduce((a, r) => a + r.amount, 0))}</span>
+                      </div>
+                      {dayRows.map(line)}
+                      <Button size="sm" variant="ghost" className="h-7 gap-1 px-1 text-xs" onClick={() => onAddDay(d)}>
+                        <Plus className="h-3.5 w-3.5" />
+                        Ajouter à ce jour
                       </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {[-1, 0, 1].map((by) => {
-                        const k = shiftMonth(monthKey, by);
-                        return (
-                          <DropdownMenuItem key={k} onClick={() => retag.mutate({ id: r.id, forMonth: k, spreadMonths: 1 })}>
-                            <CalendarRange className="mr-2 h-4 w-4" />
-                            Pour {monthName(k)}
-                          </DropdownMenuItem>
-                        );
-                      })}
-                      {[6, 12].map((n) => (
-                        <DropdownMenuItem key={n} onClick={() => retag.mutate({ id: r.id, forMonth: r.months?.[0] ?? monthKey, spreadMonths: n })}>
-                          <CalendarRange className="mr-2 h-4 w-4" />
-                          Répartir sur {n} mois
-                        </DropdownMenuItem>
-                      ))}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem className="text-destructive" onClick={() => remove.mutate(r.id)}>
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Supprimer
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              );
-            })}
+                    </div>
+                  );
+                })}
             <ListPager page={paged.page} lastPage={paged.lastPage} total={paged.total} onPage={paged.setPage} className="px-0" />
           </div>
         ) : (

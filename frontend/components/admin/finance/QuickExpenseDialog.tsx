@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, isToday } from "date-fns";
 import { fr } from "date-fns/locale";
-import { Receipt, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronDown, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -20,148 +19,191 @@ import { cn } from "@/lib/utils";
 import {
   caisseApi,
   dailyExpensesApi,
-  EXPENSE_CATEGORIES,
-  type ExpenseCategory,
+  type DailyExpense,
+  type DailyExpenseInput,
+  type ExpenseCategoryDef,
   type ExpenseSource,
+  type ExpenseSuggestion,
 } from "@/lib/api/resources";
 import { EXPENSE_SOURCE_LABEL, dt, invalidateMoney } from "@/lib/finance-queries";
+import { categoryOf, useExpenseCategories } from "@/lib/expense-categories";
 
 const STEPS = [0.5, 1, 2, 5, 10, 20, 50];
-
-const SOURCES: Array<{ id: ExpenseSource; label: string; hint: string }> = [
-  { id: "CAISSE", label: "Caisse", hint: "espèces du tiroir" },
-  { id: "COFFRE", label: "Coffre", hint: "sort du coffre" },
-  { id: "AUTRE", label: "Banque / autre", hint: "carte, virement…" },
-];
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
-/** Same guess as the server, so the right chip lights up while typing. */
-const GUESS: Array<[ExpenseCategory, RegExp]> = [
-  ["LOYER", /lou(e|é)r|loyer|location|rent/i],
-  ["ENERGIE", /steg|sonede|[ée]lectri|gaz\b|facture d.?eau/i],
-  ["INTERNET", /internet|connexion|connection|wifi|fibre|ooredoo|topnet|orange/i],
-  ["SALAIRES", /salaire|cnss|paie/i],
-  ["STOCK_CAFE", /caf(e|é)|coffee|lait|milk|sucre|gobelet|goubl|eau\b|water|cake|brownie|g[aâ]teau|soda|jus/i],
-  ["MENAGE", /clean|m[ée]nage|nettoy|air fresh|savon|javel|produit/i],
-  ["EQUIPEMENT", /chaise|table|rallonge|[ée]quipement|lampe|clim|imprim|papier|plomb/i],
-];
-const guessCategory = (label: string): ExpenseCategory => GUESS.find(([, re]) => re.test(label))?.[0] ?? "AUTRE";
-
-const monthKey = (d: Date) => format(d, "yyyy-MM");
-const monthName = (key: string) => format(new Date(`${key}-15T12:00:00`), "MMMM yyyy", { locale: fr });
 const SPREADS = [3, 6, 12];
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const monthKey = (d: Date) => format(d, "yyyy-MM");
+const monthName = (key: string) => format(new Date(`${key}-15T12:00:00`), "MMMM", { locale: fr });
 
-/** Add one-off expenses for a day: build the amount with +1/+2/+5…, write what it was, done. */
+/** What was bought lately (shared by the dialog and the Journal chips). */
+export function useExpenseSuggestions(enabled = true) {
+  return useQuery({
+    queryKey: ["expense-suggestions"],
+    queryFn: () => dailyExpensesApi.suggestions(),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+/** Save an expense, toast it with « Annuler » (undo = delete). */
+export function useAddExpense(onSaved?: () => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: DailyExpenseInput) => dailyExpensesApi.create(input),
+    onSuccess: (row) => {
+      invalidateMoney(queryClient);
+      toast.success(`${row.label} · −${dt(row.amount, 2)}${row.isPersonal ? " · perso" : ""}`, {
+        action: {
+          label: "Annuler",
+          onClick: () =>
+            dailyExpensesApi.remove(row.id).then(() => {
+              invalidateMoney(queryClient);
+              toast("Dépense annulée");
+            }),
+        },
+      });
+      onSaved?.();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+}
+
+export type ExpensePreset = { category?: string | null; label?: string; amount?: number };
+
+const chipBase =
+  "rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors duration-200 motion-reduce:transition-none";
+const chipOn = "border-foreground bg-foreground text-background";
+
+/** Add an expense: category → known item → Ajouter. A preset (Récents, Journal) jumps to the form. */
 export function QuickExpenseDialog({
   open,
   onOpenChange,
   date,
+  preset,
+  editing,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** yyyy-MM-dd */
   date: string;
+  preset?: ExpensePreset | null;
+  /** Modify this expense (label, amount, category, paid with) */
+  editing?: DailyExpense | null;
 }) {
   const queryClient = useQueryClient();
+  const { data: allCats = [] } = useExpenseCategories();
+  const cats = allCats.filter((c) => !c.archived);
+  const { data: suggestions = [] } = useExpenseSuggestions(open);
+  const [catKey, setCatKey] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [label, setLabel] = useState("");
   const [source, setSource] = useState<ExpenseSource>("CAISSE");
-  const [category, setCategory] = useState<ExpenseCategory | null>(null);
   /** "this" | "last" | number of months to spread over */
   const [forWhen, setForWhen] = useState<"this" | "last" | number>("this");
-  const [isPersonal, setIsPersonal] = useState(false);
-  const labelRef = useRef<HTMLInputElement>(null);
+  const [more, setMore] = useState(false);
+
+  const fill = (p: ExpensePreset | null | undefined, list: ExpenseCategoryDef[]) => {
+    const cat = list.find((c) => c.key === p?.category) ?? null;
+    const known = suggestions.find((s) => s.label === p?.label);
+    setCatKey(cat?.key ?? null);
+    setLabel(p?.label ?? "");
+    setAmount(p?.amount ? String(p.amount) : "");
+    setSource(known?.lastSource ?? cat?.defaultSource ?? "CAISSE");
+    setForWhen("this");
+    setMore(false);
+  };
 
   useEffect(() => {
     if (!open) return;
-    setAmount("");
-    setLabel("");
-    setSource("CAISSE");
-    setCategory(null);
-    setForWhen("this");
-    setIsPersonal(false);
+    fill(editing ? { category: editing.category ?? cats.find((c) => c.key === "AUTRE")?.key, label: editing.label, amount: editing.amount } : preset, cats);
+    if (editing) setSource(editing.source);
+    // Reset only when the dialog opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const cat = cats.find((c) => c.key === catKey) ?? null;
   const thisMonth = date.slice(0, 7);
   const lastMonth = monthKey(new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 2, 1));
-  const cat = category ?? guessCategory(label);
-  const { data: coffre } = useQuery({
-    queryKey: ["coffre"],
-    queryFn: () => caisseApi.coffre(),
-    enabled: open && source === "COFFRE",
-  });
+  const value = Number(amount.replace(",", "."));
+  const valid = Number.isFinite(value) && value > 0 && label.trim().length > 0;
+  const day = new Date(`${date}T12:00:00`);
 
   const { data: dayRows = [] } = useQuery({
     queryKey: ["expenses-day", date],
     queryFn: () => dailyExpensesApi.list(date),
     enabled: open,
   });
-  const { data: suggestions = [] } = useQuery({
-    queryKey: ["expense-suggestions"],
-    queryFn: () => dailyExpensesApi.suggestions(),
-    enabled: open,
-    staleTime: 60_000,
+  const { data: caisse } = useQuery({
+    queryKey: ["caisse-summary", date],
+    queryFn: () => caisseApi.summary(date),
+    enabled: open && !!cat && source === "CAISSE",
   });
-
-  const value = Number(amount.replace(",", "."));
-  const valid = Number.isFinite(value) && value > 0 && label.trim().length > 0;
+  const { data: coffre } = useQuery({
+    queryKey: ["coffre"],
+    queryFn: () => caisseApi.coffre(),
+    enabled: open && !!cat && source === "COFFRE",
+  });
   const dayTotal = dayRows.reduce((a, r) => a + r.amount, 0);
-  const day = new Date(`${date}T12:00:00`);
 
-  const add = useMutation({
-    mutationFn: () =>
-      dailyExpensesApi.create({
-        amount: round2(value),
-        label: label.trim(),
-        date,
-        source,
-        kind: "JOURNALIER",
-        category: cat,
-        forMonth: forWhen === "last" ? lastMonth : thisMonth,
-        spreadMonths: typeof forWhen === "number" ? forWhen : 1,
-        isPersonal,
-      }),
-    onSuccess: (row) => {
-      toast.success(`${row.label} · −${dt(row.amount)}${row.isPersonal ? " · perso" : ""}`);
-      setAmount("");
-      setLabel("");
-      setCategory(null);
-      setForWhen("this");
-      setIsPersonal(false);
+  const recents = suggestions.filter((s) => s.category).slice(0, 6);
+  const items = useMemo(
+    () => (cat ? suggestions.filter((s) => s.category === cat.key).slice(0, 8) : []),
+    [cat, suggestions],
+  );
+
+  const add = useAddExpense(() => onOpenChange(false));
+  const save = useMutation({
+    mutationFn: (id: string) =>
+      dailyExpensesApi.update(id, { amount: round2(value), label: label.trim(), source, category: cat?.key }),
+    onSuccess: () => {
+      toast.success("Modifié");
       invalidateMoney(queryClient);
-      queryClient.invalidateQueries({ queryKey: ["coffre"] });
+      onOpenChange(false);
     },
     onError: (e: Error) => toast.error(e.message),
   });
-
   const remove = useMutation({
     mutationFn: (id: string) => dailyExpensesApi.remove(id),
     onSuccess: () => invalidateMoney(queryClient),
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const bump = (step: number) => {
-    const base = Number.isFinite(value) ? value : 0;
-    setAmount(String(round2(base + step)));
+  const pickItem = (s: ExpenseSuggestion) => {
+    setLabel(s.label);
+    setAmount(String(s.lastAmount));
+    setSource(s.lastSource);
   };
-
+  const bump = (step: number) => setAmount(String(round2((Number.isFinite(value) ? value : 0) + step)));
   const submit = () => {
-    if (!valid) {
-      if (!(value > 0)) toast.error("Indiquez le montant");
-      else labelRef.current?.focus();
-      return;
-    }
-    add.mutate();
+    if (!valid || !cat) return;
+    if (editing) return save.mutate(editing.id);
+    add.mutate({
+      amount: round2(value),
+      label: label.trim(),
+      date,
+      source,
+      kind: "JOURNALIER",
+      category: cat.key,
+      forMonth: forWhen === "last" ? lastMonth : thisMonth,
+      spreadMonths: typeof forWhen === "number" ? forWhen : 1,
+    });
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Receipt className="h-5 w-5 text-rose-500" />
-            Nouvelle dépense
+          <DialogTitle className="flex items-center gap-2 text-lg">
+            {cat ? (
+              <button
+                type="button"
+                onClick={() => setCatKey(null)}
+                className="grid h-9 w-9 place-items-center rounded-full bg-muted transition-colors hover:bg-muted/70"
+                aria-label="Retour aux catégories"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            ) : null}
+            {cat ? `${cat.emoji} ${cat.name}` : editing ? "Modifier · catégorie" : "Nouvelle dépense"}
           </DialogTitle>
           <DialogDescription className="capitalize">
             {isToday(day) ? "Aujourd'hui · " : ""}
@@ -169,242 +211,214 @@ export function QuickExpenseDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form
-          className="space-y-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
-          }}
-        >
-          <div className="space-y-2">
-            <Label htmlFor="quick-expense-amount">Montant</Label>
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Input
-                  id="quick-expense-amount"
-                  inputMode="decimal"
-                  autoFocus
-                  placeholder="0"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
-                  className="h-14 pr-12 text-3xl font-semibold tabular-nums"
-                />
-                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                  DT
-                </span>
+        {!cat ? (
+          <div key="pick" className="space-y-4 animate-in fade-in-0 slide-in-from-left-2 duration-200 motion-reduce:animate-none">
+            {recents.length ? (
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Récents</div>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {recents.map((s) => {
+                    const c = categoryOf(cats, s.category);
+                    return (
+                      <button
+                        key={s.label}
+                        type="button"
+                        onClick={() => fill({ category: s.category, label: s.label, amount: s.lastAmount }, cats)}
+                        className="flex shrink-0 items-center gap-2 rounded-2xl bg-muted/60 px-3.5 py-2.5 text-sm font-semibold transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-95 motion-reduce:transition-none"
+                      >
+                        <span aria-hidden>{c.emoji}</span>
+                        {s.label}
+                        <b className="tabular-nums text-rose-600">{dt(s.lastAmount, 2)}</b>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              {amount ? (
-                <Button
+            ) : null}
+            <div className="grid grid-cols-3 gap-2">
+              {cats.map((c) => (
+                <button
+                  key={c.key}
                   type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-14 w-10"
-                  title="Remettre à zéro"
-                  onClick={() => setAmount("")}
+                  onClick={() => fill({ category: c.key }, cats)}
+                  style={{ ["--c" as string]: c.color }}
+                  className="grid justify-items-center gap-1 rounded-2xl border-2 border-transparent bg-[color-mix(in_srgb,var(--c)_10%,transparent)] px-2 py-3.5 text-sm font-semibold transition-[border-color,transform] duration-150 hover:border-[var(--c)] active:scale-95 motion-reduce:transition-none"
                 >
-                  <X className="h-4 w-4" />
-                </Button>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {STEPS.map((s) => (
-                <Button
-                  key={s}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-9 min-w-12 rounded-full tabular-nums"
-                  onClick={() => bump(s)}
-                >
-                  +{String(s).replace(".", ",")}
-                </Button>
+                  <span className="text-2xl" aria-hidden>{c.emoji}</span>
+                  <span className="text-center leading-tight">{c.name}</span>
+                </button>
               ))}
             </div>
           </div>
+        ) : (
+          <form
+            key="form"
+            className="min-w-0 space-y-4 animate-in fade-in-0 slide-in-from-right-2 duration-200 motion-reduce:animate-none"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit();
+            }}
+          >
+            {cat.excludeFromProfit ? (
+              <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                Hors bénéfice : sort de la caisse, ne compte pas dans le bénéfice.
+              </div>
+            ) : null}
 
-          <div className="space-y-2">
-            <Label htmlFor="quick-expense-label">C&apos;était pour quoi ?</Label>
-            <Input
-              id="quick-expense-label"
-              ref={labelRef}
-              placeholder="Ex. café, eau, produits ménage, réparation…"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              maxLength={120}
-            />
-            {suggestions.length ? (
-              <div className="flex flex-wrap gap-1.5">
-                {suggestions.map((s) => (
+            {items.length ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {items.map((s) => (
                   <button
                     key={s.label}
                     type="button"
-                    className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-                    onClick={() => {
-                      setLabel(s.label);
-                      if (!(value > 0)) setAmount(String(s.lastAmount));
-                    }}
+                    onClick={() => pickItem(s)}
+                    aria-pressed={label === s.label}
+                    className={cn(
+                      "rounded-xl border-2 bg-muted/50 px-3 py-2 text-left transition-colors duration-200 motion-reduce:transition-none",
+                      label === s.label ? "border-primary bg-primary/10" : "border-transparent hover:bg-muted",
+                    )}
                   >
-                    {s.label}
+                    <div className="truncate text-sm font-semibold">{s.label}</div>
+                    <div className="text-xs tabular-nums text-muted-foreground">{dt(s.lastAmount, 2)}</div>
                   </button>
                 ))}
               </div>
             ) : null}
-          </div>
+            <Input
+              aria-label="C'était quoi ?"
+              placeholder={items.length ? "Autre chose…" : "C'était quoi ?"}
+              value={items.some((s) => s.label === label) ? "" : label}
+              onChange={(e) => setLabel(e.target.value)}
+              maxLength={120}
+              autoFocus={!items.length && !label}
+            />
 
-          <div className="space-y-2">
-            <Label>Catégorie</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {EXPENSE_CATEGORIES.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setCategory(c.id)}
-                  className={cn(
-                    "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors duration-200",
-                    cat === c.id ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted/60",
-                  )}
-                >
-                  {c.label}
-                </button>
-              ))}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 rounded-2xl bg-muted/60 px-4">
+                <input
+                  aria-label="Montant"
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
+                  className="h-16 w-full min-w-0 flex-1 bg-transparent text-4xl font-extrabold tabular-nums outline-none"
+                />
+                <span className="font-bold text-muted-foreground">DT</span>
+                {amount ? (
+                  <button type="button" onClick={() => setAmount("")} aria-label="Remettre à zéro" className="p-1 text-muted-foreground">
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {STEPS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => bump(s)}
+                    className="rounded-full bg-muted/60 px-3.5 py-2 text-sm font-bold tabular-nums transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-95 motion-reduce:transition-none"
+                  >
+                    +{String(s).replace(".", ",")}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div className="space-y-2">
-            <Label>Pour quel mois ?</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ["this", `Ce mois (${monthName(thisMonth)})`],
-                  ["last", `Mois dernier (${monthName(lastMonth)})`],
-                  ...SPREADS.map((n) => [n, `Répartir sur ${n} mois`] as const),
-                ] as Array<readonly ["this" | "last" | number, string]>
-              ).map(([k, text]) => (
-                <button
-                  key={String(k)}
-                  type="button"
-                  onClick={() => setForWhen(k)}
-                  className={cn(
-                    "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors duration-200",
-                    forWhen === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted/60",
-                  )}
-                >
-                  {text}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {forWhen === "last"
-                ? `Compte dans le bénéfice de ${monthName(lastMonth)}, pas de ce mois. L’argent sort quand même aujourd’hui.`
-                : typeof forWhen === "number" && value > 0
-                  ? `${dt(value / forWhen, 2)} par mois pendant ${forWhen} mois, à partir de ${monthName(thisMonth)}.`
-                  : "Le loyer du mois dernier payé aujourd’hui ? Choisissez « mois dernier »."}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <Label>Type</Label>
-            <button
-              type="button"
-              onClick={() => setIsPersonal((v) => !v)}
-              className={cn(
-                "flex w-full items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
-                isPersonal ? "border-amber-500 bg-amber-50 ring-1 ring-amber-500 dark:bg-amber-950/30" : "hover:bg-muted/60",
-              )}
-            >
-              <span
-                className={cn(
-                  "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold",
-                  isPersonal ? "border-amber-600 bg-amber-600 text-white" : "border-muted-foreground/40",
-                )}
-                aria-hidden
-              >
-                {isPersonal ? "✓" : ""}
-              </span>
-              <span>
-                <span className="block text-sm font-medium">Dépense perso</span>
-                <span className="block text-[11px] text-muted-foreground">
-                  Sort de la caisse, mais ne compte pas dans le bénéfice du business.
-                </span>
-              </span>
-            </button>
-          </div>
-
-          <div className="space-y-2">
-            <Label>Payé avec</Label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {SOURCES.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSource(s.id)}
-                  className={cn(
-                    "rounded-lg border px-2 py-2 text-left transition-colors",
-                    source === s.id
-                      ? "border-primary bg-primary/5 ring-1 ring-primary"
-                      : "hover:bg-muted/60",
-                  )}
-                >
-                  <div className="text-sm font-medium">{s.label}</div>
-                  <div className="text-[11px] text-muted-foreground">{s.hint}</div>
-                </button>
-              ))}
-            </div>
-            {source === "COFFRE" && coffre ? (
-              <p className={cn("text-xs", coffre.balance - (value || 0) < 0 ? "text-rose-600" : "text-muted-foreground")}>
-                Coffre après : <b className="tabular-nums">{dt(coffre.balance - (value || 0), 2)}</b> (aujourd’hui {dt(coffre.balance, 2)})
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap gap-1.5">
+                {(Object.keys(EXPENSE_SOURCE_LABEL) as ExpenseSource[]).map((s) => (
+                  <button key={s} type="button" onClick={() => setSource(s)} aria-pressed={source === s} className={cn(chipBase, source === s ? chipOn : "hover:bg-muted/60")}>
+                    {EXPENSE_SOURCE_LABEL[s]}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {source === "CAISSE" && caisse && caisse.expectedClose > 0
+                  ? <>Caisse après : <b className="tabular-nums text-foreground">{dt(caisse.expectedClose - (value || 0), 2)}</b></>
+                  : source === "COFFRE" && coffre
+                    ? <>Coffre après : <b className={cn("tabular-nums", coffre.balance - (value || 0) < 0 ? "text-rose-600" : "text-foreground")}>{dt(coffre.balance - (value || 0), 2)}</b></>
+                    : source === "AUTRE"
+                      ? "Carte ou virement : la caisse ne bouge pas."
+                      : null}
               </p>
+            </div>
+
+            <div hidden={!!editing}>
+              <button
+                type="button"
+                onClick={() => setMore((m) => !m)}
+                className="flex items-center gap-1 text-sm font-semibold text-primary"
+                aria-expanded={more}
+              >
+                Plus d&apos;options
+                <ChevronDown className={cn("h-4 w-4 transition-transform duration-200 motion-reduce:transition-none", more && "rotate-180")} />
+              </button>
+              <div className={cn("grid transition-[grid-template-rows] duration-300 motion-reduce:transition-none", more ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
+                <div className="overflow-hidden">
+                  <div className="flex flex-wrap gap-1.5 pt-2">
+                    {(
+                      [
+                        ["this", `Pour ${monthName(thisMonth)}`],
+                        ["last", `Pour ${monthName(lastMonth)}`],
+                        ...SPREADS.map((n) => [n, `Répartir ${n} mois`] as const),
+                      ] as Array<readonly ["this" | "last" | number, string]>
+                    ).map(([k, text]) => (
+                      <button key={String(k)} type="button" onClick={() => setForWhen(k)} aria-pressed={forWhen === k} className={cn(chipBase, forWhen === k ? chipOn : "hover:bg-muted/60")}>
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                  {typeof forWhen === "number" && value > 0 ? (
+                    <p className="pt-1 text-xs text-muted-foreground">{dt(value / forWhen, 2)} par mois pendant {forWhen} mois.</p>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            <Button type="submit" size="lg" className="h-14 w-full rounded-full text-base font-extrabold" disabled={!valid || add.isPending || save.isPending}>
+              {editing ? `Enregistrer · ${dt(value || 0, 2)}` : valid ? `Ajouter ${label.trim()} −${dt(value, 2)}` : "Ajouter"}
+            </Button>
+          </form>
+        )}
+
+        {!cat ? (
+          <div className="space-y-2 border-t pt-4">
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-semibold">Ce jour</span>
+              <span className="tabular-nums text-muted-foreground">{dayRows.length ? `−${dt(dayTotal, 2)}` : "aucune"}</span>
+            </div>
+            {dayRows.length ? (
+              <ul className="divide-y rounded-xl border">
+                {dayRows.map((r) => {
+                  const c = categoryOf(cats, r.category);
+                  return (
+                    <li key={r.id} className="flex items-center gap-2 px-3 py-2 text-sm animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+                      <span aria-hidden>{c.emoji}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">{r.label}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {c.name} · {EXPENSE_SOURCE_LABEL[r.source]} · {format(new Date(r.createdAt), "HH:mm")}
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-semibold tabular-nums text-rose-600">−{dt(r.amount, 2)}</span>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                        disabled={remove.isPending}
+                        onClick={() => remove.mutate(r.id)}
+                        aria-label="Supprimer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
             ) : null}
           </div>
-
-          <Button type="submit" size="lg" className="w-full" disabled={add.isPending}>
-            {value > 0 ? `Ajouter −${dt(value, 2)}` : "Ajouter la dépense"}
-          </Button>
-        </form>
-
-        <div className="space-y-2 border-t pt-4">
-          <div className="flex items-center justify-between text-sm">
-            <span className="font-medium">Dépenses de ce jour</span>
-            <span className="tabular-nums text-muted-foreground">
-              {dayRows.length ? `Total −${dt(dayTotal, 2)}` : "aucune"}
-            </span>
-          </div>
-          {dayRows.length ? (
-            <ul className="divide-y rounded-lg border">
-              {dayRows.map((r) => (
-                <li key={r.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">{r.label}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {r.isPersonal ? "Perso · " : ""}
-                      {r.kind === "MENSUEL" ? "Charge du mois · " : ""}
-                      {r.categoryLabel ? `${r.categoryLabel} · ` : ""}
-                      {r.otherMonth && r.months?.length ? `pour ${r.months.length > 1 ? `${r.months.length} mois` : monthName(r.months[0])} · ` : ""}
-                      {EXPENSE_SOURCE_LABEL[r.source]} · {format(new Date(r.createdAt), "HH:mm")}
-                    </div>
-                  </div>
-                  <span className="shrink-0 font-medium tabular-nums text-rose-600">
-                    −{dt(r.amount, 2)}
-                  </span>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate(r.id)}
-                    title="Supprimer"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <Button variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
-            Terminé
-          </Button>
-        </div>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

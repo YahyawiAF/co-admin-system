@@ -1,0 +1,282 @@
+<title>Journal Caisse</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: Journal with a « Caisse » band; click = side panel (fond, attendu, actions, mouvements). « Fermer la journée » = 3 steps: check-out, blind count with bill buttons, coffre. Switch Accueil | Propriétaire. */
+:root{
+  --bg:#f3f6fb; --card:#fff; --ink:#0f172a; --body:#475569; --hint:#64748b; --line:#e2e8f0;
+  --indigo:#4f46e5; --violet:#7c3aed; --soft:#eef2ff; --softink:#4338ca;
+  --rose:#e11d48; --rosesoft:#fff1f2; --amber:#b45309; --ambersoft:#fffbeb; --green:#15803d; --greensoft:#f0fdf4;
+  --cash:#0f766e; --cashsoft:#f0fdfa;
+  --shade:rgba(15,23,42,.45); --side:#0f172a;
+  --f:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b1020;--card:#151b2e;--ink:#f1f5f9;--body:#cbd5e1;--hint:#94a3b8;--line:#26304a;--soft:#1e1b4b;--softink:#c7d2fe;--rosesoft:#3b0a17;--ambersoft:#2a1d05;--amber:#fbbf24;--greensoft:#052e16;--green:#4ade80;--cash:#2dd4bf;--cashsoft:#042f2e;--shade:rgba(0,0,0,.6);--side:#060a16;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0b1020;--card:#151b2e;--ink:#f1f5f9;--body:#cbd5e1;--hint:#94a3b8;--line:#26304a;--soft:#1e1b4b;--softink:#c7d2fe;--rosesoft:#3b0a17;--ambersoft:#2a1d05;--amber:#fbbf24;--greensoft:#052e16;--green:#4ade80;--cash:#2dd4bf;--cashsoft:#042f2e;--shade:rgba(0,0,0,.6);--side:#060a16;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f);font-size:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 60px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+button:focus-visible{outline:3px solid var(--indigo);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.top{max-width:1280px;margin:0 auto 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.top h1{font-size:18px;margin:0}
+.top p{margin:2px 0 0;color:var(--hint);font-size:12px}
+.seg{display:inline-flex;background:var(--card);border-radius:999px;padding:4px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.seg button{padding:8px 16px;border-radius:999px;font-weight:700;font-size:13px;color:var(--hint);transition:background .2s,color .2s}
+.seg button[aria-pressed="true"]{background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff}
+.shell{max-width:1280px;margin:0 auto;display:grid;grid-template-columns:190px minmax(0,1fr);background:var(--card);border-radius:24px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+.side{background:var(--side);color:#cbd5e1;padding:18px 10px;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.side b{color:#fff;padding:0 10px 12px}
+.nav{padding:9px 10px;border-radius:12px}
+.nav.on{background:rgba(255,255,255,.1);color:#fff;font-weight:700}
+.main{padding:18px 20px;background:var(--bg);min-width:0;display:grid;gap:12px}
+.hdr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hdr h2{margin:0 auto 0 0;font-size:20px}
+.tb{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 13px;font-weight:700;font-size:13px;transition:background .2s}
+.tb:hover{background:var(--soft)}
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.st{background:var(--card);border-radius:16px;padding:10px 12px}
+.st .k{font-size:12px;color:var(--hint);font-weight:600}
+.st .v{font-size:20px;font-weight:800}
+.out{background:var(--card);border-radius:16px;padding:10px 12px;border:2px solid color-mix(in srgb,var(--rose) 25%,transparent);display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+.out b{color:var(--rose);font-size:18px}
+.qc{padding:6px 11px;border-radius:999px;background:var(--bg);font-weight:700;font-size:12px}
+
+/* Caisse band */
+.cband{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--card);border-radius:16px;padding:10px 12px;border:2px solid color-mix(in srgb,var(--cash) 30%,transparent);transition:border-color .3s,background .3s}
+.cband.closed{border-color:var(--line);background:var(--bg)}
+.cband .ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:var(--cashsoft);font-size:19px}
+.cband .t{font-weight:800}
+.cband .s{font-size:12px;color:var(--hint)}
+.cband .g{flex:1;min-width:150px}
+.cband .big{font-size:20px;font-weight:800;color:var(--cash)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:6px;animation:pulse 2s ease-in-out infinite}
+.closed .dot{background:var(--hint);animation:none}
+.btn{border-radius:999px;padding:10px 18px;font-weight:800;font-size:14px;white-space:nowrap;transition:transform .15s,box-shadow .2s,opacity .2s,background .2s}
+.btn:active{transform:scale(.97)}
+.btn.go{background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff;box-shadow:0 8px 22px -8px rgba(99,102,241,.8)}
+.btn.cash{background:var(--cash);color:#fff}
+.btn.out2{background:var(--soft);color:var(--softink)}
+.btn.ghost{background:var(--bg);color:var(--body)}
+.btn.big{padding:14px 24px;font-size:16px;width:100%}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.tbl{background:var(--card);border-radius:18px;padding:6px 12px}
+.tr{display:grid;grid-template-columns:1.4fr 1fr 1fr .8fr;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+.tr:last-child{border-bottom:0}
+.dim{color:var(--hint)}
+
+/* Side panel */
+.veil{position:fixed;inset:0;background:var(--shade);z-index:20;animation:fade .2s ease both;display:flex;justify-content:flex-end}
+.panel{background:var(--card);width:min(440px,100%);height:100%;display:flex;flex-direction:column;animation:slide .3s cubic-bezier(.2,.8,.2,1) both;padding-bottom:env(safe-area-inset-bottom,0px)}
+.ph{display:flex;align-items:center;gap:10px;padding:16px 18px 8px}
+.ph h3{margin:0;font-size:18px;flex:1}
+.x{width:36px;height:36px;border-radius:999px;background:var(--bg);font-size:15px}
+.pb{flex:1;overflow-y:auto;padding:4px 18px 18px;display:grid;gap:14px;align-content:start}
+.lbl{font-size:12px;font-weight:800;color:var(--hint);text-transform:uppercase;letter-spacing:.06em}
+.box{background:var(--bg);border-radius:18px;padding:12px 14px;display:grid;gap:6px}
+.eq{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+.term{background:var(--card);border-radius:10px;padding:5px 9px;font-weight:700}
+.term.minus{color:var(--rose)}
+.op{color:var(--hint);font-weight:800}
+.res{font-size:26px;font-weight:800;color:var(--cash)}
+.hide{font-size:13px;color:var(--hint);display:flex;gap:8px;align-items:center}
+.acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.act{border-radius:16px;padding:14px 10px;background:var(--bg);display:grid;justify-items:center;gap:4px;font-weight:700;font-size:13px;transition:background .2s,transform .15s}
+.act:hover{background:var(--soft)}
+.act:active{transform:scale(.96)}
+.act span{font-size:22px}
+.mv{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;animation:rise .25s ease both}
+.mv:last-child{border-bottom:0}
+.mv .m{flex:1}
+.mv .a{font-weight:800}
+.mv .a.in{color:var(--green)} .mv .a.out{color:var(--rose)}
+.pf{padding:12px 18px 16px;border-top:1px solid var(--line);display:grid;gap:8px}
+.amts{display:flex;gap:6px;flex-wrap:wrap}
+.amts button{padding:9px 14px;border-radius:999px;background:var(--bg);font-weight:800;transition:background .2s}
+.amts button[aria-pressed="true"]{background:var(--ink);color:var(--card)}
+
+/* Close flow */
+.steps{display:flex;gap:6px;padding:0 18px 6px}
+.steps i{flex:1;height:5px;border-radius:999px;background:var(--line);transition:background .3s}
+.steps i.on{background:linear-gradient(90deg,var(--indigo),var(--violet))}
+.stepv{display:grid;gap:14px;animation:rise .25s ease both}
+.denoms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dn{position:relative;border-radius:16px;padding:12px 8px 10px;background:var(--bg);display:grid;justify-items:center;gap:2px;transition:background .2s,transform .12s;border:2px solid transparent}
+.dn:active{transform:scale(.95)}
+.dn.has{border-color:var(--cash);background:var(--cashsoft)}
+.dn .v{font-size:18px;font-weight:800}
+.dn .n{font-size:12px;color:var(--hint);font-weight:700}
+.dn .minus{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:999px;background:var(--card);font-weight:800;font-size:14px;line-height:1}
+.dn.bill .v::after{content:" DT";font-size:12px;color:var(--hint)}
+.total{display:flex;justify-content:space-between;align-items:baseline;background:var(--ink);color:var(--card);border-radius:18px;padding:12px 16px}
+.total b{font-size:28px}
+.ecart{border-radius:18px;padding:14px;text-align:center;display:grid;gap:4px}
+.ecart.ok{background:var(--greensoft);color:var(--green)}
+.ecart.ko{background:var(--rosesoft);color:var(--rose)}
+.ecart b{font-size:28px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.chip{padding:8px 12px;border-radius:999px;background:var(--card);font-weight:700;font-size:13px;border:1px solid var(--line)}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--card)}
+.check{display:flex;align-items:center;gap:12px;background:var(--bg);border-radius:16px;padding:12px}
+.check .ic{font-size:24px}
+.check .g{flex:1}
+.note{max-width:1280px;margin:14px auto 0;font-size:12px;color:var(--hint);background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:10px 12px;display:grid;gap:4px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:11px 18px;border-radius:999px;font-weight:700;z-index:40;animation:up .25s ease both}
+@keyframes up{from{transform:translate(-50%,30px);opacity:0}}
+@keyframes fade{from{opacity:0}}
+@keyframes slide{from{transform:translateX(40px);opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@keyframes pulse{50%{opacity:.4}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (max-width:760px){.shell{grid-template-columns:minmax(0,1fr)}.side{display:none}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+
+<div class="top">
+  <div><h1>Journal · Caisse</h1><p>Maquette · chiffres d'exemple · tout est cliquable</p></div>
+  <div class="seg" role="group" aria-label="Qui regarde"><button aria-pressed="true" data-who="staff">Accueil</button><button aria-pressed="false" data-who="owner">Propriétaire</button></div>
+</div>
+
+<div class="shell">
+  <nav class="side"><b>Collabora Hub</b><span class="nav on">📒 Journal</span><span class="nav">👥 Membres</span><span class="nav">☕ Café</span><span class="nav">💰 Finance</span></nav>
+  <div class="main">
+    <div class="hdr"><h2>Mercredi 16 décembre</h2><button class="tb">⚡ Check-in</button><button class="tb">☕ Café</button><button class="tb">🧾 Dépense</button><button class="tb" data-open>💵 Caisse</button><button class="tb">⋯ Plus</button></div>
+    <div class="stats">
+      <div class="st"><div class="k">Présents</div><div class="v num" id="present">5</div></div>
+      <div class="st"><div class="k">Réservations</div><div class="v num">3</div></div>
+      <div class="st"><div class="k">Encaissé</div><div class="v num">216,5 DT</div></div>
+      <div class="st"><div class="k">Impayés</div><div class="v num">2</div></div>
+      <div class="st"><div class="k">Places libres</div><div class="v num">11</div></div>
+    </div>
+    <div class="out">Sorti aujourd'hui <b class="num">−22,5 DT</b><span class="qc">☕ + Lait 12</span><span class="qc">☕ + Eau 6</span></div>
+    <div class="cband" id="band"></div>
+    <div class="tbl">
+      <div class="tr"><span>Amine B.</span><span class="dim">09:12</span><span>Journée 12 DT</span><span class="dim">présent</span></div>
+      <div class="tr"><span>Sarra K.</span><span class="dim">10:05</span><span>4h 6 DT</span><span class="dim">présent</span></div>
+      <div class="tr"><span>Youssef M.</span><span class="dim">10:40</span><span>Abonnement</span><span class="dim">présent</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="note">
+  <b>Ce qui change</b>
+  <span>• Bande « Caisse » dans le Journal. Accueil : état + fond. Propriétaire : aussi le montant attendu.</span>
+  <span>• Panneau : ouvrir avec le fond (boutons), Dépense, Verser au coffre, Monnaie du coffre, Entrée / Sortie, mouvements du jour.</span>
+  <span>• « Fermer la journée » : 1. check-out des présents · 2. compter avec les billets (sans voir l'attendu) · 3. écart, puis garder pour demain / verser au coffre.</span>
+  <span>• Gardé : Finance › Caisse (historique, rouvrir), « C'était une dépense » sur l'écart, contrôle des dépenses non déclarées.</span>
+</div>
+
+<div id="layer"></div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const dt=n=>(Math.round(n*100)/100).toLocaleString('fr-FR')+' DT';
+let who='staff', open=true, closed=false, present=5;
+const S={fond:50,visites:120,abos:30,cafe:66.5,dep:22.5};
+let MV=[{t:'Verser au coffre',a:-100,k:'out',h:'14:10'},{t:'Lait (dépense)',a:-12,k:'out',h:'11:02'},{t:'Eau (dépense)',a:-6,k:'out',h:'10:20'},{t:'Sucre (dépense)',a:-4.5,k:'out',h:'09:40'}];
+const moves=()=>MV.filter(m=>!m.t.includes('dépense')).reduce((s,m)=>s+m.a,0);
+const expected=()=>S.fond+S.visites+S.abos+S.cafe-S.dep+moves();
+function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),2200)}
+
+function band(){
+  const b=$('#band');b.classList.toggle('closed',!open||closed);
+  if(closed){b.innerHTML=`<span class="ic">🔒</span><div class="g"><div class="t"><span class="dot"></span>Caisse fermée</div><div class="s">Compté 196,5 DT · gardé 50 DT pour demain</div></div><button class="btn ghost" data-open>Voir</button>`}
+  else if(!open){b.innerHTML=`<span class="ic">💵</span><div class="g"><div class="t"><span class="dot"></span>Caisse pas ouverte</div><div class="s">Hier : 50 DT gardés</div></div><button class="btn cash" data-openc>Ouvrir · 50 DT</button>`}
+  else b.innerHTML=`<span class="ic">💵</span><div class="g"><div class="t"><span class="dot"></span>Caisse ouverte · fond ${dt(S.fond)}</div><div class="s">${MV.length} mouvements aujourd'hui</div></div>
+    ${who==='owner'?`<div><div class="s">Attendu</div><div class="big num">${dt(expected())}</div></div>`:''}
+    <button class="btn out2" data-open>Caisse</button><button class="btn go" data-close>Fermer la journée</button>`;
+  $$('[data-open]').forEach(x=>x.onclick=panel);
+  $$('[data-close]').forEach(x=>x.onclick=()=>closeFlow(1));
+  $$('[data-openc]').forEach(x=>x.onclick=()=>{open=true;band();toast('Caisse ouverte · fond 50 DT')});
+}
+
+function layer(html,cls='panel'){const l=$('#layer');l.innerHTML=`<div class="veil"><div class="${cls}" role="dialog" aria-modal="true">${html}</div></div>`;
+  l.querySelector('.veil').onclick=e=>{if(e.target.classList.contains('veil'))l.innerHTML=''};
+  l.querySelectorAll('.x').forEach(b=>b.onclick=()=>l.innerHTML='');return l}
+
+function panel(){
+  const l=layer(`<div class="ph"><h3>💵 Caisse · mer. 16 déc</h3><button class="x" aria-label="Fermer">✕</button></div>
+  <div class="pb">
+    ${open?'':`<div class="box"><div class="lbl">Ouvrir · fond de caisse</div><div class="amts">${[0,20,50,100].map(a=>`<button aria-pressed="${a===50}">${a} DT</button>`).join('')}</div><div class="s dim">50 DT = gardé hier soir</div></div>`}
+    ${who==='owner'?`<div class="box"><div class="lbl">Attendu dans le tiroir</div>
+      <div class="eq"><span class="term">Fond ${S.fond}</span><span class="op">+</span><span class="term">Visites ${S.visites}</span><span class="op">+</span><span class="term">Abos ${S.abos}</span><span class="op">+</span><span class="term">Café ${String(S.cafe).replace('.',',')}</span><span class="op">−</span><span class="term minus">Dépenses ${String(S.dep).replace('.',',')}</span><span class="op">−</span><span class="term minus">Coffre ${-moves()}</span></div>
+      <div class="res num">= ${dt(expected())}</div></div>`:`<div class="box"><div class="hide">🙈 Le montant attendu s'affiche après le comptage.</div></div>`}
+    <div class="acts">
+      <button class="act" data-a="dep"><span>🧾</span>Dépense</button>
+      <button class="act" data-a="to"><span>🏦</span>Verser au coffre</button>
+      <button class="act" data-a="from"><span>🪙</span>Monnaie du coffre</button>
+      <button class="act" data-a="io"><span>↕️</span>Entrée / sortie</button>
+    </div>
+    <div class="lbl">Mouvements du jour</div>
+    <div id="mvs">${MV.map(m=>`<div class="mv"><span class="dim num">${m.h}</span><span class="m">${m.t}</span><span class="a num ${m.a<0?'out':'in'}">${m.a<0?'−':'+'}${dt(Math.abs(m.a))}</span></div>`).join('')}</div>
+  </div>
+  <div class="pf"><button class="btn go big" data-close>🌙 Fermer la journée</button></div>`);
+  l.querySelectorAll('.amts button').forEach(b=>b.onclick=()=>l.querySelectorAll('.amts button').forEach(x=>x.setAttribute('aria-pressed',x===b)));
+  l.querySelector('[data-a=to]').onclick=()=>amountSheet('Verser au coffre',-1,'🏦');
+  l.querySelector('[data-a=from]').onclick=()=>amountSheet('Monnaie du coffre',1,'🪙');
+  l.querySelector('[data-a=io]').onclick=()=>amountSheet('Sortie (remboursement…)',-1,'↕️');
+  l.querySelector('[data-a=dep]').onclick=()=>toast('Ouvre la fenêtre Dépense (déjà en ligne)');
+  l.querySelector('[data-close]').onclick=()=>closeFlow(1);
+}
+
+function amountSheet(title,sign,em){
+  let v=0;
+  const l=layer(`<div class="ph"><h3>${em} ${title}</h3><button class="x" aria-label="Fermer">✕</button></div>
+  <div class="pb"><div class="total"><span>Montant</span><b class="num" id="v">0 DT</b></div>
+  <div class="amts">${[10,20,50,100,200].map(a=>`<button data-v="${a}">+${a}</button>`).join('')}<button data-v="0">0</button></div></div>
+  <div class="pf"><button class="btn go big" id="ok" disabled>Valider</button></div>`);
+  l.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{v=+b.dataset.v?v+ +b.dataset.v:0;l.querySelector('#v').textContent=dt(v);l.querySelector('#ok').disabled=!v});
+  l.querySelector('#ok').onclick=()=>{MV.unshift({t:title,a:sign*v,k:'',h:'15:30'});toast(`${title} · ${dt(v)}`);band();panel()};
+}
+
+/* Fermer la journée: 1 check-out, 2 blind count, 3 écart + coffre */
+const DEN=[{v:50,bill:1},{v:20,bill:1},{v:10,bill:1},{v:5,bill:1},{v:2},{v:1},{v:0.5},{v:0.2},{v:0.1}];
+let cnt={};
+function closeFlow(step){
+  const head=`<div class="ph"><h3>🌙 Fermer la journée</h3><button class="x" aria-label="Fermer">✕</button></div><div class="steps">${[1,2,3].map(i=>`<i class="${i<=step?'on':''}"></i>`).join('')}</div>`;
+  if(step===1){
+    const l=layer(`${head}<div class="pb"><div class="stepv">
+      <div class="lbl">1 · Présents</div>
+      <div class="check"><span class="ic">👥</span><div class="g"><b>${present} encore présents</b><div class="dim">Check-out de tous et libérer les places</div></div></div>
+    </div></div><div class="pf"><button class="btn go big" id="n">${present?`Check-out des ${present}`:'Continuer'}</button><button class="btn ghost" id="skip">Garder ouverts, compter la caisse</button></div>`);
+    l.querySelector('#n').onclick=()=>{if(present){present=0;$('#present').textContent=0;toast('5 check-out ✓')}closeFlow(2)};
+    l.querySelector('#skip').onclick=()=>closeFlow(2);
+  }
+  if(step===2){
+    const total=()=>DEN.reduce((s,d)=>s+(cnt[d.v]||0)*d.v,0);
+    const l=layer(`${head}<div class="pb"><div class="stepv">
+      <div class="lbl">2 · Comptez le tiroir</div>
+      <div class="denoms">${DEN.map(d=>`<button class="dn ${d.bill?'bill':''}" data-d="${d.v}"><span class="v num">${String(d.v).replace('.',',')}</span><span class="n num" data-n="${d.v}">×0</span></button>`).join('')}</div>
+      <div class="total"><span>Compté</span><b class="num" id="tot">0 DT</b></div>
+      ${who==='staff'?'<div class="hide">🙈 L\'attendu s\'affiche après « Valider le compte ».</div>':`<div class="hide">Attendu (vous seul) : <b class="num">${dt(expected())}</b></div>`}
+    </div></div><div class="pf"><button class="btn go big" id="n" disabled>Valider le compte</button></div>`);
+    const draw=()=>{DEN.forEach(d=>{const b=l.querySelector(`[data-d="${d.v}"]`),n=cnt[d.v]||0;b.classList.toggle('has',n>0);b.querySelector('.n').textContent='×'+n;
+      let m=b.querySelector('.minus');if(n&&!m){m=document.createElement('span');m.className='minus';m.textContent='−';m.setAttribute('role','button');m.setAttribute('aria-label','Retirer');m.onclick=e=>{e.stopPropagation();cnt[d.v]--;draw()};b.append(m)}if(!n&&m)m.remove()});
+      l.querySelector('#tot').textContent=dt(total());l.querySelector('#n').disabled=!total()};
+    l.querySelectorAll('.dn').forEach(b=>b.onclick=()=>{cnt[b.dataset.d]=(cnt[b.dataset.d]||0)+1;draw()});
+    l.querySelector('#n').onclick=()=>closeFlow(3);
+    draw();
+  }
+  if(step===3){
+    const counted=DEN.reduce((s,d)=>s+(cnt[d.v]||0)*d.v,0), gap=Math.round((counted-expected())*100)/100;
+    let keep=50;
+    const l=layer(`${head}<div class="pb"><div class="stepv">
+      <div class="lbl">3 · Résultat</div>
+      <div class="ecart ${Math.abs(gap)<0.5?'ok':'ko'}"><span>${Math.abs(gap)<0.5?'Caisse juste ✓':gap<0?'Il manque':'En trop'}</span><b class="num">${Math.abs(gap)<0.5?dt(counted):dt(Math.abs(gap))}</b><span class="num">Compté ${dt(counted)} · attendu ${dt(expected())}</span>
+      ${Math.abs(gap)>=0.5?`<div class="chips" style="margin-top:6px">${gap<0?'<button class="chip">🧾 C\'était une dépense</button>':''}<button class="chip">✍️ Note</button><button class="chip">❓ Je ne sais pas</button></div>`:''}</div>
+      <div class="lbl">Garder pour demain</div>
+      <div class="amts" id="keep">${[0,20,50,100].map(a=>`<button data-k="${a}" aria-pressed="${a===keep}">${a} DT</button>`).join('')}</div>
+      <div class="box"><div class="eq"><span>Versé au coffre</span><b class="num" id="vc" style="margin-left:auto;color:var(--cash);font-size:18px"></b></div></div>
+    </div></div><div class="pf"><button class="btn go big" id="n">Fermer la caisse</button></div>`);
+    const draw=()=>{l.querySelector('#vc').textContent=dt(Math.max(0,counted-keep))};
+    l.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{keep=+b.dataset.k;l.querySelectorAll('[data-k]').forEach(x=>x.setAttribute('aria-pressed',x===b));draw()});
+    l.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{l.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+    l.querySelector('#n').onclick=()=>{closed=true;$('#layer').innerHTML='';band();toast('Journée fermée · '+dt(Math.max(0,counted-keep))+' au coffre')};
+    draw();
+  }
+}
+
+$$('.seg button').forEach(b=>b.onclick=()=>{who=b.dataset.who;$$('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));band()});
+$$('[data-open]').forEach(x=>x.onclick=panel);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#layer').innerHTML=''});
+band();
+</script>

@@ -108,6 +108,8 @@ import { JournalRelances } from "@/components/admin/JournalRelances";
 import { MemberLedgerDialog } from "@/components/admin/MemberLedgerDialog";
 import { JournalCommandesRail } from "@/components/admin/JournalCommandesRail";
 import { QuickExpenseDialog } from "@/components/admin/finance/QuickExpenseDialog";
+import { JournalExpenseCard } from "@/components/admin/JournalExpenseCard";
+import { JournalCaisseCard } from "@/components/admin/JournalCaisseCard";
 import { VisitorAvatar } from "@/components/visitor/MobileHeader";
 import { QuestSheet } from "@/components/visitor/quest/QuestSheet";
 import {
@@ -232,7 +234,8 @@ export default function JournalClient() {
     router.push(`/journal?date=${format(d, "yyyy-MM-dd")}`);
   };
 
-  const [endDayOpen, setEndDayOpen] = useState(false);
+  /** Bumped to start « Fermer la journée » (check-out, count, coffre) */
+  const [closeRequest, setCloseRequest] = useState(0);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -260,6 +263,7 @@ export default function JournalClient() {
   const [scanOpen, setScanOpen] = useState(false);
   const [occupancyOpen, setOccupancyOpen] = useState(false);
   const [expensesOpen, setExpensesOpen] = useState(false);
+  const openExpenses = useCallback(() => setExpensesOpen(true), []);
   const [caisseOpen, setCaisseOpen] = useState(false);
   const [focusSeatLabel, setFocusSeatLabel] = useState<string | null>(null);
   const [focusSpaceId, setFocusSpaceId] = useState<string | null>(null);
@@ -2082,33 +2086,14 @@ export default function JournalClient() {
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                disabled={!present || endOfDay.isPending}
-                onClick={() => setEndDayOpen(true)}
+                disabled={endOfDay.isPending}
+                onClick={() => setCloseRequest((n) => n + 1)}
               >
                 <Moon className="mr-2 h-4 w-4" />
                 Fin de journée
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <AlertDialog open={endDayOpen} onOpenChange={setEndDayOpen}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  Check-out de {present} présent{present !== 1 ? "s" : ""} ?
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  Toutes les sessions en cours seront clôturées et leurs places
-                  libérées sur le plan.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Annuler</AlertDialogCancel>
-                <AlertDialogAction onClick={() => endOfDay.mutate()}>
-                  Check-out tous
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
         </div>
       </div>
 
@@ -2239,6 +2224,14 @@ export default function JournalClient() {
             </div>
           </CardContent>
         </Card>
+        <JournalExpenseCard date={selectedDayKey} total={dayExpensesTotal} onOpen={openExpenses} />
+        <JournalCaisseCard
+          date={selectedDayKey}
+          present={present}
+          onCheckoutAll={() => endOfDay.mutateAsync()}
+          onExpense={openExpenses}
+          closeRequest={closeRequest}
+        />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
