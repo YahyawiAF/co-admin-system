@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BellRing, BellOff } from "lucide-react";
+import { Volume2, VolumeX } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { toast } from "sonner";
@@ -167,12 +167,13 @@ export function AdminAlerts({
           variant="ghost"
           size="icon"
           className="relative"
-          aria-label="Alertes"
+          aria-label="Son et notifications"
+          title="Son et notifications"
         >
           {active ? (
-            <BellRing className="h-5 w-5" />
+            <Volume2 className="h-5 w-5" />
           ) : (
-            <BellOff className="h-5 w-5 text-muted-foreground" />
+            <VolumeX className="h-5 w-5 text-muted-foreground" />
           )}
           {!pushOn && notificationsSupported() ? (
             <span className="admin-alerts-dot absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500" />
@@ -180,7 +181,7 @@ export function AdminAlerts({
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 space-y-3">
-        <p className="text-sm font-semibold">Alertes</p>
+        <p className="text-sm font-semibold">Son et notifications</p>
         <p className="text-xs text-muted-foreground">
           Commande café, réservation, demande d’entrée, message.
         </p>

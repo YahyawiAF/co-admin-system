@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bell, Check, X } from "lucide-react";
+import { Check, DoorOpen, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -401,10 +401,10 @@ export function VisitRequestBell() {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="relative">
-            <Bell className="h-5 w-5" />
+          <Button variant="ghost" size="icon" className="relative" title="Demandes d’entrée" aria-label="Demandes d’entrée">
+            <DoorOpen className="h-5 w-5" />
             {bellCount > 0 ? (
-              <Badge className="absolute -right-1 -top-1 h-5 min-w-5 justify-center rounded-full px-1 text-[10px]">
+              <Badge className="absolute -right-1 -top-1 h-5 min-w-5 justify-center rounded-full border-2 border-card bg-rose-600 px-1 text-[10px] text-white hover:bg-rose-600">
                 {bellCount}
               </Badge>
             ) : null}

@@ -38,7 +38,7 @@ const monthName = (key: string) => format(new Date(`${key}-15T12:00:00`), "MMMM"
 export function useExpenseSuggestions(enabled = true) {
   return useQuery({
     queryKey: ["expense-suggestions"],
-    queryFn: () => dailyExpensesApi.suggestions(),
+    queryFn: () => dailyExpensesApi.suggestions().then((d) => (Array.isArray(d) ? d : [])),
     enabled,
     staleTime: 60_000,
   });
@@ -190,7 +190,7 @@ export function QuickExpenseDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent phoneSheet className="overflow-y-auto overscroll-contain sm:max-w-xl max-sm:p-4">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
             {cat ? (
@@ -216,7 +216,7 @@ export function QuickExpenseDialog({
             {recents.length ? (
               <div className="space-y-2">
                 <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Récents</div>
-                <div className="flex gap-2 overflow-x-auto pb-1">
+                <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
                   {recents.map((s) => {
                     const c = categoryOf(cats, s.category);
                     return (

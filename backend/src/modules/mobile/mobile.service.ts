@@ -6295,59 +6295,125 @@ export class MobileService {
     });
   }
 
-  async listStaffInbox() {
-    const rows = await this.prisma.staffMessage.findMany({
-      include: {
-        toMember: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            phone: true,
-            visitorNumber: true,
-            avatarUrl: true,
-          },
+  /**
+   * Admin « Messages »: people present now (even without a message yet) + unread conversations;
+   * `q` searches every member of the organization instead (name, phone or #).
+   */
+  async listStaffInbox(q?: string, organizationId?: string) {
+    const memberSelect = {
+      id: true,
+      firstName: true,
+      lastName: true,
+      phone: true,
+      visitorNumber: true,
+      avatarUrl: true,
+      createdAt: true,
+    } as const;
+    type M = { id: string; firstName: string | null; lastName: string | null; phone: string | null; visitorNumber: number | null; avatarUrl: string | null; createdAt: Date };
+    const query = q?.trim() ?? '';
+
+    let members: M[];
+    if (query.length >= 2) {
+      const num = /^#?\d+$/.test(query) ? Number(query.replace('#', '')) : null;
+      members = await this.prisma.member.findMany({
+        where: {
+          ...(organizationId ? { organizationId } : {}),
+          OR: [
+            { firstName: { contains: query, mode: 'insensitive' } },
+            { lastName: { contains: query, mode: 'insensitive' } },
+            { phone: { contains: query.replace(/\s+/g, '') } },
+            ...(num != null ? [{ visitorNumber: num }] : []),
+          ],
         },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    });
-    const seen = new Set<string>();
-    const inbox: Array<{
-      id: string;
-      memberId: string;
-      text: string;
-      createdAt: Date;
-      direction: string;
-      unread: boolean;
-      memberName: string;
-      visitorNumber: number | null;
-      phone: string | null;
-      avatarUrl: string | null;
-    }> = [];
-    for (const m of rows) {
-      if (seen.has(m.toMemberId)) continue;
-      seen.add(m.toMemberId);
-      inbox.push({
-        id: m.id,
-        memberId: m.toMemberId,
-        text: m.text,
-        createdAt: m.createdAt,
-        direction: m.direction,
-        unread: m.direction === 'TO_STAFF' && !m.readAt,
-        memberName:
-          [m.toMember.firstName, m.toMember.lastName]
-            .filter(Boolean)
-            .join(' ') ||
-          m.toMember.firstName ||
-          'Visiteur',
-        visitorNumber: m.toMember.visitorNumber,
-        phone: m.toMember.phone,
-        avatarUrl: m.toMember.avatarUrl,
+        select: memberSelect,
+        orderBy: { updatedAt: 'desc' },
+        take: 20,
       });
-      if (inbox.length >= 40) break;
+    } else {
+      const since = new Date(Date.now() - 24 * 3600_000);
+      const [open, unread] = await Promise.all([
+        this.prisma.journal.findMany({
+          where: {
+            isReservation: false,
+            leaveTime: null,
+            registredTime: { gte: since },
+            memberID: { not: null },
+            ...(organizationId ? { members: { organizationId } } : {}),
+          },
+          select: { members: { select: memberSelect } },
+          orderBy: { registredTime: 'desc' },
+        }),
+        this.prisma.staffMessage.findMany({
+          where: {
+            direction: 'TO_STAFF',
+            readAt: null,
+            ...(organizationId ? { toMember: { organizationId } } : {}),
+          },
+          select: { toMember: { select: memberSelect } },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+        }),
+      ]);
+      const byId = new Map<string, M>();
+      for (const row of [...unread.map((u) => u.toMember), ...open.map((j) => j.members)]) {
+        if (row && !byId.has(row.id)) byId.set(row.id, row);
+      }
+      members = [...byId.values()];
     }
-    return inbox;
+    if (!members.length) return [];
+
+    const ids = members.map((m) => m.id);
+    const [lastMessages, unreadRows, presentRows] = await Promise.all([
+      this.prisma.staffMessage.findMany({
+        where: { toMemberId: { in: ids } },
+        orderBy: { createdAt: 'desc' },
+        distinct: ['toMemberId'],
+      }),
+      this.prisma.staffMessage.findMany({
+        where: { toMemberId: { in: ids }, direction: 'TO_STAFF', readAt: null },
+        select: { toMemberId: true },
+        distinct: ['toMemberId'],
+      }),
+      this.prisma.journal.findMany({
+        where: {
+          memberID: { in: ids },
+          isReservation: false,
+          leaveTime: null,
+          registredTime: { gte: new Date(Date.now() - 24 * 3600_000) },
+        },
+        select: { memberID: true },
+      }),
+    ]);
+    const last = new Map(lastMessages.map((m) => [m.toMemberId, m]));
+    const unreadIds = new Set(unreadRows.map((r) => r.toMemberId));
+    const presentIds = new Set(presentRows.map((r) => r.memberID));
+
+    return members
+      .map((mb) => {
+        const msg = last.get(mb.id);
+        return {
+          id: msg?.id ?? `member-${mb.id}`,
+          memberId: mb.id,
+          text: msg?.text ?? '',
+          createdAt: msg?.createdAt ?? mb.createdAt,
+          direction: msg?.direction ?? null,
+          unread: unreadIds.has(mb.id),
+          present: presentIds.has(mb.id),
+          memberName: [mb.firstName, mb.lastName].filter(Boolean).join(' ') || 'Visiteur',
+          visitorNumber: mb.visitorNumber,
+          phone: mb.phone,
+          avatarUrl: mb.avatarUrl,
+        };
+      })
+      .sort(
+        (a, b) =>
+          Number(b.unread) - Number(a.unread) ||
+          (msgTime(b) - msgTime(a)),
+      );
+
+    function msgTime(x: { createdAt: Date; text: string }) {
+      return x.text ? new Date(x.createdAt).getTime() : 0;
+    }
   }
 
   async markStaffThreadRead(memberId: string, as: 'member' | 'staff') {

@@ -517,8 +517,8 @@ export class MobileController {
   }
 
   @Get('admin/staff-inbox')
-  staffInbox() {
-    return this.mobileService.listStaffInbox();
+  staffInbox(@Query('q') q?: string, @Query('organizationId') organizationId?: string) {
+    return this.mobileService.listStaffInbox(q, organizationId);
   }
 
   @Patch('staff-thread/:memberId/read')

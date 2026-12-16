@@ -7,6 +7,11 @@ const nextConfig = {
     config.module.noParse = prev ? [].concat(prev, extra) : extra;
     return config;
   },
+  // Photos: the API answers /img/<hash> links (backend common/inline-images.ts); same origin for <img> and canvas
+  async rewrites() {
+    const api = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+    return [{ source: "/img/:file", destination: `${api}/img/:file` }];
+  },
   async headers() {
     return [
       {
