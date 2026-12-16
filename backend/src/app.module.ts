@@ -1,3 +1,4 @@
+import { InlineImagesController } from '../common/inline-images';
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common'; // Importez MiddlewareConsumer et NestModule
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -93,7 +94,7 @@ import { DeskTasksModule } from './modules/desk-tasks/desk-tasks.module';
     StaffModule,
     DeskTasksModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, InlineImagesController],
   providers: [AppService, PrismaService],
 })
 export class AppModule implements NestModule {

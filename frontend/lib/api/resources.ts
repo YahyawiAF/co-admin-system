@@ -2277,8 +2277,12 @@ export const mobileApi = {
       { skipAuth: true },
     );
   },
-  staffInbox() {
-    return http.get<StaffMessage[]>("/mobile/admin/staff-inbox");
+  /** Present people + unread conversations; `q` searches every member (name, phone, #). */
+  staffInbox(params: { q?: string; organizationId?: string | null } = {}) {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.organizationId) qs.set("organizationId", params.organizationId);
+    return http.get<StaffMessage[]>(`/mobile/admin/staff-inbox${qs.size ? `?${qs}` : ""}`);
   },
   markStaffThreadRead(memberId: string, as: "member" | "staff" = "member") {
     return http.patch<{ ok: boolean }>(

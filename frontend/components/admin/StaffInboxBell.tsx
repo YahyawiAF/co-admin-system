@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, MessageSquare, Send } from "lucide-react";
+import { ChevronLeft, MessageSquare, Search, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +12,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useAdminOrg } from "@/lib/admin-org-context";
 import { VisitorAvatar } from "@/components/visitor/MobileHeader";
 import { mobileApi } from "@/lib/api/resources";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
@@ -27,12 +29,23 @@ export function StaffInboxBell() {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<StaffMessage | null>(null);
   const [reply, setReply] = useState("");
+  const [search, setSearch] = useState("");
+  const q = useDeferredValue(search.trim());
+  const { organizationId } = useAdminOrg();
 
+  // New messages arrive live (socket below); the poll is only a safety net
   const { data: inbox = [] } = useQuery({
-    queryKey: ["staff-inbox"],
-    queryFn: () => mobileApi.staffInbox(),
-    refetchInterval: 8000,
+    queryKey: ["staff-inbox", organizationId],
+    queryFn: () => mobileApi.staffInbox({ organizationId }),
+    refetchInterval: 60_000,
   });
+  const { data: found = [], isFetching: searching } = useQuery({
+    queryKey: ["staff-inbox", organizationId, "search", q],
+    queryFn: () => mobileApi.staffInbox({ organizationId, q }),
+    enabled: open && q.length >= 2,
+    staleTime: 30_000,
+  });
+  const list = q.length >= 2 ? found : inbox;
 
   const memberId = active?.memberId || "";
   const { data: thread = [] } = useQuery({
@@ -97,6 +110,7 @@ export function StaffInboxBell() {
         aria-label="Messages"
         onClick={() => {
           // Computer: first conversation open beside the list. Phone: the list first.
+          setSearch("");
           setActive(window.matchMedia("(min-width: 768px)").matches ? inbox[0] || null : null);
           setOpen(true);
         }}
@@ -135,14 +149,36 @@ export function StaffInboxBell() {
           <div className="grid min-h-0 flex-1 md:grid-cols-[220px_minmax(0,1fr)]">
             {/* Phones: list OR conversation; computer: both side by side */}
             <aside className={cn("min-h-0 overflow-y-auto bg-muted/30 p-2 md:border-r", active && "max-md:hidden")}>
-              {inbox.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center gap-2 py-12 text-center">
+              <div className="relative mb-2">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Chercher un membre"
+                  aria-label="Chercher un membre (nom, téléphone ou #)"
+                  className="h-10 rounded-full bg-background pl-9 pr-9 text-base sm:text-sm"
+                />
+                {search ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-muted"
+                    aria-label="Effacer la recherche"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
+              {list.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
                   <MessageSquare className="h-8 w-8 text-muted-foreground/40" />
-                  <p className="text-sm font-semibold text-muted-foreground">Aucun message</p>
+                  <p className="text-sm font-semibold text-muted-foreground">
+                    {q.length >= 2 ? (searching ? "Recherche…" : "Personne trouvé") : "Personne présent"}
+                  </p>
                 </div>
               ) : (
                 <ul className="space-y-1">
-                  {inbox.map((m, i) => {
+                  {list.map((m, i) => {
                     const selected = m.memberId === memberId;
                     return (
                       <li
@@ -165,13 +201,20 @@ export function StaffInboxBell() {
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-2">
                               <span className={cn("truncate text-sm", m.unread ? "font-bold" : "font-medium")}>{name(m)}</span>
-                              <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                                {format(new Date(m.createdAt), isToday(new Date(m.createdAt)) ? "HH:mm" : "d MMM", { locale: fr })}
-                              </span>
+                              {m.present ? (
+                                <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                                  Présent
+                                </span>
+                              ) : null}
+                              {m.text ? (
+                                <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                                  {format(new Date(m.createdAt), isToday(new Date(m.createdAt)) ? "HH:mm" : "d MMM", { locale: fr })}
+                                </span>
+                              ) : null}
                             </span>
                             <span className="flex items-center gap-2">
                               <span className={cn("min-w-0 flex-1 truncate text-xs", m.unread ? "font-semibold text-foreground" : "text-muted-foreground")}>
-                                {m.text || "—"}
+                                {m.text || "Écrire un message"}
                               </span>
                               {m.unread ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-600" aria-label="Non lu" /> : null}
                             </span>

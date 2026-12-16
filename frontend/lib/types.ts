@@ -1330,6 +1330,8 @@ export interface StaffMessage {
   phone?: string | null;
   avatarUrl?: string | null;
   unread?: boolean;
+  /** Checked in right now (admin « Messages ») */
+  present?: boolean;
 }
 
 export interface MemberInsights {
