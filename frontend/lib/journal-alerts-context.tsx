@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -39,7 +40,22 @@ type Ctx = {
   actionsRef: MutableRefObject<JournalAlertsActions>;
   open: boolean;
   setOpen: (v: boolean) => void;
+  /** Reminder id → hidden until (ms) */
+  snoozed: Record<string, number>;
+  snooze: (id: string, until: number) => void;
 };
+
+const SNOOZE_KEY = "journal-rappels-snooze";
+
+// shortcut: snooze is kept per browser (localStorage), move it to the server if several people share the desk.
+function readSnoozed(): Record<string, number> {
+  try {
+    const all = JSON.parse(localStorage.getItem(SNOOZE_KEY) || "{}") as Record<string, number>;
+    return Object.fromEntries(Object.entries(all).filter(([, until]) => until > Date.now()));
+  } catch {
+    return {};
+  }
+}
 
 const JournalAlertsContext = createContext<Ctx | null>(null);
 
@@ -47,10 +63,25 @@ export function JournalAlertsProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<JournalAlertsData | null>(null);
   const [open, setOpen] = useState(false);
   const actionsRef = useRef<JournalAlertsActions>({});
+  const [snoozed, setSnoozed] = useState<Record<string, number>>({});
+
+  useEffect(() => setSnoozed(readSnoozed()), []);
+
+  const snooze = useCallback((id: string, until: number) => {
+    setSnoozed((prev) => {
+      const next = { ...prev, [id]: until };
+      try {
+        localStorage.setItem(SNOOZE_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
 
   const value = useMemo(
-    () => ({ data, setData, actionsRef, open, setOpen }),
-    [data, open],
+    () => ({ data, setData, actionsRef, open, setOpen, snoozed, snooze }),
+    [data, open, snoozed, snooze],
   );
 
   return (

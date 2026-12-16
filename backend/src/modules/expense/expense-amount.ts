@@ -130,3 +130,45 @@ export function expensesInPeriod(rows: Array<Attributable & Parameters<typeof ex
   }
   return Math.round(total * 100) / 100;
 }
+
+export type DueBill = {
+  id: string;
+  name: string;
+  amount: number;
+  dueDate: string;
+  /** yyyy-MM the charge is for (pay it with this forMonth) */
+  forMonth: string;
+  /** Days until due: negative = late, 0 = today */
+  days: number;
+};
+
+type ChargeLine = { id: string; name: string; amount: number; dueDate?: string | null; status: string };
+
+/**
+ * Unpaid monthly charges for the Journal: due within 3 days or late. Last month's
+ * unpaid ones stay late (the Finance month view forgets them on the 1st), unless
+ * the charge was created after that due date.
+ */
+export function pickDueBills(
+  months: { forMonth: string; recurring: ChargeLine[] }[],
+  createdAt: Map<string, Date>,
+  today: Date,
+): DueBill[] {
+  const day = (key: string) => {
+    const [y, m, d] = key.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  };
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return months
+    .flatMap(({ forMonth, recurring }) =>
+      recurring.flatMap((c) => {
+        if (c.status === 'paid' || !c.dueDate) return [];
+        const due = day(c.dueDate);
+        const created = createdAt.get(c.id);
+        if (created && created > new Date(due.getTime() + 86_400_000)) return [];
+        const days = Math.round((due.getTime() - start.getTime()) / 86_400_000);
+        return days <= 3 ? [{ id: c.id, name: c.name, amount: c.amount, dueDate: c.dueDate, forMonth, days }] : [];
+      }),
+    )
+    .sort((a, b) => a.days - b.days);
+}

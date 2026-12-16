@@ -9,6 +9,7 @@ export function invalidateMoney(queryClient: QueryClient) {
     "expenses",
     "expenses-day",
     "expenses-month",
+    "expenses-due",
     "expense-suggestions",
     "analytics-finance-days",
     "analytics-finance-year",

@@ -54,6 +54,12 @@ export class ExpensesController {
     );
   }
 
+  @Get('due')
+  @ApiOperation({ summary: 'Monthly charges late or due within 3 days (Journal reminders)' })
+  async due() {
+    return this.expensesService.dueBills();
+  }
+
   @Get('categories')
   @ApiOperation({ summary: 'Expense categories in order (archived included)' })
   async categories() {

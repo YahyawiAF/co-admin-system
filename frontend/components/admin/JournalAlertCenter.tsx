@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { format } from "date-fns";
@@ -9,9 +11,13 @@ import {
   AlarmClock,
   Bell,
   CalendarClock,
+  ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CreditCard,
+  MoreHorizontal,
   PackageX,
+  Receipt,
   TimerOff,
   Wallet,
 } from "lucide-react";
@@ -46,6 +52,11 @@ import {
   subscriptionExpiryLabel,
 } from "@/lib/subscription-utils";
 import { useJournalAlerts } from "@/lib/journal-alerts-context";
+import { dailyExpensesApi, type DueBill } from "@/lib/api/resources";
+import { useStaffAccess } from "@/lib/staff-access";
+import { isSoundOn } from "@/lib/admin-alerts";
+import { playNotifySound } from "@/lib/visitor-notify";
+import { PayChargeDialog } from "@/components/admin/finance/FinanceExpensesTab";
 import { cn } from "@/lib/utils";
 
 export type JournalAlertItem = {
@@ -63,14 +74,48 @@ export type JournalAlertItem = {
     | "payment_remind_today"
     | "payment_remind_tomorrow"
     | "payment_remind_overdue"
-    | "stock_out";
+    | "stock_out"
+    | "bill_late"
+    | "bill_today"
+    | "bill_soon";
   title: string;
   detail: string;
   severity: "urgent" | "warning" | "info";
   journalId?: string;
   memberId?: string;
   abonnementId?: string;
+  bill?: DueBill;
 };
+
+const BILL_KINDS: JournalAlertItem["kind"][] = ["bill_late", "bill_today", "bill_soon"];
+
+/** Monthly charges late or due within 3 days (owners only: staff cannot open Finance). */
+export function useDueBills() {
+  const { canOpen } = useStaffAccess();
+  const { data } = useQuery({
+    queryKey: ["expenses-due"],
+    queryFn: () => dailyExpensesApi.due(),
+    enabled: canOpen("/finance"),
+    staleTime: 5 * 60_000,
+    refetchInterval: 15 * 60_000,
+  });
+  return data ?? [];
+}
+
+function billAlerts(bills: DueBill[]): JournalAlertItem[] {
+  const thisMonth = format(new Date(), "yyyy-MM");
+  return bills.map((b) => ({
+    id: `bill-${b.id}-${b.forMonth}`,
+    kind: b.days < 0 ? "bill_late" : b.days === 0 ? "bill_today" : "bill_soon",
+    // Last month's unpaid bill: say which month, or it looks like a duplicate
+    title: b.forMonth === thisMonth ? b.name : `${b.name} · ${format(new Date(`${b.forMonth}-15T12:00:00`), "MMMM", { locale: fr })}`,
+    detail: `${formatDt(b.amount)} · ${
+      b.days < 0 ? `en retard ${-b.days} j` : b.days === 0 ? "aujourd'hui" : `le ${Number(b.dueDate.slice(8))}`
+    }`,
+    severity: b.days <= 0 ? "urgent" : "warning",
+    bill: b,
+  }));
+}
 
 type BuildInput = {
   rows: Journal[];
@@ -299,15 +344,20 @@ const KIND_LABEL: Record<JournalAlertItem["kind"], string> = {
   payment_remind_tomorrow: "Relance demain",
   payment_remind_overdue: "Relance en retard",
   stock_out: "Rupture",
+  bill_late: "Facture en retard",
+  bill_today: "Facture auj.",
+  bill_soon: "Facture bientôt",
 };
 
 function useJournalAlertData() {
-  const { data } = useJournalAlerts();
+  const { data, snoozed } = useJournalAlerts();
+  const bills = useDueBills();
 
   const alerts = useMemo(() => {
-    if (!data) return [];
-    return buildJournalAlerts(data);
-  }, [data]);
+    const all = [...billAlerts(bills), ...(data ? buildJournalAlerts(data) : [])];
+    const now = Date.now();
+    return all.filter((a) => !(snoozed[a.id] > now));
+  }, [data, bills, snoozed]);
 
   const counts = useMemo(() => {
     const session = alerts.filter((a) =>
@@ -333,6 +383,9 @@ function useJournalAlertData() {
 }
 
 function AlertIcon({ kind }: { kind: JournalAlertItem["kind"] }) {
+  if (kind.startsWith("bill")) {
+    return <Receipt className="h-4 w-4 text-rose-700" />;
+  }
   if (kind === "overstay") {
     return <TimerOff className="h-4 w-4 text-amber-700" />;
   }
@@ -391,6 +444,11 @@ function useHandleAlertItem() {
       setOpen(false);
       return;
     }
+    if (item.bill) {
+      router.push("/finance?tab=depenses");
+      setOpen(false);
+      return;
+    }
     if (item.kind === "stock_out") {
       router.push("/products?tab=stock");
       setOpen(false);
@@ -445,9 +503,10 @@ const STRIP_GROUPS: {
   icon: typeof Wallet;
   kinds: JournalAlertItem["kind"][];
 }[] = [
+  { id: "payer", label: "À payer", icon: Receipt, kinds: BILL_KINDS },
   {
     id: "argent",
-    label: "Argent",
+    label: "À encaisser",
     icon: Wallet,
     kinds: ["overtime_unpaid", "payment_remind_today", "payment_remind_tomorrow", "payment_remind_overdue"],
   },
@@ -461,119 +520,304 @@ const STRIP_GROUPS: {
   { id: "demain", label: "Demain", icon: CalendarClock, kinds: ["reservation_tomorrow"] },
 ];
 
+type Level = "late" | "today" | "soon";
+
+/** En retard / Aujourd'hui / 3 jours, per kind. */
+const LEVEL: Record<JournalAlertItem["kind"], Level> = {
+  overstay: "late",
+  overtime_unpaid: "late",
+  payment_remind_overdue: "late",
+  sub_expired: "late",
+  bill_late: "late",
+  session_ending: "today",
+  tier_change_soon: "today",
+  leaving_soon: "today",
+  sub_today: "today",
+  payment_remind_today: "today",
+  bill_today: "today",
+  stock_out: "today",
+  sub_expiring: "soon",
+  payment_remind_tomorrow: "soon",
+  reservation_tomorrow: "soon",
+  bill_soon: "soon",
+};
+
+const LEVELS: { id: Level; label: string; dot: string }[] = [
+  { id: "late", label: "En retard", dot: "bg-rose-500" },
+  { id: "today", label: "Aujourd'hui", dot: "bg-violet-500" },
+  { id: "soon", label: "3 jours", dot: "bg-slate-400" },
+];
+
 const ACTION_LABEL: Partial<Record<JournalAlertItem["kind"], string>> = {
   overtime_unpaid: "Encaisser",
   payment_remind_today: "Relancer",
   payment_remind_tomorrow: "Relancer",
   payment_remind_overdue: "Relancer",
+  bill_late: "Payer",
+  bill_today: "Payer",
+  bill_soon: "Payer",
   overstay: "Voir",
 };
 
-const STRIP_MAX = 6;
+const STRIP_PER_PAGE = 6;
 
-/** Journal strip: client alerts by type (tabs), each with its action button. */
+function startOfDayIn(days: number) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + days);
+  return d.getTime();
+}
+
+const SNOOZE_CHOICES = [
+  { label: "Demain", until: () => startOfDayIn(1) },
+  { label: "Dans 3 j", until: () => startOfDayIn(3) },
+  // Next Monday (a week later when today is Monday)
+  { label: "Lundi", until: () => startOfDayIn(((8 - new Date().getDay()) % 7) || 7) },
+];
+
+function SnoozeDialog({ item, onClose }: { item: JournalAlertItem | null; onClose: () => void }) {
+  const { snooze } = useJournalAlerts();
+  return (
+    <Dialog open={!!item} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-sm">
+        <div className="bg-gradient-to-br from-indigo-600 to-violet-600 px-5 py-4 text-white">
+          <p className="text-[11px] font-bold uppercase tracking-wide opacity-80">Reporter</p>
+          <DialogTitle className="mt-1 text-lg font-extrabold">{item?.title}</DialogTitle>
+          <p className="mt-1 truncate text-sm opacity-90">{item?.detail}</p>
+        </div>
+        <div className="grid grid-cols-3 gap-2 p-4">
+          {SNOOZE_CHOICES.map((c) => (
+            <Button
+              key={c.label}
+              variant="outline"
+              className="h-14 rounded-2xl text-sm font-bold"
+              onClick={() => {
+                if (item) {
+                  snooze(item.id, c.until());
+                  toast.success(`${item.title} · reporté (${c.label.toLowerCase()})`);
+                }
+                onClose();
+              }}
+            >
+              {c.label}
+            </Button>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Journal « Rappels » band: late bar, levels, tabs by type, one action per card. */
 export function JournalAlertStrip() {
   const { setOpen } = useJournalAlerts();
   const { alerts } = useJournalAlertData();
   const handleItem = useHandleAlertItem();
   const [tab, setTab] = useState("all");
+  const [level, setLevel] = useState<Level | null>(null);
+  const [page, setPage] = useState(1);
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [paying, setPaying] = useState<DueBill | null>(null);
+  const [snoozing, setSnoozing] = useState<JournalAlertItem | null>(null);
 
-  const clientAlerts = useMemo(() => alerts.filter((a) => a.kind !== "stock_out"), [alerts]);
+  const clientAlerts = useMemo(
+    () =>
+      alerts
+        .filter((a) => a.kind !== "stock_out")
+        .sort((a, b) => LEVELS.findIndex((l) => l.id === LEVEL[a.kind]) - LEVELS.findIndex((l) => l.id === LEVEL[b.kind])),
+    [alerts],
+  );
+  const lateBills = clientAlerts.filter((a) => a.kind === "bill_late");
+
+  // Ding once when the Journal opens with a late bill (owner's choice, 15 Dec 2026)
+  const dinged = useRef(false);
+  useEffect(() => {
+    if (dinged.current || !lateBills.length) return;
+    dinged.current = true;
+    if (isSoundOn()) playNotifySound("alert");
+  }, [lateBills.length]);
+
   if (!clientAlerts.length) return null;
 
+  const act = (item: JournalAlertItem) => (item.bill ? setPaying(item.bill) : handleItem(item));
   const inGroup = (id: string) =>
     id === "all"
       ? clientAlerts
       : clientAlerts.filter((a) => STRIP_GROUPS.find((g) => g.id === id)!.kinds.includes(a.kind));
-  const shown = inGroup(tab);
   const tabs = [{ id: "all", label: "Tout", icon: Bell }, ...STRIP_GROUPS].filter(
     (g) => g.id === "all" || g.id === tab || inGroup(g.id).length
   );
+  const filtered = inGroup(tab).filter((a) => !level || LEVEL[a.kind] === level);
+  const lastPage = Math.max(1, Math.ceil(filtered.length / STRIP_PER_PAGE));
+  const current = Math.min(page, lastPage);
+  const shown = filtered.slice((current - 1) * STRIP_PER_PAGE, current * STRIP_PER_PAGE);
+  const lateItems = clientAlerts.filter((a) => LEVEL[a.kind] === "late");
+  const top = lateBills[0] ?? lateItems[0];
+  const count = (l: Level) => clientAlerts.filter((a) => LEVEL[a.kind] === l).length;
+  const pick = (fn: () => void) => {
+    fn();
+    setPage(1);
+  };
 
   return (
-    <section className="min-w-0 rounded-xl border bg-card p-4 shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-sm font-bold">
-          <Bell className="h-4 w-4 text-amber-500" />
-          À faire maintenant
-        </p>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-8 gap-1 text-primary"
-          onClick={() => setOpen(true)}
-        >
-          Tout voir
-          <ChevronRight className="h-4 w-4" />
-        </Button>
-      </div>
-      <div className="-mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
-        {tabs.map((g) => {
-          const on = tab === g.id;
-          const Icon = g.icon;
-          return (
-            <button
-              key={g.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => setTab(g.id)}
-              className={cn(
-                "flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors duration-200",
-                on ? "border-primary bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:border-primary/40"
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {g.label}
-              <span className="tabular-nums opacity-70">{inGroup(g.id).length}</span>
-            </button>
-          );
-        })}
-      </div>
-      <ul key={tab} className="mt-2 space-y-1.5">
-        {shown.slice(0, STRIP_MAX).map((item, i) => (
-          <li
-            key={item.id}
-            style={{ animationDelay: `${i * 30}ms` }}
-            className="animate-in fade-in-0 slide-in-from-top-1 fill-mode-both duration-200 motion-reduce:animate-none"
-          >
-            <div
-              className={cn(
-                "flex items-center gap-3 rounded-lg border border-l-4 px-3 py-1.5",
-                item.severity === "urgent"
-                  ? "border-l-rose-500"
-                  : item.severity === "warning"
-                    ? "border-l-amber-400"
-                    : "border-l-sky-400"
-              )}
-            >
-              <AlertIcon kind={item.kind} />
-              <p className="min-w-0 flex-1 truncate text-sm">
-                <span className="font-semibold">{item.title}</span>{" "}
-                <span className="text-muted-foreground">· {item.detail}</span>
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 shrink-0 px-3 text-xs"
-                onClick={() => handleItem(item)}
-              >
-                {ACTION_LABEL[item.kind] ?? "Voir"}
-              </Button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {shown.length > STRIP_MAX ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="mt-2 w-full text-center text-xs text-muted-foreground hover:text-foreground"
-        >
-          +{shown.length - STRIP_MAX} autres · Tout voir
-        </button>
+    <section className="min-w-0 space-y-3 rounded-3xl border bg-card p-3 shadow-sm sm:p-4">
+      {top ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-gradient-to-br from-rose-600 to-rose-700 px-4 py-3 text-white animate-in fade-in-0 slide-in-from-top-1 duration-300 motion-reduce:animate-none">
+          <span className="shrink-0 [&_svg]:h-5 [&_svg]:w-5 [&_svg]:text-white">
+            <AlertIcon kind={top.kind} />
+          </span>
+          <div className="min-w-0 flex-1 basis-[calc(100%-2.75rem)] sm:basis-0">
+            <p className="truncate font-extrabold">
+              {top.title} · {top.detail}
+            </p>
+            {lateItems.length > 1 ? (
+              <p className="text-xs opacity-90">+{lateItems.length - 1} autre{lateItems.length > 2 ? "s" : ""} en retard</p>
+            ) : null}
+          </div>
+          <Button size="sm" className="h-9 rounded-full bg-white px-4 font-extrabold text-rose-700 hover:bg-rose-50" onClick={() => act(top)}>
+            {ACTION_LABEL[top.kind] ?? "Voir"}
+          </Button>
+          <Button size="sm" variant="ghost" className="h-9 rounded-full bg-white/15 px-4 font-bold text-white hover:bg-white/25 hover:text-white" onClick={() => setSnoozing(top)}>
+            Reporter
+          </Button>
+        </div>
       ) : null}
+
+      <button
+        type="button"
+        aria-expanded={phoneOpen}
+        onClick={() => setPhoneOpen((v) => !v)}
+        className="flex w-full items-center gap-2 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 px-4 py-2.5 text-left text-sm font-bold text-white md:hidden"
+      >
+        <Bell className="h-4 w-4" />
+        Rappels · {clientAlerts.length}
+        <ChevronDown className={cn("ml-auto h-4 w-4 transition-transform duration-200 motion-reduce:transition-none", phoneOpen && "rotate-180")} />
+      </button>
+
+      <div className={cn("space-y-3", !phoneOpen && "hidden md:block", phoneOpen && "animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none")}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {LEVELS.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              aria-pressed={level === l.id}
+              onClick={() => pick(() => setLevel(level === l.id ? null : l.id))}
+              className={cn(
+                "flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-colors duration-200",
+                level === l.id ? "border-transparent bg-foreground text-background" : "text-muted-foreground hover:border-primary/40"
+              )}
+            >
+              <span className={cn("h-2 w-2 rounded-full", l.dot)} />
+              {l.label}
+              <span className="tabular-nums">{count(l.id)}</span>
+            </button>
+          ))}
+          <Button type="button" variant="ghost" size="sm" className="ml-auto h-8 gap-1 text-primary" onClick={() => setOpen(true)}>
+            Tout voir
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+
+        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+          {tabs.map((g) => {
+            const on = tab === g.id;
+            const Icon = g.icon;
+            const items = inGroup(g.id);
+            const late = items.some((a) => LEVEL[a.kind] === "late");
+            return (
+              <button
+                key={g.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => pick(() => setTab(g.id))}
+                className={cn(
+                  "flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors duration-200",
+                  on ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200" : "text-muted-foreground hover:bg-muted/60"
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {g.label}
+                <span className={cn("rounded-full px-1.5 text-[11px] font-bold tabular-nums", late ? "bg-rose-600 text-white" : "bg-muted")}>
+                  {items.length}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {shown.length ? (
+          <ul key={`${tab}-${level}-${current}`} className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2">
+            {shown.map((item, i) => {
+              const late = LEVEL[item.kind] === "late";
+              return (
+                <li
+                  key={item.id}
+                  style={{ animationDelay: `${i * 30}ms` }}
+                  className={cn(
+                    "flex flex-col gap-2 rounded-2xl border p-3 animate-in fade-in-0 slide-in-from-top-1 fill-mode-both duration-200 motion-reduce:animate-none",
+                    late && "border-rose-200 bg-rose-50/60 dark:border-rose-900 dark:bg-rose-950/40"
+                  )}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", late ? "bg-rose-100 dark:bg-rose-900/60" : "bg-indigo-50 dark:bg-indigo-950")}>
+                      <AlertIcon kind={item.kind} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold">{item.title}</p>
+                      <p className={cn("truncate text-xs", late ? "font-semibold text-rose-700 dark:text-rose-300" : "text-muted-foreground")}>
+                        {item.detail}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-auto flex gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className={cn(
+                        "h-9 flex-1 rounded-full font-bold text-white",
+                        late ? "bg-rose-600 hover:bg-rose-700" : "bg-gradient-to-br from-indigo-600 to-violet-600 hover:opacity-90"
+                      )}
+                      onClick={() => act(item)}
+                    >
+                      {ACTION_LABEL[item.kind] ?? "Voir"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="secondary"
+                      className="h-9 w-9 rounded-full"
+                      aria-label="Reporter"
+                      title="Reporter"
+                      onClick={() => setSnoozing(item)}
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="py-4 text-center text-sm font-semibold text-muted-foreground">Rien ici</p>
+        )}
+
+        {lastPage > 1 ? (
+          <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground tabular-nums">
+            <Button variant="secondary" size="icon" className="h-8 w-8 rounded-full" disabled={current <= 1} onClick={() => setPage(current - 1)} aria-label="Page précédente">
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            {current} / {lastPage}
+            <Button variant="secondary" size="icon" className="h-8 w-8 rounded-full" disabled={current >= lastPage} onClick={() => setPage(current + 1)} aria-label="Page suivante">
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
+      {paying ? (
+        <PayChargeDialog open onOpenChange={(o) => !o && setPaying(null)} charge={paying} monthKey={paying.forMonth} />
+      ) : null}
+      <SnoozeDialog item={snoozing} onClose={() => setSnoozing(null)} />
     </section>
   );
 }

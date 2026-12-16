@@ -1,0 +1,324 @@
+<title>Journal Rappels</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: admin shell (menu + Journal) with the Rappels strip on top; phone frame beside it. Same look as the app: #f3f6fb page, white rounded cards, indigo→violet, rose = late. */
+:root{
+  --bg:#f3f6fb; --card:#fff; --ink:#0f172a; --body:#475569; --hint:#64748b; --line:#e2e8f0;
+  --indigo:#4f46e5; --violet:#7c3aed; --soft:#eef2ff; --softink:#4338ca;
+  --rose:#e11d48; --rosesoft:#fff1f2; --rosedeep:#be123c; --green:#16a34a; --shade:rgba(15,23,42,.45);
+  --f:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b1020;--card:#151b2e;--ink:#f1f5f9;--body:#cbd5e1;--hint:#94a3b8;--line:#26304a;--soft:#1e1b4b;--softink:#c7d2fe;--rosesoft:#3b0a17;--rosedeep:#fda4af;--shade:rgba(0,0,0,.6);color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0b1020;--card:#151b2e;--ink:#f1f5f9;--body:#cbd5e1;--hint:#94a3b8;--line:#26304a;--soft:#1e1b4b;--softink:#c7d2fe;--rosesoft:#3b0a17;--rosedeep:#fda4af;--shade:rgba(0,0,0,.6);color-scheme:dark}
+body{background:var(--bg);color:var(--ink);font-family:var(--f);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+*{box-sizing:border-box}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+button:focus-visible{outline:3px solid var(--indigo);outline-offset:2px}
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;max-width:1280px;margin:0 auto 14px}
+.top h1{font-size:18px;margin:0}
+.top p{margin:2px 0 0;color:var(--hint);font-size:12px}
+.seg{display:flex;background:var(--card);border-radius:999px;padding:4px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.seg button{padding:8px 16px;border-radius:999px;font-weight:700;font-size:13px;color:var(--hint);transition:background .2s,color .2s}
+.seg button[aria-pressed="true"]{background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff}
+.stage{max-width:1280px;margin:0 auto}
+
+/* Desktop shell */
+.shell{display:grid;grid-template-columns:200px minmax(0,1fr);background:var(--card);border-radius:24px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.07);min-height:640px}
+.side{background:#0f172a;color:#cbd5e1;padding:18px 10px;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.side b{color:#fff;padding:0 10px 12px;font-size:14px}
+.nav{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:12px}
+.nav.on{background:rgba(255,255,255,.1);color:#fff;font-weight:700}
+.badge{margin-left:auto;min-width:20px;height:20px;border-radius:999px;background:var(--rose);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;padding:0 6px;animation:pop .3s ease}
+.main{padding:18px 22px;background:var(--bg);min-width:0}
+.hdr{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.hdr h2{margin:0 auto 0 0;font-size:20px}
+.hbtn{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-weight:700;font-size:13px}
+.bell{position:relative;width:40px;height:40px;border-radius:999px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font-size:18px}
+.bell .badge{position:absolute;top:-6px;right:-6px;margin:0}
+
+/* Rappels strip */
+.rap{background:var(--card);border-radius:24px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,.05);display:grid;gap:12px}
+.late{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:linear-gradient(135deg,#e11d48,#be123c);color:#fff;border-radius:20px;padding:12px 14px;animation:rise .35s ease both}
+.late .ic{font-size:22px}
+.late .t{font-weight:800;font-size:15px}
+.late .s{font-size:12px;opacity:.9}
+.late .grow{flex:1;min-width:140px}
+.btn{border-radius:999px;padding:10px 18px;font-weight:800;font-size:14px;white-space:nowrap;transition:transform .15s,box-shadow .2s}
+.btn:active{transform:scale(.97)}
+.btn.white{background:#fff;color:var(--rosedeep)}
+.btn.ghost{background:rgba(255,255,255,.18);color:#fff}
+.btn.go{background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff;box-shadow:0 6px 18px -6px rgba(99,102,241,.7)}
+.btn.out{background:var(--soft);color:var(--softink)}
+.btn.rose{background:var(--rose);color:#fff}
+.lvl{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;font-size:12px;font-weight:800;border:1px solid var(--line);color:var(--body);transition:background .2s,color .2s,border-color .2s}
+.chip .n{font-variant-numeric:tabular-nums}
+.chip[aria-pressed="true"]{border-color:transparent;background:var(--ink);color:var(--card)}
+.chip.k-late .dot{background:var(--rose)} .chip.k-today .dot{background:var(--violet)} .chip.k-soon .dot{background:#94a3b8}
+.dot{width:8px;height:8px;border-radius:50%}
+.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.tab{flex:0 0 auto;display:flex;gap:6px;align-items:center;padding:8px 12px;border-radius:14px;font-size:13px;font-weight:700;color:var(--body);transition:background .2s,color .2s}
+.tab .c{font-size:11px;font-weight:800;border-radius:999px;padding:1px 7px;background:var(--line);color:var(--body)}
+.tab .c.late{background:var(--rose);color:#fff}
+.tab[aria-selected="true"]{background:var(--soft);color:var(--softink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.item{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:20px;padding:12px;background:var(--card);animation:rise .3s ease both;transition:opacity .25s,transform .25s}
+.item.gone{opacity:0;transform:scale(.95)}
+.item.late{border-color:#fecdd3;background:var(--rosesoft)}
+.irow{display:flex;gap:10px;align-items:center}
+.ico{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:var(--soft);font-size:18px;flex:0 0 auto}
+.item.late .ico{background:#ffe4e6}
+.it{font-weight:800;font-size:14px;line-height:1.2}
+.is{font-size:12px;color:var(--hint);margin-top:2px}
+.item.late .is{color:var(--rosedeep);font-weight:700}
+.acts{display:flex;gap:6px;margin-top:auto}
+.acts .btn{flex:1;padding:9px 12px;font-size:13px}
+.acts .more{flex:0 0 40px;padding:0;height:38px;border-radius:999px;background:var(--soft);color:var(--softink);font-weight:900}
+.pager{display:flex;justify-content:center;gap:6px;align-items:center;font-size:12px;color:var(--hint)}
+.pager button{width:30px;height:30px;border-radius:999px;background:var(--soft);color:var(--softink);font-weight:800}
+.pager button:disabled{opacity:.35;cursor:default}
+.empty{padding:18px;text-align:center;color:var(--hint);font-weight:700}
+.ghostrows{display:grid;gap:8px;margin-top:14px}
+.ghostrows div{height:44px;border-radius:14px;background:var(--card);opacity:.7}
+.kpis{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.kpis div{flex:1;min-width:90px;background:var(--card);border-radius:16px;padding:10px;font-size:11px;color:var(--hint)}
+.kpis b{display:block;color:var(--ink);font-size:16px}
+.note{font-size:11px;color:var(--hint);margin-top:8px}
+
+/* Phone */
+.phonewrap{display:flex;justify-content:center}
+.phone{width:375px;max-width:100%;height:740px;border-radius:40px;border:10px solid #0f172a;background:var(--bg);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.pbar{background:var(--card);padding:14px 14px 10px;display:flex;align-items:center;gap:8px}
+.pbar b{font-size:17px;margin-right:auto}
+.ppill{margin:10px 12px 0;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:18px;background:linear-gradient(135deg,#e11d48,#be123c);color:#fff;font-weight:800;font-size:14px;text-align:left;animation:rise .35s ease both}
+.ppill .sub{font-size:11px;font-weight:600;opacity:.9}
+.ppill .arrow{margin-left:auto;font-size:18px}
+.pbody{padding:10px 12px;overflow:auto;display:grid;gap:8px;align-content:start;flex:1}
+.vcard{background:var(--card);border-radius:18px;height:64px;opacity:.8}
+.pnav{display:flex;justify-content:space-around;background:var(--card);padding:10px 12px 14px;font-size:11px;color:var(--hint);border-top:1px solid var(--line)}
+.pnav span{position:relative;display:grid;justify-items:center;gap:2px}
+.pnav .on{color:var(--indigo);font-weight:800}
+.pnav .badge{position:absolute;top:-6px;right:-10px;margin:0}
+
+/* Sheets (QuestSheet style) */
+.veil{position:absolute;inset:0;background:var(--shade);display:flex;align-items:flex-end;justify-content:center;z-index:20;animation:fade .2s ease both}
+.veil.fixed{position:fixed;align-items:center;padding:16px}
+.sheet{background:var(--card);width:100%;max-width:440px;border-radius:28px 28px 0 0;overflow:hidden;animation:up .3s cubic-bezier(.2,.8,.2,1) both;max-height:92%;display:flex;flex-direction:column}
+.veil.fixed .sheet{border-radius:28px}
+.banner{background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff;padding:18px 18px 16px;position:relative}
+.banner.late{background:linear-gradient(135deg,#e11d48,#7c3aed)}
+.eyebrow{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
+.btitle{font-size:20px;font-weight:900;margin-top:4px;display:flex;gap:8px;align-items:center}
+.glass{display:inline-block;margin-top:8px;background:rgba(255,255,255,.18);border-radius:999px;padding:5px 12px;font-weight:800;font-size:13px}
+.x{position:absolute;top:12px;right:12px;width:32px;height:32px;border-radius:999px;background:rgba(255,255,255,.2);color:#fff;font-weight:900}
+.sbody{padding:14px 16px;display:grid;gap:10px;overflow:auto}
+.lbl{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--hint)}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.opt{border:2px solid var(--line);border-radius:16px;padding:12px 6px;font-weight:800;font-size:14px;text-align:center;transition:border-color .2s,background .2s}
+.opt[aria-pressed="true"]{border-color:var(--indigo);background:var(--soft);color:var(--softink)}
+.amount{display:flex;align-items:center;gap:8px;border:2px solid var(--line);border-radius:16px;padding:10px 14px}
+.amount input{border:0;outline:0;font:inherit;font-size:22px;font-weight:900;width:100%;background:transparent;color:var(--ink);font-variant-numeric:tabular-nums}
+.src{font-size:12px;color:var(--hint);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.src a{color:var(--indigo);font-weight:700;text-decoration:none}
+.sfoot{padding:12px 16px 18px}
+.sfoot .btn{width:100%;padding:14px;font-size:16px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--card);border-radius:999px;padding:10px 12px 10px 18px;display:flex;gap:12px;align-items:center;font-weight:700;font-size:13px;z-index:40;animation:rise .25s ease both;max-width:calc(100% - 32px)}
+.toast button{color:#a5b4fc;font-weight:800}
+.ptabs{position:sticky;top:0;background:var(--card);padding:0 0 6px}
+
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+@keyframes fade{from{opacity:0}}
+@keyframes pop{from{transform:scale(.6)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (max-width:760px){.shell{grid-template-columns:1fr}.side{display:none}.main{padding:14px}}
+</style>
+
+<div class="top">
+  <div><h1>Journal · Rappels</h1><p>Maquette cliquable · données « exemple » au 15 déc. 2026</p></div>
+  <div class="seg" role="group" aria-label="Vue">
+    <button id="vDesk" aria-pressed="true">Ordi</button>
+    <button id="vPhone" aria-pressed="false">Téléphone</button>
+  </div>
+</div>
+
+<div class="stage">
+  <section id="desk">
+    <div class="shell">
+      <nav class="side" aria-label="Menu admin">
+        <b>Collabora Hub</b>
+        <span class="nav">🏠 Tableau de bord</span>
+        <span class="nav on">📋 Journal <span class="badge" id="navBadge"></span></span>
+        <span class="nav">👥 Clients</span>
+        <span class="nav">🎫 Abonnements</span>
+        <span class="nav">☕ Produits</span>
+        <span class="nav">💰 Finance</span>
+        <span class="nav">🧭 Conseil</span>
+      </nav>
+      <div class="main">
+        <div class="hdr">
+          <h2>Journal</h2>
+          <span class="hbtn">À faire</span><span class="hbtn">Relances</span><span class="hbtn">Caisse</span>
+          <button class="bell" id="bell" aria-label="Rappels">🔔<span class="badge" id="bellBadge"></span></button>
+        </div>
+        <div class="rap" id="rapDesk"></div>
+        <div class="kpis"><div>Présents<b>7</b></div><div>Encaissé<b>186.500 DT</b></div><div>Café<b>42.000 DT</b></div><div>Non payé<b>18.000 DT</b></div></div>
+        <div class="ghostrows" aria-hidden="true"><div></div><div></div><div></div><div></div></div>
+        <p class="note">Les cartes Stock, Café rapide et le tableau des visites restent en dessous, comme aujourd'hui.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="phone" hidden>
+    <div class="phonewrap">
+      <div class="phone" id="phoneFrame">
+        <div class="pbar"><b>Journal</b><button class="bell" id="pbell" aria-label="Rappels">🔔<span class="badge" id="pBellBadge"></span></button></div>
+        <button class="ppill" id="ppill"></button>
+        <div class="pbody" aria-hidden="true"><div class="vcard"></div><div class="vcard"></div><div class="vcard"></div><div class="vcard"></div><div class="vcard"></div></div>
+        <div class="pnav"><span class="on">📋<span class="badge" id="pNavBadge"></span>Journal</span><span>👥Clients</span><span>☕Café</span><span>💰Finance</span></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+// Exemple data on 15 Dec 2026. src = where the number comes from in the app.
+const ITEMS = [
+  {id:"net", tab:"payer", lvl:"late", ico:"🌐", t:"Internet", s:"90 DT · en retard 3 j", act:"Payer", amount:90, src:"Finance › Dépenses › Internet · échéance le 12"},
+  {id:"caisse", tab:"faire", lvl:"late", ico:"🧾", t:"Caisse d'hier", s:"Pas clôturée", act:"Clôturer", src:"Caisse · session du 14 déc."},
+  {id:"sami", tab:"encaisser", lvl:"late", ico:"💸", t:"Sami", s:"6 DT · non payé hier", act:"Relancer", src:"Journal · visite du 14 déc. 14:10 → 16:05"},
+  {id:"mouna", tab:"encaisser", lvl:"today", ico:"💳", t:"Mouna", s:"120 DT · abo à régler", act:"Relancer", src:"Abonnements · rappel de paiement le 15"},
+  {id:"ali", tab:"encaisser", lvl:"today", ico:"⏱️", t:"Ali", s:"+15 min · 2 DT", act:"Encaisser", src:"Journal · arrivé 09:00, pass 4h"},
+  {id:"lait", tab:"stock", lvl:"today", ico:"🥛", t:"Lait", s:"Rupture", act:"Acheter", src:"Produits › Stock · 0 L"},
+  {id:"cafe", tab:"stock", lvl:"soon", ico:"☕", t:"Café moulu", s:"2 jours restants", act:"Acheter", src:"Produits › Stock · 0,4 kg, 0,2 kg/jour"},
+  {id:"order", tab:"demandes", lvl:"today", ico:"🧋", t:"Commande café", s:"Yassine · 2 cappuccinos", act:"Servir", src:"Appli membre · il y a 2 min"},
+  {id:"visit", tab:"demandes", lvl:"today", ico:"🚪", t:"Demande d'entrée", s:"Nour · pass 2h", act:"Accepter", src:"Appli membre · il y a 5 min"},
+  {id:"youssef", tab:"abos", lvl:"soon", ico:"🎫", t:"Youssef", s:"Abo finit demain", act:"Relancer", src:"Abonnements · fin le 16 déc."},
+  {id:"salaire", tab:"payer", lvl:"soon", ico:"👤", t:"Salaire", s:"600 DT · le 17", act:"Payer", amount:600, src:"Finance › Dépenses › Salaire · échéance le 17"},
+  {id:"elec", tab:"payer", lvl:"soon", ico:"⚡", t:"STEG + SONEDE", s:"Facture attendue", act:"Ajouter", amount:0, src:"Rappel tous les 4 mois · dernière facture août"},
+  {id:"desk", tab:"faire", lvl:"today", ico:"✅", t:"3 tâches du jour", s:"Le Directeur", act:"Ouvrir", src:"À faire · ajoutées ce matin"},
+  {id:"dir", tab:"faire", lvl:"soon", ico:"🧭", t:"Priorité Directeur", s:"Carrousel tarifs · jeudi", act:"Voir", src:"Conseil › Priorités · étape 2"},
+];
+const TABS = [["all","Tout"],["payer","À payer"],["encaisser","À encaisser"],["demandes","Demandes"],["stock","Stock"],["abos","Abos"],["faire","À faire"]];
+const LVL = [["late","En retard"],["today","Aujourd'hui"],["soon","3 jours"]];
+const ORDER = {late:0,today:1,soon:2};
+const PER_PAGE = 6;
+let done = new Set(), tab = "all", lvl = null, page = 0, phoneSheet = false;
+
+const live = () => ITEMS.filter(i => !done.has(i.id));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+
+function list(){
+  return live().filter(i => (tab==="all"||i.tab===tab) && (!lvl||i.lvl===lvl)).sort((a,b)=>ORDER[a.lvl]-ORDER[b.lvl]);
+}
+function lateItems(){ return live().filter(i=>i.lvl==="late"); }
+
+function rapHTML(compact){
+  const L = lateItems(), first = L.find(i=>i.tab==="payer") || L[0];
+  const rows = list(), pages = Math.max(1, Math.ceil(rows.length/PER_PAGE));
+  page = Math.min(page, pages-1);
+  const shown = rows.slice(page*PER_PAGE, page*PER_PAGE+PER_PAGE);
+  const counts = l => live().filter(i=>i.lvl===l).length;
+  return `
+    ${first && !compact ? `<div class="late"><span class="ic">${first.ico}</span><div class="grow"><div class="t">${esc(first.t)} · ${esc(first.s)}</div>${L.length>1?`<div class="s">+${L.length-1} autre${L.length>2?"s":""} en retard</div>`:""}</div>
+      <button class="btn white" data-act="${first.id}">${first.act}</button><button class="btn ghost" data-snooze="${first.id}">Reporter</button></div>`:""}
+    <div class="lvl">${LVL.map(([k,n])=>`<button class="chip k-${k}" data-lvl="${k}" aria-pressed="${lvl===k}"><span class="dot"></span>${n} <span class="n">${counts(k)}</span></button>`).join("")}</div>
+    <div class="tabs ${compact?"ptabs":""}" role="tablist">${TABS.map(([k,n])=>{
+      const its = live().filter(i=>k==="all"||i.tab===k), late = its.some(i=>i.lvl==="late");
+      return `<button class="tab" role="tab" data-tab="${k}" aria-selected="${tab===k}">${n}${its.length?` <span class="c ${late?"late":""}">${its.length}</span>`:""}</button>`;}).join("")}</div>
+    ${shown.length ? `<div class="grid">${shown.map(i=>`
+      <div class="item ${i.lvl==="late"?"late":""}" id="it-${i.id}">
+        <div class="irow"><span class="ico">${i.ico}</span><div><div class="it">${esc(i.t)}</div><div class="is">${esc(i.s)}</div></div></div>
+        <div class="acts"><button class="btn ${i.lvl==="late"?"rose":"go"}" data-act="${i.id}">${i.act}</button><button class="more" aria-label="Reporter" data-snooze="${i.id}">⋯</button></div>
+      </div>`).join("")}</div>` : `<div class="empty">Rien à faire ici 🎉</div>`}
+    ${pages>1?`<div class="pager"><button data-page="-1" ${page===0?"disabled":""} aria-label="Page précédente">‹</button>${page+1} / ${pages}<button data-page="1" ${page>=pages-1?"disabled":""} aria-label="Page suivante">›</button></div>`:""}`;
+}
+
+function render(){
+  document.getElementById("rapDesk").innerHTML = rapHTML(false);
+  const L = lateItems().length, all = live().length;
+  for (const id of ["navBadge","pNavBadge"]) { const b=document.getElementById(id); b.textContent=L; b.hidden=!L; }
+  for (const id of ["bellBadge","pBellBadge"]) { const b=document.getElementById(id); b.textContent=all; b.hidden=!all; }
+  const p = document.getElementById("ppill"), today = live().filter(i=>i.lvl==="today").length;
+  p.hidden = !(L||today);
+  p.innerHTML = `<span style="font-size:20px">🔔</span><span>${L} en retard<div class="sub">${today} aujourd'hui · ${live().filter(i=>i.lvl==="soon").length} sous 3 jours</div></span><span class="arrow">›</span>`;
+  p.style.background = L ? "" : "linear-gradient(135deg,var(--indigo),var(--violet))";
+  if (phoneSheet) { const b=document.getElementById("pSheetBody"); if(b) b.innerHTML = rapHTML(true); }
+}
+
+function toast(msg, undoId){
+  document.querySelector(".toast")?.remove();
+  const t = document.createElement("div"); t.className="toast"; t.setAttribute("role","status");
+  t.innerHTML = `<span>${esc(msg)}</span>${undoId?`<button>Annuler</button>`:""}`;
+  if (undoId) t.querySelector("button").onclick = () => { done.delete(undoId); t.remove(); render(); };
+  document.body.appendChild(t); setTimeout(()=>t.remove(), 4000);
+}
+function finish(id, msg){
+  const els = document.querySelectorAll(`#it-${id}`);
+  els.forEach(e=>e.classList.add("gone"));
+  setTimeout(()=>{ done.add(id); render(); toast(msg, id); }, els.length?220:0);
+}
+
+function sheet(html, onReady){
+  closeSheet(true);
+  const inPhone = !document.getElementById("phone").hidden;
+  const v = document.createElement("div"); v.className = "veil" + (inPhone ? "" : " fixed"); v.id="veil";
+  v.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+  v.addEventListener("click", e => { if (e.target===v || e.target.closest("[data-close]")) closeSheet(); });
+  (inPhone ? document.getElementById("phoneFrame") : document.body).appendChild(v);
+  onReady && onReady(v);
+}
+function closeSheet(silent){ document.getElementById("veil")?.remove(); if(!silent && phoneSheet && !document.getElementById("phone").hidden){ /* back to list */ } }
+
+function openPay(it){
+  sheet(`<div class="banner ${it.lvl==="late"?"late":""}"><div class="eyebrow">${it.lvl==="late"?"En retard":"À payer"}</div>
+    <div class="btitle">${it.ico} ${esc(it.t)}</div><span class="glass">${it.amount?it.amount.toFixed(3)+" DT":"Montant à saisir"}</span><button class="x" data-close aria-label="Fermer">✕</button></div>
+    <div class="sbody">
+      <div class="lbl">Montant</div>
+      <div class="amount"><input id="amt" inputmode="decimal" value="${it.amount?it.amount.toFixed(3):""}" placeholder="0.000" aria-label="Montant"><b>DT</b></div>
+      <div class="src">ⓘ ${esc(it.src)} · <a href="#" onclick="return false">Modifier</a></div>
+      <div class="lbl">Payé avec</div>
+      <div class="opts" id="srcOpts"><button class="opt" aria-pressed="true">Caisse</button><button class="opt" aria-pressed="false">Coffre</button><button class="opt" aria-pressed="false">Banque</button></div>
+    </div>
+    <div class="sfoot"><button class="btn go" id="okPay">Marquer payé</button></div>`, v => {
+      v.querySelectorAll("#srcOpts .opt").forEach(b => b.onclick = () => v.querySelectorAll("#srcOpts .opt").forEach(o=>o.setAttribute("aria-pressed", o===b)));
+      v.querySelector("#okPay").onclick = () => { const a = v.querySelector("#amt").value || "0"; closeSheet(); finish(it.id, `${it.t} payé · ${Number(a).toFixed(3)} DT`); };
+    });
+}
+function openSnooze(it){
+  sheet(`<div class="banner"><div class="eyebrow">Reporter</div><div class="btitle">${it.ico} ${esc(it.t)}</div><span class="glass">${esc(it.s)}</span><button class="x" data-close aria-label="Fermer">✕</button></div>
+    <div class="sbody"><div class="lbl">Me rappeler</div><div class="opts">${["Demain","Dans 3 j","Lundi"].map(d=>`<button class="opt" data-when="${d}">${d}</button>`).join("")}</div>
+    ${it.tab==="payer"?`<button class="btn out" data-paid>Déjà payé</button>`:""}</div><div class="sfoot"></div>`, v => {
+      v.querySelectorAll("[data-when]").forEach(b => b.onclick = () => { closeSheet(); finish(it.id, `${it.t} · reporté à ${b.dataset.when.toLowerCase()}`); });
+      v.querySelector("[data-paid]")?.addEventListener("click", () => { closeSheet(); finish(it.id, `${it.t} marqué payé`); });
+    });
+}
+function act(it){
+  if (it.act==="Payer"||it.act==="Ajouter") return openPay(it);
+  const msg = {Relancer:`WhatsApp ouvert pour ${it.t}`, Encaisser:`${it.t} · encaissé`, Acheter:`${it.t} · achat enregistré`, Servir:"Commande servie", Accepter:`${it.t.split(" ")[0]} · entrée acceptée`, Clôturer:"Caisse clôturée", Ouvrir:"Panneau À faire ouvert", Voir:"Conseil ouvert"}[it.act] || "Fait";
+  finish(it.id, msg);
+}
+function openPhoneList(){
+  phoneSheet = true;
+  sheet(`<div class="banner"><div class="eyebrow">Journal</div><div class="btitle">🔔 Rappels</div><button class="x" data-close aria-label="Fermer">✕</button></div><div class="sbody" id="pSheetBody">${rapHTML(true)}</div>`);
+  document.getElementById("veil").addEventListener("click", e => { if (e.target.id==="veil"||e.target.closest("[data-close]")) phoneSheet=false; });
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const byId = id => ITEMS.find(i=>i.id===id);
+  if (b.dataset.act) { if (phoneSheet) { phoneSheet=false; } act(byId(b.dataset.act)); }
+  else if (b.dataset.snooze) { phoneSheet=false; openSnooze(byId(b.dataset.snooze)); }
+  else if (b.dataset.tab) { tab=b.dataset.tab; page=0; render(); }
+  else if (b.dataset.lvl) { lvl = lvl===b.dataset.lvl ? null : b.dataset.lvl; page=0; render(); }
+  else if (b.dataset.page) { page += Number(b.dataset.page); render(); }
+  else if (b.id==="bell") { tab="all"; lvl=null; render(); document.getElementById("rapDesk").scrollIntoView({behavior:"smooth",block:"center"}); }
+  else if (b.id==="pbell"||b.id==="ppill") openPhoneList();
+  else if (b.id==="vDesk"||b.id==="vPhone") {
+    const ph = b.id==="vPhone"; closeSheet(true); phoneSheet=false;
+    document.getElementById("desk").hidden = ph; document.getElementById("phone").hidden = !ph;
+    document.getElementById("vDesk").setAttribute("aria-pressed", !ph); document.getElementById("vPhone").setAttribute("aria-pressed", ph);
+  }
+});
+render();
+</script>
