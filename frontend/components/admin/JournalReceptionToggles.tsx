@@ -78,12 +78,12 @@ export function JournalReceptionToggles() {
   if (!facility) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
+    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
       {hasAwayWindow && !autoAccept ? (
         <Button
           size="sm"
           variant="outline"
-          className="h-8"
+          className="h-8 max-sm:col-span-2"
           onClick={() => void openRecap()}
         >
           <Users className="mr-1.5 h-3.5 w-3.5" />
@@ -91,8 +91,11 @@ export function JournalReceptionToggles() {
         </Button>
       ) : null}
       <label className="flex items-center gap-2 rounded-full border bg-white px-3 py-1.5 text-sm">
-        <Pause className="h-3.5 w-3.5 text-muted-foreground" />
-        <span>Auto-accepter forfaits (jour)</span>
+        <Pause className="h-3.5 w-3.5 text-muted-foreground max-sm:hidden" />
+        <span className="min-w-0 flex-1 whitespace-nowrap">
+          <span className="sm:hidden">Auto-accepter</span>
+          <span className="max-sm:hidden">Auto-accepter forfaits (jour)</span>
+        </span>
         <Switch
           checked={autoAccept}
           disabled={save.isPending}
@@ -121,8 +124,11 @@ export function JournalReceptionToggles() {
         />
       </label>
       <label className="flex items-center gap-2 rounded-full border bg-white px-3 py-1.5 text-sm">
-        <MapPin className="h-3.5 w-3.5 text-muted-foreground" />
-        <span>Visiteur choisit sa place</span>
+        <MapPin className="h-3.5 w-3.5 text-muted-foreground max-sm:hidden" />
+        <span className="min-w-0 flex-1 whitespace-nowrap">
+          <span className="sm:hidden">Choix de place</span>
+          <span className="max-sm:hidden">Visiteur choisit sa place</span>
+        </span>
         <Switch
           checked={visitorChoose}
           disabled={save.isPending}
