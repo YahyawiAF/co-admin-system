@@ -136,14 +136,14 @@ export function ProductOrderBell() {
       >
         <Coffee className="h-5 w-5" />
         {pending.length > 0 ? (
-          <Badge className="absolute -right-1 -top-1 h-5 min-w-5 justify-center rounded-full px-1 text-[10px]">
+          <Badge className="absolute -right-1 -top-1 h-5 min-w-5 justify-center rounded-full border-2 border-card bg-rose-600 px-1 text-[10px] text-white hover:bg-rose-600">
             {pending.length}
           </Badge>
         ) : null}
       </Button>
 
       <Dialog open={!!display} onOpenChange={(o) => !o && setCurrent(null)}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent phoneSheet className="overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Commande café</DialogTitle>
           </DialogHeader>

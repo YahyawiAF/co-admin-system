@@ -487,7 +487,7 @@ export function JournalAlertNavBell() {
       >
         <Bell className="h-5 w-5" />
         {counts.total > 0 ? (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold text-white">
+          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-card bg-rose-600 px-1 text-[10px] font-bold text-white">
             {counts.total > 9 ? "9+" : counts.total}
           </span>
         ) : null}
@@ -898,7 +898,7 @@ function JournalAlertsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] max-w-lg flex-col gap-0 overflow-hidden p-0">
+      <DialogContent phoneSheet className="flex max-h-[85vh] max-w-lg flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle className="flex items-center gap-2">
             <Bell className="h-5 w-5" />
