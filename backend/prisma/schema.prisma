@@ -1745,7 +1745,9 @@ model DirectorPriority {
   title      String
   corner     String
   why        String          @default("")
-  /// Owner's steps: [{ text, done }]
+  /// The long explanation behind why (shown behind ⓘ)
+  detail     String?
+  /// Owner's steps: [{ text, done, already? }] — already = « Je le fais déjà »
   steps      Json            @default("[]")
   /// Drafts: [{ kind, label, draft, status: DRAFT | DONE | SKIPPED, targetId, doneAt }]
   legs       Json            @default("[]")
