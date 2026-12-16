@@ -139,7 +139,7 @@ export function JournalCaisseCard({
         <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-50 text-lg dark:bg-teal-950/40">
           {isClosed ? "🔒" : "💵"}
         </span>
-        <button type="button" onClick={() => setPanelOpen(true)} className="min-w-0 flex-1 text-left">
+        <button type="button" onClick={() => setPanelOpen(true)} className="min-w-[9rem] flex-1 text-left">
           <div className="flex items-center gap-2 font-bold">
             <span
               className={cn(
@@ -163,6 +163,8 @@ export function JournalCaisseCard({
             <div className="text-lg font-extrabold tabular-nums text-teal-700 dark:text-teal-400">{dt(s.expectedClose, 2)}</div>
           </div>
         ) : null}
+        {/* Phones: buttons on their own full-width row instead of squeezing the text */}
+        <div className="flex w-full flex-wrap gap-2 sm:contents [&>button]:max-sm:h-10 [&>button]:max-sm:flex-1">
         {lateDay ? (
           <Button size="sm" variant="outline" className="border-amber-300 text-amber-800 dark:text-amber-300" onClick={() => startClose(lateDay)}>
             Fermer {dayName(lateDay)}
@@ -188,6 +190,7 @@ export function JournalCaisseCard({
             </Button>
           </>
         ) : null}
+        </div>
       </div>
 
       <Sheet open={panelOpen} onOpenChange={setPanelOpen}>

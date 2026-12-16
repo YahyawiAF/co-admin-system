@@ -7,7 +7,8 @@ export const EXPENSE_CATEGORIES_KEY = ["expense-categories"] as const;
 export function useExpenseCategories() {
   return useQuery({
     queryKey: EXPENSE_CATEGORIES_KEY,
-    queryFn: () => dailyExpensesApi.categories(),
+    // An older API answers {} here (deploy window): never crash the Journal
+    queryFn: () => dailyExpensesApi.categories().then((d) => (Array.isArray(d) ? d : [])),
     staleTime: 5 * 60_000,
   });
 }

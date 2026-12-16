@@ -36,6 +36,7 @@ import {
   MoreHorizontal,
   CalendarDays,
   Check,
+  SlidersHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -245,6 +246,7 @@ export default function JournalClient() {
   const [spaceFilter, setSpaceFilter] = useState("all");
   const [tableFilter, setTableFilter] = useState("all");
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [sortMode, setSortModeState] = useState<JournalSortMode>("arrival");
   useEffect(() => {
     const saved = window.localStorage.getItem(SORT_MODE_STORAGE_KEY);
@@ -1954,6 +1956,85 @@ export default function JournalClient() {
     };
   };
 
+  // Every filter as one-tap chips in one panel (owner: opening 7 dropdowns one by one to find the right one)
+  const filterGroups: {
+    label: string;
+    value: string;
+    set: (v: string) => void;
+    options: { value: string; label: string }[];
+  }[] = [
+    {
+      label: "Statut",
+      value: statusFilter,
+      set: setStatusFilter,
+      options: [
+        { value: "present", label: "Présent" },
+        { value: "left", label: "Parti" },
+        { value: "reservation", label: "Réservation" },
+      ],
+    },
+    {
+      label: "Paiement",
+      value: payFilter,
+      set: setPayFilter,
+      options: [
+        { value: "paid", label: "Payé" },
+        { value: "unpaid", label: "Non payé" },
+      ],
+    },
+    {
+      label: "Profil",
+      value: personFilter,
+      set: setPersonFilter,
+      options: [
+        { value: "abonnement", label: "Abonnés" },
+        { value: "visitor", label: "Visiteurs" },
+      ],
+    },
+    {
+      label: "Type",
+      value: typeFilter,
+      set: setTypeFilter,
+      options: [
+        { value: "visits", label: "Visites seules" },
+        { value: "reservations", label: "Réservations seules" },
+      ],
+    },
+    {
+      label: "Tarif",
+      value: tarifFilter,
+      set: setTarifFilter,
+      options: [
+        { value: "abonnements", label: "Abonnements" },
+        ...journalTarifs.map((p) => ({ value: p.id, label: p.name })),
+      ],
+    },
+    ...(journalSpaces.length
+      ? [
+          {
+            label: "Espace",
+            value: spaceFilter,
+            set: setSpaceFilter,
+            options: journalSpaces.map((sp) => ({ value: sp.id, label: sp.name })),
+          },
+        ]
+      : []),
+    ...(tablesForFilter.length
+      ? [
+          {
+            label: "Table",
+            value: tableFilter,
+            set: setTableFilter,
+            options: tablesForFilter.map((name) => ({ value: name, label: name })),
+          },
+        ]
+      : []),
+  ];
+  const activeFilters = filterGroups.flatMap((g) => {
+    const o = g.options.find((x) => x.value === g.value);
+    return g.value !== "all" && o ? [{ group: g, label: o.label }] : [];
+  });
+
   return (
     <div className="space-y-6 pb-24">
       {/* Late bills / late payments first, before anything else */}
@@ -2268,7 +2349,7 @@ export default function JournalClient() {
       ) : null}
 
       <div className="space-y-3">
-        <div className="flex flex-wrap gap-2">
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
           {quickChips.map((chip) => {
             const active = quickFilter === chip.id;
             return (
@@ -2280,7 +2361,7 @@ export default function JournalClient() {
                   setQuickFilter(active ? "all" : chip.id)
                 }
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
                   chip.tone
                 )}
               >
@@ -2303,13 +2384,13 @@ export default function JournalClient() {
             <button
               type="button"
               onClick={clearAllFilters}
-              className="inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground"
             >
               <FilterX className="h-3.5 w-3.5" />
               Tout effacer
             </button>
           ) : null}
-          <div className="ml-auto inline-flex items-center rounded-full border bg-card p-0.5 text-xs">
+          <div className="ml-auto inline-flex shrink-0 items-center rounded-full border bg-card p-0.5 text-xs">
             {(
               [
                 { id: "arrival", label: "Ordre d'arrivée" },
@@ -2333,12 +2414,13 @@ export default function JournalClient() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full max-w-xs">
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1 sm:max-w-xs sm:flex-none sm:basis-80">
             <Input
               ref={searchRef}
-              className="pr-9"
-              placeholder="Nom / téléphone / #  — tapez pour chercher"
+              className="h-10 pr-9"
+              placeholder="Nom, téléphone ou #"
+              aria-label="Chercher un nom, un téléphone ou un numéro"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -2363,107 +2445,92 @@ export default function JournalClient() {
               </button>
             ) : null}
           </div>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-[140px]">
-              <SelectValue placeholder="Statut" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Tous statuts</SelectItem>
-              <SelectItem value="present">Présent</SelectItem>
-              <SelectItem value="left">Parti</SelectItem>
-              <SelectItem value="reservation">Réservation</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select value={typeFilter} onValueChange={setTypeFilter}>
-            <SelectTrigger className="w-[150px]">
-              <SelectValue placeholder="Type" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Visites + résa.</SelectItem>
-              <SelectItem value="visits">Visites seules</SelectItem>
-              <SelectItem value="reservations">Réservations seules</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select value={personFilter} onValueChange={setPersonFilter}>
-            <SelectTrigger className="w-[150px]">
-              <SelectValue placeholder="Personne" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Tous profils</SelectItem>
-              <SelectItem value="abonnement">Abonnés</SelectItem>
-              <SelectItem value="visitor">Visiteurs</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select value={payFilter} onValueChange={setPayFilter}>
-            <SelectTrigger className="w-[140px]">
-              <SelectValue placeholder="Paiement" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Tous</SelectItem>
-              <SelectItem value="paid">Payé</SelectItem>
-              <SelectItem value="unpaid">Non payé</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select value={tarifFilter} onValueChange={setTarifFilter}>
-            <SelectTrigger className="w-[170px]">
-              <SelectValue placeholder="Tarif" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Tous les tarifs</SelectItem>
-              <SelectItem value="abonnements">Abonnements</SelectItem>
-              {journalTarifs.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {journalSpaces.length > 0 ? (
-            <Select
-              value={spaceFilter}
-              onValueChange={setSpaceFilter}
-            >
-              <SelectTrigger className="w-[160px]">
-                <SelectValue placeholder="Espace" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Tous les espaces</SelectItem>
-                {journalSpaces.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-          {tablesForFilter.length > 0 ? (
-            <Select value={tableFilter} onValueChange={setTableFilter}>
-              <SelectTrigger className="w-[150px]">
-                <SelectValue placeholder="Table" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Toutes les tables</SelectItem>
-                {tablesForFilter.map((name) => (
-                  <SelectItem key={name} value={name}>
-                    {name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-          {hasActiveFilters ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={clearAllFilters}
-              className="gap-1.5"
-            >
-              <FilterX className="h-4 w-4" />
-              Effacer filtres
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            variant={activeFilters.length ? "default" : "outline"}
+            onClick={() => setFiltersOpen(true)}
+            className={cn(
+              "h-10 shrink-0 gap-1.5 rounded-full px-4 font-semibold",
+              activeFilters.length && "bg-gradient-to-br from-indigo-600 to-violet-600 text-white hover:opacity-90"
+            )}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            Filtres
+            {activeFilters.length ? (
+              <span className="rounded-full bg-white/25 px-1.5 text-xs font-bold tabular-nums">{activeFilters.length}</span>
+            ) : null}
+          </Button>
         </div>
+
+        {activeFilters.length ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeFilters.map(({ group, label }) => (
+              <button
+                key={group.label}
+                type="button"
+                onClick={() => group.set("all")}
+                className="inline-flex items-center gap-1 rounded-full bg-indigo-50 py-1 pl-3 pr-2 text-xs font-semibold text-indigo-700 transition-colors duration-150 animate-in fade-in-0 zoom-in-95 hover:bg-indigo-100 motion-reduce:animate-none dark:bg-indigo-950 dark:text-indigo-200"
+                aria-label={`Retirer le filtre ${group.label} : ${label}`}
+              >
+                {label}
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
+          <DialogContent phoneSheet className="gap-5 overflow-y-auto sm:max-w-lg max-sm:p-4">
+            <DialogHeader className="text-left">
+              <DialogTitle>Filtres</DialogTitle>
+            </DialogHeader>
+            {filterGroups.map((g) => (
+              <div key={g.label} className="space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{g.label}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[{ value: "all", label: "Tous" }, ...g.options].map((o) => {
+                    const on = g.value === o.value;
+                    return (
+                      <button
+                        key={o.value}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => g.set(o.value)}
+                        className={cn(
+                          "min-h-10 rounded-full border px-4 text-sm font-semibold transition-[background-color,color,border-color,transform] duration-150 active:scale-95 motion-reduce:transition-none",
+                          on
+                            ? "border-transparent bg-gradient-to-br from-indigo-600 to-violet-600 text-white"
+                            : "bg-background text-foreground hover:border-primary/40"
+                        )}
+                      >
+                        {o.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <div className="sticky bottom-0 -mx-1 flex gap-2 bg-background px-1 pt-2">
+              {activeFilters.length ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-12 rounded-full"
+                  onClick={() => filterGroups.forEach((g) => g.set("all"))}
+                >
+                  Effacer
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                className="h-12 flex-1 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-base font-bold text-white hover:opacity-90"
+                onClick={() => setFiltersOpen(false)}
+              >
+                Voir {displayRows.length} {displayRows.length > 1 ? "personnes" : "personne"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
 
       <Card>

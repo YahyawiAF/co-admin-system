@@ -38,7 +38,7 @@ const monthName = (key: string) => format(new Date(`${key}-15T12:00:00`), "MMMM"
 export function useExpenseSuggestions(enabled = true) {
   return useQuery({
     queryKey: ["expense-suggestions"],
-    queryFn: () => dailyExpensesApi.suggestions(),
+    queryFn: () => dailyExpensesApi.suggestions().then((d) => (Array.isArray(d) ? d : [])),
     enabled,
     staleTime: 60_000,
   });
