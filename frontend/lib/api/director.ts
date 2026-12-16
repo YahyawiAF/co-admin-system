@@ -128,7 +128,10 @@ export type DirectorPriority = {
   title: string;
   corner: string;
   why: string;
-  steps: Array<{ text: string; done: boolean }>;
+  /** Long explanation behind ⓘ; older priorities have it all in why */
+  detail: string | null;
+  /** already = « Je le fais déjà »: hidden, kept as a habit note for the brain */
+  steps: Array<{ text: string; done: boolean; already?: boolean }>;
   legs: DirectorLeg[];
   status: "ACTIVE" | "DONE" | "DROPPED";
   source: "CLAUDE" | "OWNER";
@@ -278,14 +281,15 @@ export const directorApi = {
   createPriority(data: DirectorPriorityInput) {
     return http.post<{ id: string }>("/director/priorities", data);
   },
-  setPriority(id: string, status: DirectorPriority["status"]) {
+  /** ALREADY = done, and noted as a habit so the brain stops proposing it */
+  setPriority(id: string, status: DirectorPriority["status"] | "ALREADY") {
     return http.patch<{ ok: true }>(`/director/priorities/${id}`, { status });
   },
   setLeg(id: string, index: number, data: { targetId?: string | null; status?: DirectorLeg["status"] }) {
     return http.patch<{ ok: true }>(`/director/priorities/${id}/legs/${index}`, data);
   },
-  setStep(id: string, index: number, done: boolean) {
-    return http.patch<{ ok: true }>(`/director/priorities/${id}/steps/${index}`, { done });
+  setStep(id: string, index: number, done: boolean, already?: boolean) {
+    return http.patch<{ ok: true }>(`/director/priorities/${id}/steps/${index}`, { done, already });
   },
   stopWatch(id: string) {
     return http.patch<{ ok: true }>(`/director/watches/${id}/stop`, {});

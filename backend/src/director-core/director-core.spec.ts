@@ -140,7 +140,8 @@ describe('directeur-update/v2', () => {
 
   it('still reads a v1 answer', () => {
     const plan = parseUpdate({ format: 'directeur-update/v1', priorities: [{ title: 'Relancer', corner: 'cafe', why: 'x' }] }, ctx, '2026-11-19');
-    expect(plan.priorities[0]).toMatchObject({ title: 'Relancer', legs: [], watch: [], steps: [] });
+    expect(plan.priorities[0]).toMatchObject({ title: 'Relancer', detail: null, legs: [], watch: [], steps: [] });
+    expect(parseUpdate({ format: 'directeur-update/v2', priorities: [{ title: 'Café', corner: 'cafe', why: '+180 DT', detail: '20 % → 30 %' }] }, ctx, '2026-11-19').priorities[0].detail).toBe('20 % → 30 %');
   });
 
   it('keeps up to 5 desk tasks for the Journal « À faire »', () => {

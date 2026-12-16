@@ -28,6 +28,7 @@ import {
   type EyeParams,
   type PlanLeg,
   type WatchResult,
+  HABIT,
 } from '../../director-core';
 import {
   BASE_CORNERS,
@@ -48,7 +49,7 @@ type EntryBody = { date?: string; kind?: string; corner?: string; text?: string;
 type OwnCorner = { id: string; name: string };
 type Brief = { date: string; basedOn: string | null; summary: string | null; priorities: Array<{ title: string; corner: string; why: string }> };
 type StoredLeg = PlanLeg & { status: 'DRAFT' | 'DONE' | 'SKIPPED'; targetId: string | null; doneAt: string | null };
-type StoredStep = { text: string; done: boolean };
+type StoredStep = { text: string; done: boolean; already?: boolean };
 type Look = { eye: string; params: EyeParams; from: string; to: string; why: string };
 
 const BUSINESS = 'cet espace de coworking en Tunisie (prix en DT)';
@@ -186,6 +187,7 @@ export class DirectorService {
           title: p.title,
           corner: p.corner,
           why: p.why,
+          detail: p.detail,
           steps: (p.steps as StoredStep[]) ?? [],
           legs: legs.map((l, index) => ({ index, ...l })),
           status: p.status,
@@ -386,6 +388,7 @@ export class DirectorService {
         title: p.title,
         corner: p.corner,
         why: p.why,
+        detail: p.detail,
         status: p.status,
         startDate: p.startDate,
         closedAt: p.closedAt,
@@ -528,6 +531,7 @@ export class DirectorService {
               title: p.title,
               corner: p.corner,
               why: p.why,
+              detail: p.detail,
               steps: p.steps.map((text) => ({ text, done: false })),
               legs: p.legs.map((l) => ({ ...l, status: 'DRAFT', targetId: null, doneAt: null })) as object[],
               basedOn: plan.basedOn,
@@ -796,19 +800,28 @@ export class DirectorService {
     return { ok: true };
   }
 
-  async setStep(facilityId: string | undefined, priorityId: string, index: number, body: { done?: boolean }) {
+  /** `already`: the owner does it anyway — the step hides and becomes a habit note so the brain stops proposing it. */
+  async setStep(facilityId: string | undefined, priorityId: string, index: number, body: { done?: boolean; already?: boolean }) {
     const p = await this.ownPriority(facilityId, priorityId);
     const steps = [...((p.steps as StoredStep[]) ?? [])];
     if (!steps[index]) throw new NotFoundException('Étape introuvable');
-    steps[index] = { ...steps[index], done: !!body.done };
+    steps[index] = body.already ? { ...steps[index], done: true, already: true } : { ...steps[index], done: !!body.done };
     await this.prisma.directorPriority.update({ where: { id: p.id }, data: { steps } });
+    if (body.already) await this.noteHabit(p, steps[index].text);
     return { ok: true };
+  }
+
+  private noteHabit(p: { facilityId: string; corner: string }, text: string) {
+    return this.prisma.directorEntry.create({
+      data: { facilityId: p.facilityId, source: 'OWNER', kind: 'FACT', corner: p.corner, date: dbDay(new Date()), text: `${HABIT} ${text}`.slice(0, 300) },
+    });
   }
 
   /** Done or dropped by the owner; its watches keep measuring until their end. */
   async closePriority(facilityId: string | undefined, priorityId: string, body: { status?: string }) {
     const p = await this.ownPriority(facilityId, priorityId);
     const status = body.status === 'DROPPED' ? 'DROPPED' : body.status === 'ACTIVE' ? 'ACTIVE' : 'DONE';
+    if (body.status === 'ALREADY') await this.noteHabit(p, p.title);
     if (status === 'ACTIVE') {
       const active = await this.prisma.directorPriority.count({ where: { facilityId: p.facilityId, status: 'ACTIVE' } });
       if (active >= MAX_ACTIVE) throw new BadRequestException(`${MAX_ACTIVE} priorités au plus en même temps`);

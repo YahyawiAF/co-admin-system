@@ -13,6 +13,8 @@ export const UPDATE_FORMAT = 'directeur-update/v2';
 const UPDATE_FORMATS = ['directeur-update/v1', UPDATE_FORMAT];
 
 export const MAX_PRIORITIES = 3;
+/** Memory note the owner adds with « Je le fais déjà »: never propose it again. */
+export const HABIT = 'Habitude déjà en place :';
 const MAX_LEGS = 2;
 const MAX_DESK = 5;
 const MAX_WATCHES = 2;
@@ -28,7 +30,7 @@ export function updateInstructions(business: string, domain = ANY_DOMAIN): strin
     'Lis goal, month, alert, corners, memory, priorities (en cours, avec leurs watches mesurés), data (les jours récents), looks (réponses à ce que tu as demandé), needs, questions et numbers.',
     'Réponds par UN objet JSON, sans texte autour :',
     '{ "format": "directeur-update/v2", "basedOn": <exportedAt>, "summary": "3 phrases au plus", ' +
-      '"priorities": [{ "title": "…", "corner": "<id de coin>", "why": "le chiffre qui le montre", "steps": ["ce que fait le propriétaire, 12 mots max"], ' +
+      '"priorities": [{ "title": "6 mots max", "corner": "<id de coin>", "why": "une ligne, 10 mots max, avec le gain en DT", "detail": "le détail chiffré qui le montre", "steps": ["ce que fait le propriétaire, 12 mots max"], ' +
       '"legs": [{ "kind": "<kind de catalogue.legs>", "label": "texte du bouton", "draft": { "title": "", "text": "", "price": 0, "discountPct": 0, "date": "AAAA-MM-JJ", "days": [], "fromHour": 0, "toHour": 0, "capacity": 0, "segment": "", "items": [] } }], ' +
       '"watch": [{ "eye": "<id de catalogue.eyes>", "params": { … }, "days": 14, "label": "ce qu’on suit", "goal": null }] }], ' +
       '"look": [{ "eye": "<id>", "params": { … }, "from": "AAAA-MM-JJ", "to": "AAAA-MM-JJ", "why": "…" }], ' +
@@ -46,13 +48,14 @@ export function updateInstructions(business: string, domain = ANY_DOMAIN): strin
     'learn : textes que le propriétaire veut t’apprendre. Découpe chacun en idées testables et juge chacune avec les principes, les leçons et les chiffres : ADOPT (tient), ADAPT (vrai mais exagéré : réécris-la et dis ce qui change), TEST (plausible, pas prouvé : ajoute aussi une priorité avec un watch qui la teste, et mets "new:<index dans lessons>" dans ses lessonIds), REJECT (fausse ou contredite : dis ce qui te ferait changer d’avis), SAME (déjà dans lessons : sameAs). Tu peux refuser : ne garde que ce qui aide CE business.',
     'lessons (export) : les leçons les plus utiles avec leurs results (les watches des priorités qui les ont utilisées). Fais bouger confidence avec ces résultats et dis pourquoi ; review = à réécrire ou retirer ; ne repropose jamais une idée de rejected. contested : le propriétaire conteste une fois, réponds dans replies (garde ou change, avec une raison). Dans chaque priorité, lessonIds = les ids des leçons qu’elle applique.',
     `desk : ${MAX_DESK} tâches au plus pour l’accueil aujourd’hui (ex. « Proposer le Pack Révisions aux étudiants ») ; elles s’ajoutent au panneau « À faire » du Journal, qui garde qui l’a fait et quand. Pas ce que l’app liste déjà (impayés, abos qui finissent, cadeaux 2ᵉ visite, stock, caisse).`,
+    `Une note « ${HABIT} … » : le propriétaire le fait déjà. Ne le propose plus, ni en étape ni en priorité.`,
     'N’invente aucun chiffre. add = seulement le nouveau. Une question seulement si la réponse change une priorité. corner = un id de corners ou un coin ajouté dans corners.',
   ];
 }
 
 export type PlanLeg = { kind: string; label: string; draft: Record<string, unknown> };
 export type PlanWatch = { eye: string; params: EyeParams; days: number; label: string | null; goal: number | null };
-export type PlanPriority = { title: string; corner: string; why: string; steps: string[]; legs: PlanLeg[]; watch: PlanWatch[]; lessonIds: string[] };
+export type PlanPriority = { title: string; corner: string; why: string; detail: string | null; steps: string[]; legs: PlanLeg[]; watch: PlanWatch[]; lessonIds: string[] };
 export type PlanVerdict = {
   /** Index in the answer's lessons, for a priority that tests it ("new:<ref>") */
   ref: number;
@@ -235,6 +238,7 @@ export function parseUpdate(raw: unknown, known: UpdateContext, today: string): 
       title,
       corner: corner(o.corner) ?? 'clients',
       why: str(o.why, 300) ?? '',
+      detail: str(o.detail, 600),
       steps: list(o.steps).map((s) => str(s, 160)).filter((s): s is string => !!s).slice(0, 4),
       legs,
       watch,
