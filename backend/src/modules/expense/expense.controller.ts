@@ -12,7 +12,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
-import { ExpensesService, QuickExpenseInput } from './expense.service';
+import { CategoryInput, ExpensesService, QuickExpenseInput } from './expense.service';
 import { ExpenseEntity } from './entities/exp.entitie';
 import { CreateExpenseDto } from './dtos/createExp.dto';
 import { UpdateExpDto } from './dtos/updateExp.dto';
@@ -52,6 +52,24 @@ export class ExpensesController {
       Number(year) || now.getFullYear(),
       Number(month) || now.getMonth() + 1,
     );
+  }
+
+  @Get('categories')
+  @ApiOperation({ summary: 'Expense categories in order (archived included)' })
+  async categories() {
+    return this.expensesService.categories();
+  }
+
+  @Post('categories')
+  @ApiOperation({ summary: 'Add an expense category' })
+  async createCategory(@Body() body: CategoryInput) {
+    return this.expensesService.createCategory(body);
+  }
+
+  @Patch('categories/:id')
+  @ApiOperation({ summary: 'Rename / reorder / archive an expense category' })
+  async updateCategory(@Param('id') id: string, @Body() body: CategoryInput) {
+    return this.expensesService.updateCategory(id, body);
   }
 
   @Post('daily')

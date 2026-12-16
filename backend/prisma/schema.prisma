@@ -688,6 +688,27 @@ model Expense {
   @@map("expenses")
 }
 
+/// Expense category the owner can rename, add, reorder (DailyExpense.category = key)
+model ExpenseCategory {
+  id                String   @id @default(uuid())
+  key               String   @unique
+  name              String
+  emoji             String   @default("📦")
+  color             String   @default("#94a3b8")
+  sortOrder         Int      @default(0)
+  /// Comma-separated words used to guess the category from a label
+  keywords          String   @default("")
+  /// Perso: leaves the cash but does not count in the business bénéfice
+  excludeFromProfit Boolean  @default(false)
+  /// CAISSE | COFFRE | AUTRE, preselected when adding
+  defaultSource     String   @default("CAISSE")
+  archived          Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("expense_categories")
+}
+
 /// One spent amount. Quick expenses have no template (amount + label only);
 /// paid recurring charges link their template.
 model DailyExpense {
@@ -707,7 +728,7 @@ model DailyExpense {
   forMonth      String?
   /// Spread over this many months from `forMonth` (equipment…). 1 = one month.
   spreadMonths  Int            @default(1)
-  /// LOYER | ENERGIE | INTERNET | SALAIRES | STOCK_CAFE | MENAGE | EQUIPEMENT | AUTRE
+  /// ExpenseCategory.key (null = à classer: guessed from the label when shown)
   category      String?
   /// Declared after the cash was counted (« déclarée après coup »): the money is already gone, so it moves neither the caisse nor the coffre
   afterCount    Boolean        @default(false)

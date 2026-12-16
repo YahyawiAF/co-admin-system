@@ -22,47 +22,51 @@ export function normalizeSource(source?: string | null): ExpenseSource {
     : 'CAISSE';
 }
 
-export const EXPENSE_CATEGORIES = [
-  'LOYER',
-  'ENERGIE',
-  'INTERNET',
-  'SALAIRES',
-  'STOCK_CAFE',
-  'MENAGE',
-  'EQUIPEMENT',
-  'AUTRE',
-] as const;
-export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
-
-export const CATEGORY_LABEL: Record<ExpenseCategory, string> = {
-  LOYER: 'Loyer',
-  ENERGIE: 'Électricité & eau',
-  INTERNET: 'Internet',
-  SALAIRES: 'Salaires',
-  STOCK_CAFE: 'Stock café',
-  MENAGE: 'Ménage',
-  EQUIPEMENT: 'Équipement',
-  AUTRE: 'Autre',
+/** An expense category (table expense_categories; the owner can rename, add, reorder). */
+export type CategoryDef = {
+  key: string;
+  name: string;
+  emoji: string;
+  color: string;
+  /** Comma-separated words: a label starting a word with one of them gets this category */
+  keywords: string;
+  /** Perso: leaves the cash but does not count in the business bénéfice */
+  excludeFromProfit: boolean;
+  defaultSource: string;
+  archived?: boolean;
 };
 
-const GUESS: Array<[ExpenseCategory, RegExp]> = [
-  ['LOYER', /lou(e|é)r|loyer|location|rent/i],
-  ['ENERGIE', /steg|sonede|[ée]lectri|gaz\b|facture d.?eau/i],
-  ['INTERNET', /internet|connexion|connection|wifi|fibre|ooredoo|topnet|orange/i],
-  ['SALAIRES', /salaire|cnss|paie/i],
-  ['STOCK_CAFE', /caf(e|é)|coffee|lait|milk|sucre|gobelet|goubl|eau\b|water|cake|brownie|g[aâ]teau|soda|jus/i],
-  ['MENAGE', /clean|m[ée]nage|nettoy|air fresh|savon|javel|produit/i],
-  ['EQUIPEMENT', /chaise|table|rallonge|[ée]quipement|lampe|clim|imprim|papier|plomb/i],
+/** Same rows as the 20261216120000_expense_categories migration seed (fallback when the table is not read). */
+export const DEFAULT_CATEGORIES: CategoryDef[] = [
+  { key: 'LOYER', name: 'Loyer', emoji: '🏠', color: '#6366f1', keywords: 'loyer, louer, location, rent', excludeFromProfit: false, defaultSource: 'AUTRE' },
+  { key: 'FACTURES', name: 'Factures', emoji: '💡', color: '#0ea5e9', keywords: 'internet, connexion, connection, wifi, fibre, ooredoo, topnet, orange, steg, sonede, electri, électri, gaz, facture', excludeFromProfit: false, defaultSource: 'AUTRE' },
+  { key: 'STOCK_CAFE', name: 'Café & stock', emoji: '☕', color: '#a16207', keywords: 'café, cafe, coffee, lait, milk, sucre, gobelet, goubl, eau, water, cake, brownie, gâteau, gateau, soda, jus', excludeFromProfit: false, defaultSource: 'CAISSE' },
+  { key: 'SALAIRES', name: 'Salaires', emoji: '👥', color: '#7c3aed', keywords: 'salaire, cnss, paie', excludeFromProfit: false, defaultSource: 'CAISSE' },
+  { key: 'MENAGE', name: 'Entretien & ménage', emoji: '🧽', color: '#0d9488', keywords: 'clean, ménage, menage, nettoy, air fresh, savon, javel, produit, plomb, répar, repar, sac poubelle', excludeFromProfit: false, defaultSource: 'CAISSE' },
+  { key: 'EQUIPEMENT', name: 'Matériel', emoji: '🪑', color: '#64748b', keywords: 'chaise, table, rallonge, équipement, equipement, lampe, ampoule, clim, imprim, papier', excludeFromProfit: false, defaultSource: 'CAISSE' },
+  { key: 'MARKETING', name: 'Marketing', emoji: '📣', color: '#db2777', keywords: 'flyer, pub, sponsor, instagram, facebook, affiche', excludeFromProfit: false, defaultSource: 'CAISSE' },
+  { key: 'PERSO', name: 'Perso', emoji: '🙋', color: '#d97706', keywords: 'maison', excludeFromProfit: true, defaultSource: 'CAISSE' },
+  { key: 'AUTRE', name: 'Autre', emoji: '📦', color: '#94a3b8', keywords: '', excludeFromProfit: false, defaultSource: 'CAISSE' },
 ];
 
-/** Category from the label when the owner did not pick one. */
-export function guessCategory(label?: string | null): ExpenseCategory {
-  const l = label || '';
-  return GUESS.find(([, re]) => re.test(l))?.[0] ?? 'AUTRE';
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Category from the label (a keyword starting a word); null when nothing matches (« À classer »). */
+export function guessCategory(label?: string | null, cats: CategoryDef[] = DEFAULT_CATEGORIES): string | null {
+  const l = fold(label || '');
+  if (!l) return null;
+  for (const c of cats) {
+    if (c.archived) continue;
+    const words = c.keywords.split(',').map((w) => fold(w.trim())).filter((w) => w.length >= 2);
+    if (words.some((w) => new RegExp(`(^|[^a-z0-9])${escape(w)}`).test(l))) return c.key;
+  }
+  return null;
 }
 
-export function normalizeCategory(c?: string | null, label?: string | null): ExpenseCategory {
-  return (EXPENSE_CATEGORIES as readonly string[]).includes(c || '') ? (c as ExpenseCategory) : guessCategory(label);
+/** Stored category when it still exists, else the guess from the label (null = à classer). */
+export function normalizeCategory(c?: string | null, label?: string | null, cats: CategoryDef[] = DEFAULT_CATEGORIES): string | null {
+  return c && cats.some((x) => x.key === c) ? c : guessCategory(label, cats);
 }
 
 /** yyyy-MM of a date (local). */

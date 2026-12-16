@@ -1,5 +1,6 @@
 "use client";
 
+import { useExpenseCategories } from "@/lib/expense-categories";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addDays, format, isToday, subDays } from "date-fns";
@@ -43,7 +44,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
-import { EXPENSE_CATEGORIES, caisseApi, dailyExpensesApi, type ExpenseCategory } from "@/lib/api/resources";
+import { caisseApi, dailyExpensesApi, type ExpenseCategory } from "@/lib/api/resources";
 import type { DayFinanceSummary } from "@/lib/types";
 import { EXPENSE_SOURCE_LABEL, dt, invalidateMoney } from "@/lib/finance-queries";
 import { QuickExpenseDialog } from "./QuickExpenseDialog";
@@ -188,6 +189,7 @@ function CloseDialog({
   const [fixAmount, setFixAmount] = useState("");
   const [fixLabel, setFixLabel] = useState("");
   const [fixCategory, setFixCategory] = useState<ExpenseCategory>("AUTRE");
+  const { data: expenseCats = [] } = useExpenseCategories();
   useEffect(() => {
     if (!open) return;
     setCounted("");
@@ -341,9 +343,9 @@ function CloseDialog({
                           onChange={(e) => setFixCategory(e.target.value as ExpenseCategory)}
                           className="h-10 w-full rounded-md border bg-background px-2 text-sm"
                         >
-                          {EXPENSE_CATEGORIES.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.label}
+                          {expenseCats.filter((c) => !c.archived).map((c) => (
+                            <option key={c.key} value={c.key}>
+                              {c.emoji} {c.name}
                             </option>
                           ))}
                         </select>
