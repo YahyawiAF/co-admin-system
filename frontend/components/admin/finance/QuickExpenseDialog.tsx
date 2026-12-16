@@ -190,7 +190,9 @@ export function QuickExpenseDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
+      {/* Phones: bottom sheet sized to the visible screen (dvh), so the keyboard never pushes it off */}
+      {/* minmax(0,1fr): the sideways « Récents » row must not widen the grid past the screen */}
+      <DialogContent className="max-h-[92dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain sm:max-w-xl max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-3xl max-sm:p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-left-0 max-sm:data-[state=open]:slide-in-from-bottom-10 max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:slide-out-to-left-0 max-sm:data-[state=closed]:slide-out-to-bottom-10 max-sm:data-[state=closed]:zoom-out-100">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
             {cat ? (
@@ -216,7 +218,7 @@ export function QuickExpenseDialog({
             {recents.length ? (
               <div className="space-y-2">
                 <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Récents</div>
-                <div className="flex gap-2 overflow-x-auto pb-1">
+                <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
                   {recents.map((s) => {
                     const c = categoryOf(cats, s.category);
                     return (

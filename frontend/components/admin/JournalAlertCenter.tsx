@@ -497,6 +497,76 @@ export function JournalAlertNavBell() {
   );
 }
 
+const URGENT_SHOWN = 3;
+
+/** Top of the Journal: everything late, red and first, with its action (owner, 16 Dec 2026). */
+export function JournalUrgentBlock() {
+  const { setOpen } = useJournalAlerts();
+  const { alerts } = useJournalAlertData();
+  const handleItem = useHandleAlertItem();
+  const [paying, setPaying] = useState<DueBill | null>(null);
+  const [snoozing, setSnoozing] = useState<JournalAlertItem | null>(null);
+
+  // Late bills first, then the rest of what is late
+  const late = alerts
+    .filter((a) => a.kind !== "stock_out" && LEVEL[a.kind] === "late")
+    .sort((a, b) => Number(b.kind === "bill_late") - Number(a.kind === "bill_late"));
+  const lateBills = late.filter((a) => a.kind === "bill_late").length;
+
+  // Ding once when the Journal opens with a late bill (owner's choice, 15 Dec 2026)
+  const dinged = useRef(false);
+  useEffect(() => {
+    if (dinged.current || !lateBills) return;
+    dinged.current = true;
+    if (isSoundOn()) playNotifySound("alert");
+  }, [lateBills]);
+
+  if (!late.length) return null;
+  const act = (item: JournalAlertItem) => (item.bill ? setPaying(item.bill) : handleItem(item));
+
+  return (
+    <section
+      role="alert"
+      className="rounded-2xl bg-gradient-to-br from-rose-600 to-rose-700 p-3 text-white shadow-md animate-in fade-in-0 slide-in-from-top-1 duration-300 motion-reduce:animate-none sm:p-4"
+    >
+      <p className="mb-2 flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-white motion-reduce:animate-none" />
+        Urgent · {late.length}
+      </p>
+      <ul className="space-y-2">
+        {late.slice(0, URGENT_SHOWN).map((item) => (
+          <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-white/10 px-3 py-2">
+            <span className="shrink-0 [&_svg]:h-5 [&_svg]:w-5 [&_svg]:text-white">
+              <AlertIcon kind={item.kind} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-extrabold">{item.title}</p>
+              <p className="truncate text-xs opacity-90">{item.detail}</p>
+            </div>
+            <div className="flex gap-1.5 max-sm:w-full">
+              <Button size="sm" className="h-9 rounded-full bg-white px-4 font-extrabold text-rose-700 hover:bg-rose-50 max-sm:flex-1" onClick={() => act(item)}>
+                {ACTION_LABEL[item.kind] ?? "Voir"}
+              </Button>
+              <Button size="sm" variant="ghost" className="h-9 rounded-full bg-white/15 px-4 font-bold text-white hover:bg-white/25 hover:text-white" onClick={() => setSnoozing(item)}>
+                Reporter
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {late.length > URGENT_SHOWN ? (
+        <button type="button" onClick={() => setOpen(true)} className="mt-2 text-sm font-bold underline-offset-2 hover:underline">
+          +{late.length - URGENT_SHOWN} autre{late.length - URGENT_SHOWN > 1 ? "s" : ""} en retard
+        </button>
+      ) : null}
+      {paying ? (
+        <PayChargeDialog open onOpenChange={(o) => !o && setPaying(null)} charge={paying} monthKey={paying.forMonth} />
+      ) : null}
+      <SnoozeDialog item={snoozing} onClose={() => setSnoozing(null)} />
+    </section>
+  );
+}
+
 /** Strip groups: what the admin has to do, by type. Stock lives in its own Journal card. */
 const STRIP_GROUPS: {
   id: string;
@@ -628,16 +698,6 @@ export function JournalAlertStrip() {
         .sort((a, b) => LEVELS.findIndex((l) => l.id === LEVEL[a.kind]) - LEVELS.findIndex((l) => l.id === LEVEL[b.kind])),
     [alerts],
   );
-  const lateBills = clientAlerts.filter((a) => a.kind === "bill_late");
-
-  // Ding once when the Journal opens with a late bill (owner's choice, 15 Dec 2026)
-  const dinged = useRef(false);
-  useEffect(() => {
-    if (dinged.current || !lateBills.length) return;
-    dinged.current = true;
-    if (isSoundOn()) playNotifySound("alert");
-  }, [lateBills.length]);
-
   if (!clientAlerts.length) return null;
 
   const act = (item: JournalAlertItem) => (item.bill ? setPaying(item.bill) : handleItem(item));
@@ -652,8 +712,6 @@ export function JournalAlertStrip() {
   const lastPage = Math.max(1, Math.ceil(filtered.length / STRIP_PER_PAGE));
   const current = Math.min(page, lastPage);
   const shown = filtered.slice((current - 1) * STRIP_PER_PAGE, current * STRIP_PER_PAGE);
-  const lateItems = clientAlerts.filter((a) => LEVEL[a.kind] === "late");
-  const top = lateBills[0] ?? lateItems[0];
   const count = (l: Level) => clientAlerts.filter((a) => LEVEL[a.kind] === l).length;
   const pick = (fn: () => void) => {
     fn();
@@ -662,28 +720,6 @@ export function JournalAlertStrip() {
 
   return (
     <section className="min-w-0 space-y-3 rounded-3xl border bg-card p-3 shadow-sm sm:p-4">
-      {top ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-gradient-to-br from-rose-600 to-rose-700 px-4 py-3 text-white animate-in fade-in-0 slide-in-from-top-1 duration-300 motion-reduce:animate-none">
-          <span className="shrink-0 [&_svg]:h-5 [&_svg]:w-5 [&_svg]:text-white">
-            <AlertIcon kind={top.kind} />
-          </span>
-          <div className="min-w-0 flex-1 basis-[calc(100%-2.75rem)] sm:basis-0">
-            <p className="truncate font-extrabold">
-              {top.title} · {top.detail}
-            </p>
-            {lateItems.length > 1 ? (
-              <p className="text-xs opacity-90">+{lateItems.length - 1} autre{lateItems.length > 2 ? "s" : ""} en retard</p>
-            ) : null}
-          </div>
-          <Button size="sm" className="h-9 rounded-full bg-white px-4 font-extrabold text-rose-700 hover:bg-rose-50" onClick={() => act(top)}>
-            {ACTION_LABEL[top.kind] ?? "Voir"}
-          </Button>
-          <Button size="sm" variant="ghost" className="h-9 rounded-full bg-white/15 px-4 font-bold text-white hover:bg-white/25 hover:text-white" onClick={() => setSnoozing(top)}>
-            Reporter
-          </Button>
-        </div>
-      ) : null}
-
       <button
         type="button"
         aria-expanded={phoneOpen}

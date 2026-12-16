@@ -84,7 +84,7 @@ import { useStaffAccess } from "@/lib/staff-access";
 import { QuickCheckInPanel } from "@/components/admin/QuickCheckInPanel";
 import { SeatOccupancyBoard } from "@/components/admin/SeatOccupancyBoard";
 import { ReservationPanel } from "@/components/admin/ReservationPanel";
-import { JournalAlertStrip } from "@/components/admin/JournalAlertCenter";
+import { JournalAlertStrip, JournalUrgentBlock } from "@/components/admin/JournalAlertCenter";
 import { JournalReceptionToggles } from "@/components/admin/JournalReceptionToggles";
 import { UnpaidDebtBadge } from "@/components/admin/UnpaidDebtBadge";
 import { AbonnementOfferBadge } from "@/components/admin/AbonnementOfferBadge";
@@ -1956,6 +1956,9 @@ export default function JournalClient() {
 
   return (
     <div className="space-y-6 pb-24">
+      {/* Late bills / late payments first, before anything else */}
+      <JournalUrgentBlock />
+
       {/* Header: day data on the left, actions on the right (both top-aligned, never overlapping) */}
       <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
         <div className="flex min-w-0 shrink-0 flex-col gap-2">
