@@ -13,6 +13,7 @@ import {
   directorApi,
   type DirectorLeg,
   type DirectorNeed,
+  type DirectorOverview,
   type DirectorPriority,
   type DirectorWatch,
 } from "@/lib/api/director";
@@ -147,7 +148,25 @@ function LegButton({ p, leg, onCampaign }: { p: DirectorPriority; leg: DirectorL
 /** The brain's priorities: why, the owner's steps, drafts to approve, and what the app measures by itself. */
 export function PriorityCards({ list, cornerName }: { list: DirectorPriority[]; cornerName: (id: string) => string }) {
   const [campaign, setCampaign] = useState<{ priorityId: string; index: number; draft: CampaignDraft } | null>(null);
-  const step = useDirectorAction(({ id, index, done }: { id: string; index: number; done: boolean }) => directorApi.setStep(id, index, done));
+  const qc = useQueryClient();
+  // A tick changes nothing else on the page: show it at once and skip the heavy overview reload.
+  const step = useMutation({
+    mutationFn: ({ id, index, done }: { id: string; index: number; done: boolean }) => directorApi.setStep(id, index, done),
+    onMutate: ({ id, index, done }) => {
+      const before = qc.getQueryData<DirectorOverview>(DIRECTOR_KEY);
+      qc.setQueryData<DirectorOverview>(DIRECTOR_KEY, (o) =>
+        o && {
+          ...o,
+          priorities: o.priorities.map((p) => (p.id !== id ? p : { ...p, steps: p.steps.map((s, i) => (i === index ? { ...s, done } : s)) })),
+        },
+      );
+      return { before };
+    },
+    onError: (e: Error, _v, ctx) => {
+      if (ctx?.before) qc.setQueryData(DIRECTOR_KEY, ctx.before);
+      toast.error(e.message);
+    },
+  });
   const close = useDirectorAction(
     ({ id, status }: { id: string; status: DirectorPriority["status"] }) => directorApi.setPriority(id, status),
     "Priorité rangée : ses suivis continuent jusqu’au bout",
