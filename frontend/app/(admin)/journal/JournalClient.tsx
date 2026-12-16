@@ -1960,7 +1960,7 @@ export default function JournalClient() {
       <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
         <div className="flex min-w-0 shrink-0 flex-col gap-2">
           <h1 className="text-2xl font-bold tracking-tight">Journal</h1>
-          <div className="flex w-fit items-center gap-1 rounded-lg border bg-card px-1 py-1">
+          <div className="flex w-full items-center gap-1 rounded-lg border bg-card px-1 py-1 sm:w-fit">
             <Button
               variant="ghost"
               size="icon"
@@ -1969,7 +1969,7 @@ export default function JournalClient() {
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <span className="min-w-[150px] px-1 text-center text-sm font-medium">
+            <span className="min-w-[150px] flex-1 px-1 text-center text-sm font-medium sm:flex-none">
               {format(selectedDate, "EEEE d MMM yyyy", { locale: fr })}
             </span>
             <Button
@@ -1994,7 +1994,7 @@ export default function JournalClient() {
           </div>
         </div>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2 xl:justify-end">
+        <div className="grid min-w-0 grid-cols-2 gap-2 max-sm:[&>button]:w-full sm:flex sm:flex-wrap sm:items-center xl:justify-end">
           <JournalDeskTasks
             onPay={(id) => {
               const row = rows.find((r) => r.id === id);
@@ -2037,6 +2037,8 @@ export default function JournalClient() {
             focusSpaceId={focusSpaceId}
           />
           <JournalCommandesRail date={selectedDate} />
+          {/* Phones: the « Café rapide » bar below does the same */}
+          <div className="hidden sm:contents">
           <JournalCoffeeCell
             trigger="button"
             anonymous
@@ -2048,9 +2050,12 @@ export default function JournalClient() {
             popularity={productPopularity}
             people={cafePeople}
           />
+          </div>
+          {/* Phones: the « Sorti aujourd'hui » card below has the same button */}
           <Button
             variant="outline"
             size="lg"
+            className="max-sm:hidden"
             onClick={() => setExpensesOpen(true)}
             title="Ajouter une dépense pour ce jour"
           >
@@ -2120,7 +2125,7 @@ export default function JournalClient() {
         }}
       />
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-7">
         <Card className="px-3 py-2.5">
           <CardHeader className="p-0 pb-0.5">
             <CardTitle className="text-xs font-medium text-muted-foreground">
@@ -2129,7 +2134,7 @@ export default function JournalClient() {
           </CardHeader>
           <CardContent className="space-y-0.5 p-0">
             <div className="text-xl font-extrabold tabular-nums">{present}</div>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-[11px] text-muted-foreground max-sm:hidden">
               {arrived} venu{arrived > 1 ? "s" : ""} · {leftCount} parti
               {leftCount > 1 ? "s" : ""}
             </p>
@@ -2176,7 +2181,7 @@ export default function JournalClient() {
                 <div className="text-xl font-extrabold tabular-nums">{k.value}</div>
               )}
               {"hint" in k && k.hint ? (
-                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{k.hint}</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground max-sm:hidden">{k.hint}</p>
               ) : null}
             </CardContent>
           </Card>
@@ -2203,14 +2208,20 @@ export default function JournalClient() {
                         : undefined
                   }
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-[11px] text-muted-foreground max-sm:hidden">
                   {occupied}/{capacity} occupées · {occupancyPct}%
                 </p>
               </>
             ) : null}
+            {occupancy?.overflowCapacity != null ? (
+              <p className="text-xs text-muted-foreground sm:hidden">
+                Overflow {overflowOcc}/{occupancy.overflowCapacity}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
-        <Card className="px-3 py-2.5">
+        {/* Phones: shown inside « Places libres » instead */}
+        <Card className="px-3 py-2.5 max-sm:hidden">
           <CardHeader className="p-0 pb-0.5">
             <CardTitle className="text-xs font-medium text-muted-foreground">
               Overflow
