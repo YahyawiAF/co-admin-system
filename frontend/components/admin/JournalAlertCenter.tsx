@@ -99,7 +99,8 @@ export function useDueBills() {
     staleTime: 5 * 60_000,
     refetchInterval: 15 * 60_000,
   });
-  return data ?? [];
+  // An older API (deploy window, stale local backend) answers {} here: never crash the admin shell.
+  return Array.isArray(data) ? data : [];
 }
 
 function billAlerts(bills: DueBill[]): JournalAlertItem[] {
