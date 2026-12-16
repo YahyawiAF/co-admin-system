@@ -15,11 +15,12 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "Collabora Hub",
   description: "Coworking admin & visitor app",
-  manifest: "/manifest.webmanifest",
+  // Admin app by default; the member app (/m) sets its own manifest + icon.
+  manifest: "/admin.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Collabora Hub",
+    title: "Collabora Admin",
   },
   formatDetection: {
     telephone: false,
