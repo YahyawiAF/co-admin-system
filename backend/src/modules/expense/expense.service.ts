@@ -20,7 +20,7 @@ import {
   parseLocalDay,
 } from '../../../common/parse-local-day';
 import {
-  CATEGORY_LABEL,
+  DEFAULT_CATEGORIES,
   expenseAmount,
   expenseLabel,
   expenseMonths,
@@ -28,7 +28,7 @@ import {
   normalizeCategory,
   normalizeSource,
   shareIn,
-  type ExpenseCategory,
+  type CategoryDef,
 } from './expense-amount';
 import { addMonths, subMonths } from 'date-fns';
 
@@ -49,6 +49,10 @@ export type QuickExpenseInput = {
   category?: string | null;
   /** Dépense perso : ne compte pas dans le bénéfice du business */
   isPersonal?: boolean | null;
+};
+
+export type CategoryInput = Partial<Pick<CategoryDef, 'name' | 'emoji' | 'color' | 'keywords' | 'excludeFromProfit' | 'defaultSource' | 'archived'>> & {
+  sortOrder?: number;
 };
 
 /** « Pour quel mois » input: yyyy-MM or null; throws on anything else. */
@@ -91,16 +95,76 @@ export class ExpensesService {
     return expenses.map((expense) => new ExpenseEntity(expense));
   }
 
-  private present<T extends Parameters<typeof expenseAmount>[0] & { date?: Date | null; createdAt?: Date | null; forMonth?: string | null; spreadMonths?: number | null; category?: string | null }>(de: T) {
+  /** Categories in order (the owner's table; the built-in list if it is empty). */
+  async categories(): Promise<Array<CategoryDef & { id: string; sortOrder: number }>> {
+    const rows = await this.prisma.expenseCategory.findMany({ orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
+    return rows.length ? rows : DEFAULT_CATEGORIES.map((c, i) => ({ ...c, id: c.key, sortOrder: i + 1 }));
+  }
+
+  async createCategory(data: CategoryInput) {
+    const name = data.name?.trim();
+    if (!name) throw new BadRequestException('Nom obligatoire');
+    const last = await this.prisma.expenseCategory.aggregate({ _max: { sortOrder: true } });
+    const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'CAT';
+    const taken = await this.prisma.expenseCategory.count({ where: { key: { startsWith: base } } });
+    return this.prisma.expenseCategory.create({
+      data: {
+        ...this.categoryData(data),
+        name,
+        key: taken ? `${base}_${taken + 1}` : base,
+        sortOrder: data.sortOrder ?? (last._max.sortOrder ?? 0) + 1,
+      },
+    });
+  }
+
+  async updateCategory(id: string, data: CategoryInput) {
+    const current = await this.prisma.expenseCategory.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('Catégorie introuvable');
+    if (data.name !== undefined && !data.name.trim()) throw new BadRequestException('Nom obligatoire');
+    return this.prisma.$transaction(async (tx) => {
+      const cat = await tx.expenseCategory.update({ where: { id }, data: { ...this.categoryData(data), sortOrder: data.sortOrder } });
+      // « Hors bénéfice » switched: the category's expenses follow
+      if (data.excludeFromProfit !== undefined && data.excludeFromProfit !== current.excludeFromProfit) {
+        await tx.dailyExpense.updateMany({ where: { category: cat.key }, data: { isPersonal: cat.excludeFromProfit } });
+      }
+      return cat;
+    });
+  }
+
+  private categoryData(data: CategoryInput) {
+    return {
+      name: data.name?.trim() || undefined,
+      emoji: data.emoji?.trim() || undefined,
+      color: data.color && /^#[0-9a-f]{6}$/i.test(data.color) ? data.color : undefined,
+      keywords: data.keywords?.trim(),
+      excludeFromProfit: data.excludeFromProfit,
+      defaultSource: data.defaultSource ? normalizeSource(data.defaultSource) : undefined,
+      archived: data.archived,
+    };
+  }
+
+  /** Category to store: a known key, else the guess from the label (null = à classer). Perso follows its category. */
+  private async categoryFor(category: string | null | undefined, label: string | null | undefined) {
+    const cats = await this.categories();
+    const key = normalizeCategory(category, label, cats);
+    return { key, excludeFromProfit: !!cats.find((c) => c.key === key)?.excludeFromProfit };
+  }
+
+  private present<T extends Parameters<typeof expenseAmount>[0] & { date?: Date | null; createdAt?: Date | null; forMonth?: string | null; spreadMonths?: number | null; category?: string | null; isPersonal?: boolean }>(de: T, cats: CategoryDef[]) {
     const label = expenseLabel(de);
     const months = expenseMonths(de);
-    const category = normalizeCategory(de.category, label);
+    const category = normalizeCategory(de.category, label, cats);
+    const cat = cats.find((c) => c.key === category);
     return {
       ...de,
       amount: expenseAmount(de),
       label,
+      /** null = à classer */
       category,
-      categoryLabel: CATEGORY_LABEL[category],
+      categoryLabel: cat?.name ?? null,
+      /** Shown guess, not chosen by the owner */
+      categoryGuessed: !!category && category !== de.category,
+      isPersonal: !!de.isPersonal || !!cat?.excludeFromProfit,
       /** Months it counts in (yyyy-MM) */
       months,
       /** Paid in a month, counted in another */
@@ -142,6 +206,7 @@ export class ExpensesService {
       throw new BadRequestException('Montant invalide');
     }
     const source = normalizeSource(data.source ?? (kind === 'MENSUEL' ? 'AUTRE' : 'CAISSE'));
+    const cat = await this.categoryFor(data.category, label);
     const row = await this.prisma.$transaction(async (tx) => {
       const de = await tx.dailyExpense.create({
         data: {
@@ -154,14 +219,14 @@ export class ExpensesService {
           Summary: data.Summary?.trim() || null,
           forMonth: monthInput(data.forMonth),
           spreadMonths: spreadInput(data.spreadMonths),
-          category: data.category ? normalizeCategory(data.category, label) : null,
-          isPersonal: data.isPersonal === true,
+          category: cat.key,
+          isPersonal: data.isPersonal === true || cat.excludeFromProfit,
         },
       });
       await this.syncCoffre(tx, de);
       return tx.dailyExpense.findUniqueOrThrow({ where: { id: de.id }, include: withExpense });
     });
-    return this.present(row);
+    return this.present(row, await this.categories());
   }
 
   async updateDailyExpense(id: string, data: QuickExpenseInput) {
@@ -170,6 +235,7 @@ export class ExpensesService {
     if (data.amount != null && !(Number(data.amount) > 0)) {
       throw new BadRequestException('Montant invalide');
     }
+    const cat = data.category ? await this.categoryFor(data.category, data.label ?? current.label) : null;
     const row = await this.prisma.$transaction(async (tx) => {
       const de = await tx.dailyExpense.update({
         where: { id },
@@ -182,14 +248,15 @@ export class ExpensesService {
           Summary: data.Summary !== undefined ? data.Summary?.trim() || null : undefined,
           forMonth: data.forMonth !== undefined ? monthInput(data.forMonth) : undefined,
           spreadMonths: data.spreadMonths !== undefined ? spreadInput(data.spreadMonths) : undefined,
-          category: data.category !== undefined ? (data.category ? normalizeCategory(data.category, data.label ?? current.label) : null) : undefined,
-          isPersonal: data.isPersonal != null ? data.isPersonal === true : undefined,
+          category: data.category !== undefined ? (cat?.key ?? null) : undefined,
+          // A new category decides perso (Perso → hors bénéfice, else back in the bénéfice)
+          isPersonal: data.isPersonal != null ? data.isPersonal === true : cat ? cat.excludeFromProfit : undefined,
         },
       });
       await this.syncCoffre(tx, de);
       return tx.dailyExpense.findUniqueOrThrow({ where: { id }, include: withExpense });
     });
-    return this.present(row);
+    return this.present(row, await this.categories());
   }
 
   async removeDailyExpense(id: string) {
@@ -203,7 +270,7 @@ export class ExpensesService {
       where: { id },
       include: withExpense,
     });
-    return row ? this.present(row) : null;
+    return row ? this.present(row, await this.categories()) : null;
   }
 
   async findAllDailyExpenses() {
@@ -211,7 +278,8 @@ export class ExpensesService {
       include: withExpense,
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map((r) => this.present(r));
+    const cats = await this.categories();
+    return rows.map((r) => this.present(r, cats));
   }
 
   async listDaily(from?: string, to?: string) {
@@ -222,7 +290,8 @@ export class ExpensesService {
       include: withExpense,
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map((r) => this.present(r));
+    const cats = await this.categories();
+    return rows.map((r) => this.present(r, cats));
   }
 
   /** Daily purchases per day over the last `days` complete days (for the end-of-month estimate). */
@@ -236,23 +305,34 @@ export class ExpensesService {
     return round2(rows.reduce((a, r) => a + expenseAmount(r), 0) / days);
   }
 
-  /** Recent quick-expense descriptions (typing help only — nothing is saved as a template). */
+  /** What was bought lately, most frequent first: « Récents » and each category's items (nothing is saved as a template). */
   async suggestions() {
-    const rows = await this.prisma.dailyExpense.findMany({
-      where: { kind: 'JOURNALIER', date: { gte: subDays(new Date(), 60) } },
-      include: { expense: true },
-      orderBy: { createdAt: 'desc' },
-      take: 400,
-    });
-    const byLabel = new Map<string, { label: string; lastAmount: number; count: number }>();
+    const [rows, cats] = await Promise.all([
+      this.prisma.dailyExpense.findMany({
+        where: { expenseId: null, date: { gte: subDays(new Date(), 90) } },
+        include: { expense: true },
+        orderBy: { createdAt: 'desc' },
+        take: 800,
+      }),
+      this.categories(),
+    ]);
+    const byLabel = new Map<string, { label: string; lastAmount: number; lastSource: string; category: string | null; count: number; lastAt: Date }>();
     for (const r of rows) {
       const label = expenseLabel(r);
       const key = label.trim().toLowerCase();
       const cur = byLabel.get(key);
       if (cur) cur.count += 1;
-      else byLabel.set(key, { label, lastAmount: expenseAmount(r), count: 1 });
+      else
+        byLabel.set(key, {
+          label,
+          lastAmount: expenseAmount(r),
+          lastSource: normalizeSource(r.source),
+          category: normalizeCategory(r.category, label, cats),
+          count: 1,
+          lastAt: r.createdAt,
+        });
     }
-    return [...byLabel.values()].sort((a, b) => b.count - a.count).slice(0, 8);
+    return [...byLabel.values()].sort((a, b) => b.count - a.count).slice(0, 60);
   }
 
   async monthOverview(year: number, month: number) {
@@ -260,7 +340,7 @@ export class ExpensesService {
     const start = startOfMonth(new Date(year, month - 1, 1));
     const end = endOfMonth(start);
     const today = startOfDay(new Date());
-    const [templates, rawRows] = await Promise.all([
+    const [templates, rawRows, cats] = await Promise.all([
       this.prisma.expense.findMany({
         where: { type: 'MENSUEL' },
         orderBy: [{ dueDay: 'asc' }, { name: 'asc' }],
@@ -271,9 +351,10 @@ export class ExpensesService {
         include: withExpense,
         orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       }),
+      this.categories(),
     ]);
     const monthKey = monthKeyOf(start);
-    const all = rawRows.map((r) => ({ ...this.present(r), share: shareIn(r, monthKey) }));
+    const all = rawRows.map((r) => ({ ...this.present(r, cats), share: shareIn(r, monthKey) }));
     // Rows that count in this month: their share replaces the amount in every total
     const rows = all.filter((r) => r.share > 0).map((r) => ({ ...r, paidAmount: r.amount, amount: r.share }));
     /** Paid this month, for another month (cash out, not this month's bénéfice) */
@@ -333,9 +414,9 @@ export class ExpensesService {
     }
     const bySource = { CAISSE: 0, COFFRE: 0, AUTRE: 0 } as Record<string, number>;
     for (const r of all.filter(inMonth)) bySource[r.source] = round2((bySource[r.source] || 0) + r.amount);
-    const byCategory = new Map<ExpenseCategory, { category: ExpenseCategory; label: string; total: number; count: number }>();
+    const byCategory = new Map<string | null, { category: string | null; label: string; total: number; count: number }>();
     for (const r of businessRows) {
-      const cur = byCategory.get(r.category) ?? { category: r.category, label: r.categoryLabel, total: 0, count: 0 };
+      const cur = byCategory.get(r.category) ?? { category: r.category, label: r.categoryLabel ?? 'À classer', total: 0, count: 0 };
       cur.total = round2(cur.total + r.amount);
       cur.count += 1;
       byCategory.set(r.category, cur);

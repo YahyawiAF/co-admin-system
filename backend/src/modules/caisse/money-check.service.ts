@@ -201,7 +201,7 @@ export class MoneyCheckService {
             label,
             kind: 'JOURNALIER',
             source: fromSafe ? 'COFFRE' : 'CAISSE',
-            category: normalizeCategory(body.category ?? 'AUTRE', label),
+            category: normalizeCategory(body.category, label),
             afterCount: true,
             Summary: 'Déclarée après coup (contrôle du mois)',
           },

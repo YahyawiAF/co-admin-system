@@ -223,8 +223,11 @@ export type DailyExpense = {
   /** yyyy-MM it is for (null = month of the date) */
   forMonth?: string | null;
   spreadMonths?: number;
-  category?: ExpenseCategory;
-  categoryLabel?: string;
+  /** null = à classer */
+  category?: ExpenseCategory | null;
+  categoryLabel?: string | null;
+  /** The category shown is the app's guess from the label */
+  categoryGuessed?: boolean;
   /** Months it counts in (yyyy-MM) */
   months?: string[];
   /** Paid in a month, counted in another */
@@ -239,20 +242,33 @@ export type DailyExpense = {
   paidAmount?: number;
 };
 
-export type ExpenseCategory = "LOYER" | "ENERGIE" | "INTERNET" | "SALAIRES" | "STOCK_CAFE" | "MENAGE" | "EQUIPEMENT" | "AUTRE";
+/** ExpenseCategoryDef.key */
+export type ExpenseCategory = string;
 
-export const EXPENSE_CATEGORIES: Array<{ id: ExpenseCategory; label: string }> = [
-  { id: "LOYER", label: "Loyer" },
-  { id: "ENERGIE", label: "Électricité & eau" },
-  { id: "INTERNET", label: "Internet" },
-  { id: "SALAIRES", label: "Salaires" },
-  { id: "STOCK_CAFE", label: "Stock café" },
-  { id: "MENAGE", label: "Ménage" },
-  { id: "EQUIPEMENT", label: "Équipement" },
-  { id: "AUTRE", label: "Autre" },
-];
+/** Expense category the owner can rename, add, reorder (Finance › Dépenses › Gérer). */
+export type ExpenseCategoryDef = {
+  id: string;
+  key: string;
+  name: string;
+  emoji: string;
+  color: string;
+  sortOrder: number;
+  /** Comma-separated words used to guess the category from a label */
+  keywords: string;
+  /** Perso: leaves the cash, not counted in the bénéfice */
+  excludeFromProfit: boolean;
+  defaultSource: ExpenseSource;
+  archived: boolean;
+};
 
-export type ExpenseSuggestion = { label: string; lastAmount: number; count: number };
+export type ExpenseSuggestion = {
+  label: string;
+  lastAmount: number;
+  lastSource: ExpenseSource;
+  /** null = à classer */
+  category: ExpenseCategory | null;
+  count: number;
+};
 
 export type ExpenseMonthOverview = {
   year: number;
@@ -284,7 +300,7 @@ export type ExpenseMonthOverview = {
     chargesPlanned: number;
     /** Money that left the caisse / coffre / bank this month (whatever month it is for) */
     bySource: Record<ExpenseSource, number>;
-    byCategory?: Array<{ category: ExpenseCategory; label: string; total: number; count: number }>;
+    byCategory?: Array<{ category: ExpenseCategory | null; label: string; total: number; count: number }>;
     /** Paid this month for another month */
     paidForOtherMonths?: number;
     /** Perso du mois (hors bénéfice business) */
@@ -1219,6 +1235,15 @@ export const dailyExpensesApi = {
   },
   suggestions() {
     return http.get<ExpenseSuggestion[]>("/expenses/daily/suggestions");
+  },
+  categories() {
+    return http.get<ExpenseCategoryDef[]>("/expenses/categories");
+  },
+  createCategory(data: Partial<ExpenseCategoryDef>) {
+    return http.post<ExpenseCategoryDef>("/expenses/categories", data);
+  },
+  updateCategory(id: string, data: Partial<Omit<ExpenseCategoryDef, "id" | "key">>) {
+    return http.patch<ExpenseCategoryDef>(`/expenses/categories/${id}`, data);
   },
   month(year: number, month: number) {
     return http.get<ExpenseMonthOverview>(

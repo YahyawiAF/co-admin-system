@@ -108,6 +108,7 @@ import { JournalRelances } from "@/components/admin/JournalRelances";
 import { MemberLedgerDialog } from "@/components/admin/MemberLedgerDialog";
 import { JournalCommandesRail } from "@/components/admin/JournalCommandesRail";
 import { QuickExpenseDialog } from "@/components/admin/finance/QuickExpenseDialog";
+import { JournalExpenseCard } from "@/components/admin/JournalExpenseCard";
 import { VisitorAvatar } from "@/components/visitor/MobileHeader";
 import { QuestSheet } from "@/components/visitor/quest/QuestSheet";
 import {
@@ -260,6 +261,7 @@ export default function JournalClient() {
   const [scanOpen, setScanOpen] = useState(false);
   const [occupancyOpen, setOccupancyOpen] = useState(false);
   const [expensesOpen, setExpensesOpen] = useState(false);
+  const openExpenses = useCallback(() => setExpensesOpen(true), []);
   const [caisseOpen, setCaisseOpen] = useState(false);
   const [focusSeatLabel, setFocusSeatLabel] = useState<string | null>(null);
   const [focusSpaceId, setFocusSpaceId] = useState<string | null>(null);
@@ -2239,6 +2241,7 @@ export default function JournalClient() {
             </div>
           </CardContent>
         </Card>
+        <JournalExpenseCard date={selectedDayKey} total={dayExpensesTotal} onOpen={openExpenses} />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">

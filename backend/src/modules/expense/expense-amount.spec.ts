@@ -1,4 +1,4 @@
-import { expenseMonths, expensesInPeriod, guessCategory, shareIn } from './expense-amount';
+import { expenseMonths, expensesInPeriod, guessCategory, normalizeCategory, shareIn } from './expense-amount';
 
 describe('pour quel mois', () => {
   const paidNov4 = { date: new Date(2026, 10, 4), amount: 2000, label: 'louer' };
@@ -25,8 +25,22 @@ describe('pour quel mois', () => {
     expect(guessCategory('partie de location de moi septembre')).toBe('LOYER');
     expect(guessCategory('packé de coffee')).toBe('STOCK_CAFE');
     expect(guessCategory('clean working space')).toBe('MENAGE');
-    expect(guessCategory('connection')).toBe('INTERNET');
-    expect(guessCategory('chahd')).toBe('AUTRE');
+    expect(guessCategory('connection')).toBe('FACTURES');
+    expect(guessCategory('Facture STEG')).toBe('FACTURES');
+    expect(guessCategory('Eau 6×1,5 L')).toBe('STOCK_CAFE');
+    expect(guessCategory('bureau')).toBeNull();
+    expect(guessCategory('chahd')).toBeNull();
+  });
+
+  it('uses the owner keywords and skips archived categories', () => {
+    const cats = [
+      { key: 'X', name: 'X', emoji: '', color: '', keywords: 'flyer', excludeFromProfit: false, defaultSource: 'CAISSE', archived: true },
+      { key: 'PUB', name: 'Pub', emoji: '', color: '', keywords: 'flyér', excludeFromProfit: false, defaultSource: 'CAISSE' },
+    ];
+    expect(guessCategory('Impression Flyers', cats)).toBe('PUB');
+    expect(normalizeCategory('GONE', 'flyers', cats)).toBe('PUB');
+    expect(normalizeCategory('X', 'lait', cats)).toBe('X');
+    expect(normalizeCategory('PUB', 'lait', cats)).toBe('PUB');
   });
 });
 
