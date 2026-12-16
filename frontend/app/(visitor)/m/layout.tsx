@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 
 export const metadata: Metadata = {
   applicationName: "Collabora Hub",
+  manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     title: "Collabora",
