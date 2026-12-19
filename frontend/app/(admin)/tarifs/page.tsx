@@ -1084,14 +1084,13 @@ export default function TarifsPage() {
                 </div>
               </div>
 
-              <div
-                className={
-                  globalDraft.active
-                    ? "grid gap-4 sm:grid-cols-[140px_120px_1fr] sm:items-end"
-                    : "pointer-events-none grid gap-4 opacity-50 sm:grid-cols-[140px_120px_1fr] sm:items-end"
-                }
-              >
-                <div className="space-y-1.5">
+              {/* Save stays clickable when off: turning the promo off must be saveable. */}
+              <div className="grid gap-4 sm:grid-cols-[140px_120px_1fr] sm:items-end">
+                <div
+                  className={`space-y-1.5 transition-opacity duration-200 motion-reduce:transition-none ${
+                    globalDraft.active ? "" : "opacity-50"
+                  }`}
+                >
                   <Label>Type</Label>
                   <Select
                     value={globalDraft.valueKind}
@@ -1116,7 +1115,11 @@ export default function TarifsPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1.5">
+                <div
+                  className={`space-y-1.5 transition-opacity duration-200 motion-reduce:transition-none ${
+                    globalDraft.active ? "" : "opacity-50"
+                  }`}
+                >
                   <Label htmlFor="global-promo-value">
                     {globalDraft.valueKind === PromoValueKind.PERCENT
                       ? "Valeur %"
