@@ -388,6 +388,8 @@ model Journal {
   memberID           String?
   isReservation      Boolean            @default(false)
   isAnonymous        Boolean            @default(false)
+  /// App pointage made outside the space Wi-Fi (wifiCheck NOTE)
+  offWifi            Boolean            @default(false)
   guestName          String?
   priceId            String?
   /// Catalog name at sale time (stable for analytics)
@@ -778,6 +780,11 @@ model Organization {
   /// Hide admin: only devices that opened /<adminGateKey>/admin can reach the admin pages
   adminGateEnabled Boolean                @default(false)
   adminGateKey     String?                @unique
+  /// Pointage from the app: OFF, NOTE (tag in Journal) or BLOCK (only on the space Wi-Fi)
+  wifiCheck        String                 @default("NOTE")
+  /// Space's public IP, sent every 2 min by the reception PC (the box IP changes on its own)
+  spaceIp          String?
+  spaceIpSeenAt    DateTime?
   createdAt      DateTime                 @default(now())
   facilities     Facility[]
   members        Member[]

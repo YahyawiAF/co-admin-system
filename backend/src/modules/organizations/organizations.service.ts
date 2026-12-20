@@ -7,6 +7,7 @@ import {
 import { createHash, randomInt } from 'crypto';
 import { Role } from '@prisma/client';
 import { PrismaService } from 'database/prisma.service';
+import { WIFI_CHECKS } from '../mobile/wifi-presence';
 
 /** No 0/O, 1/l/I: the code is read from a screen and typed on a phone */
 const GATE_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -332,6 +333,59 @@ export class OrganizationsService {
       select: { adminGateEnabled: true, adminGateKey: true },
     });
     return { enabled: saved.adminGateEnabled, key: saved.adminGateKey! };
+  }
+
+  /** Espace › Wi-Fi pointage card (owners). offWifiToday = app pointages tagged « 4G » since midnight */
+  async spaceWifi(user: GateUser, organizationIdParam?: string) {
+    const organizationId = await this.gateOrgId(user, organizationIdParam);
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { wifiCheck: true, spaceIpSeenAt: true },
+    });
+    if (!org) throw new NotFoundException('Organisation introuvable');
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const offWifiToday = await this.prisma.journal.count({
+      where: {
+        offWifi: true,
+        registredTime: { gte: midnight },
+        members: { organizationId },
+      },
+    });
+    return { mode: org.wifiCheck, seenAt: org.spaceIpSeenAt, offWifiToday };
+  }
+
+  async updateSpaceWifi(
+    user: GateUser,
+    organizationIdParam: string | undefined,
+    mode: string,
+  ) {
+    if (!(WIFI_CHECKS as readonly string[]).includes(mode)) {
+      throw new BadRequestException('Mode inconnu');
+    }
+    const organizationId = await this.gateOrgId(user, organizationIdParam);
+    await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: { wifiCheck: mode },
+    });
+    return this.spaceWifi(user, organizationId);
+  }
+
+  /** Reception PC (any staff login) reports the space's current public IP */
+  async spaceWifiBeat(user: GateUser, ip: string | null) {
+    const userId = user?.id ?? user?.userId ?? user?.sub;
+    if (!userId || !ip) throw new ForbiddenException('Accès refusé');
+    const membership = await this.prisma.organizationMembership.findFirst({
+      where: { userId },
+      select: { organizationId: true },
+    });
+    const organizationId =
+      membership?.organizationId ?? (await this.gateOrgId(user));
+    await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: { spaceIp: ip, spaceIpSeenAt: new Date() },
+    });
+    return { ok: true };
   }
 
   async updateAdminGate(

@@ -2518,7 +2518,21 @@ export const organizationsApi = {
   updateAdminGate(data: { enabled?: boolean; key?: string; regenerate?: boolean }) {
     return http.patch<AdminGate>(withOrgQuery("/organizations/admin-gate"), data);
   },
+  spaceWifi() {
+    return http.get<SpaceWifi>(withOrgQuery("/organizations/space-wifi"));
+  },
+  updateSpaceWifi(mode: WifiCheck) {
+    return http.patch<SpaceWifi>(withOrgQuery("/organizations/space-wifi"), { mode });
+  },
+  /** Reception PC: tells the server the space's current public IP */
+  spaceWifiBeat() {
+    return http.post<{ ok: boolean }>("/organizations/space-wifi/beat", {});
+  },
 };
+
+/** App pointage: OFF, NOTE (tag « 4G » in Journal) or BLOCK (space Wi-Fi only) */
+export type WifiCheck = "OFF" | "NOTE" | "BLOCK";
+export type SpaceWifi = { mode: WifiCheck; seenAt: string | null; offWifiToday: number };
 
 /** Secret admin link: /<key>/admin unlocks a device; enabled = admin hidden for others */
 export type AdminGate = { enabled: boolean; key: string };

@@ -19,6 +19,7 @@ import { ActiveSessionPanel } from "@/components/visitor/ActiveSessionPanel";
 import { AppInstallPromo } from "@/components/visitor/AppInstallPromo";
 import { ReviewPromptCard } from "@/components/visitor/ReviewPromptCard";
 import { WifiCredentialsModal } from "@/components/visitor/WifiCredentialsModal";
+import { WifiGateSheet } from "@/components/visitor/WifiGateSheet";
 import { PlayerCard } from "@/components/visitor/PlayerCard";
 import {
   BoostsRow,
@@ -60,6 +61,7 @@ export default function MobileHomePage() {
   const { onboarded, memberId, ready } = useVisitorSession();
   const { beforeForfait, settled: rulesSettled } = useHouseRules();
   const [wifiOpen, setWifiOpen] = useState(false);
+  const [wifiGateOpen, setWifiGateOpen] = useState(false);
   /** localStorage and/or a fresh ?checkin=<scan time> (iPhone Camera → Safari). */
   const [fromQr, setFromQr] = useState(() =>
     typeof window !== "undefined" ? wantsQrCheckin(slug) : false,
@@ -129,7 +131,9 @@ export default function MobileHomePage() {
     onError: (e: Error) => {
       qrAutoStartedRef.current = false;
       clearTarifPrompt(slug);
-      toast.error(e.message);
+      // Server refuses app pointage off the space Wi-Fi (Espace › Pointage Wi-Fi « Bloquer »)
+      if (e.message === "OFF_WIFI") setWifiGateOpen(true);
+      else toast.error(e.message);
     },
   });
 
@@ -282,9 +286,10 @@ export default function MobileHomePage() {
   }, [seat, layout?.spaces]);
 
   const hasWifi = !!(wifiFallback?.wifiSsid || wifiFallback?.wifiPassword);
-  const scanError = startAuto.isError
-    ? (startAuto.error as Error).message
-    : null;
+  const scanError =
+    startAuto.isError && (startAuto.error as Error).message !== "OFF_WIFI"
+      ? (startAuto.error as Error).message
+      : null;
   const appPromos = memberAppPromos(layout?.facility, status?.member);
   const showInstallPromo =
     appPromos.eligible ||
@@ -344,6 +349,14 @@ export default function MobileHomePage() {
         fallback={wifiFallback}
         forceOpen={wifiOpen}
         onClose={() => setWifiOpen(false)}
+      />
+      <WifiGateSheet
+        open={wifiGateOpen}
+        onOpenChange={setWifiGateOpen}
+        spaces={layout?.spaces || []}
+        memberId={memberId ?? null}
+        retrying={startAuto.isPending}
+        onRetry={() => startAuto.mutate()}
       />
 
       {showQrWelcome ? (

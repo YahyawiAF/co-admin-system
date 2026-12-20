@@ -286,6 +286,8 @@ export interface Journal {
   price?: Price | null;
   isReservation: boolean;
   isAnonymous?: boolean;
+  /** App pointage made outside the space Wi-Fi */
+  offWifi?: boolean;
   guestName?: string | null;
   groupVisitId?: string | null;
   /** Friends on this one visit: amount owed = people × tarif, counts as 1 visit */
