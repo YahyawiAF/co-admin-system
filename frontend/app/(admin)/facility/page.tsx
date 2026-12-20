@@ -41,7 +41,7 @@ import { GalleryUpload } from "@/components/admin/GalleryUpload";
 import { VisitorQrCard } from "@/components/admin/VisitorQrCard";
 import { HouseRulesSettings } from "@/components/admin/HouseRulesSettings";
 import { AdminGateSettings } from "@/components/admin/AdminGateSettings";
-import { SpaceWifiSettings } from "@/components/admin/SpaceWifiSettings";
+import { WifiNetworksTab } from "@/components/admin/WifiNetworksTab";
 import { PriceCategory, type FixtureKind, type Space, type SpaceFixture, type SpaceSeat, type SpaceTable, type SpaceWall } from "@/lib/types";
 import { PRICE_CATEGORY_LABEL, spaceCategoriesOf } from "@/lib/tarif-labels";
 import { SPACE_RESERVE_MODE_LABEL } from "@/lib/space-occupy";
@@ -79,84 +79,6 @@ function toggleSpaceCategory(
     return next.length ? next : current;
   }
   return [...current, cat];
-}
-
-function SpaceWifiEditor({
-  space,
-  onSave,
-  saving,
-}: {
-  space: Space;
-  onSave: (data: { wifiSsid: string | null; wifiPassword: string | null }) => void;
-  saving?: boolean;
-}) {
-  const [ssid, setSsid] = useState(space.wifiSsid || "");
-  const [password, setPassword] = useState(space.wifiPassword || "");
-
-  useEffect(() => {
-    setSsid(space.wifiSsid || "");
-    setPassword(space.wifiPassword || "");
-  }, [space.id, space.wifiSsid, space.wifiPassword]);
-
-  const dirty =
-    ssid.trim() !== (space.wifiSsid || "") ||
-    password.trim() !== (space.wifiPassword || "");
-
-  return (
-    <div className="rounded-lg border p-3 space-y-3">
-      <p className="text-sm font-medium">Wi‑Fi de l’espace</p>
-      <p className="text-xs text-muted-foreground">
-        Affiché au visiteur après confirmation de sa place. Modifiez puis
-        enregistrez.
-      </p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1">
-          <Label>Nom du réseau (SSID)</Label>
-          <Input
-            value={ssid}
-            onChange={(e) => setSsid(e.target.value)}
-            placeholder="Collabora-Guest"
-          />
-        </div>
-        <div className="space-y-1">
-          <Label>Mot de passe</Label>
-          <Input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Mot de passe Wi‑Fi"
-          />
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          size="sm"
-          disabled={saving || !dirty}
-          onClick={() =>
-            onSave({
-              wifiSsid: ssid.trim() || null,
-              wifiPassword: password.trim() || null,
-            })
-          }
-        >
-          Enregistrer Wi‑Fi
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={saving || (!ssid && !password && !space.wifiSsid && !space.wifiPassword)}
-          onClick={() => {
-            setSsid("");
-            setPassword("");
-            onSave({ wifiSsid: null, wifiPassword: null });
-          }}
-        >
-          Effacer
-        </Button>
-      </div>
-    </div>
-  );
 }
 
 export default function FacilityPage() {
@@ -271,6 +193,7 @@ export default function FacilityPage() {
     });
 
   const spaces = layout?.spaces || [];
+  const [tab, setTab] = useState("espaces");
   const activeSpace =
     spaces.find((s) => s.id === activeSpaceId) || spaces[0] || null;
 
@@ -904,9 +827,10 @@ export default function FacilityPage() {
         ) : null}
       </div>
 
-      <Tabs defaultValue="espaces">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="espaces">Espaces</TabsTrigger>
+          <TabsTrigger value="wifi">📶 Wi-Fi</TabsTrigger>
           <TabsTrigger value="profile">Profil & QR</TabsTrigger>
           <TabsTrigger value="regles">Règlement</TabsTrigger>
         </TabsList>
@@ -1887,13 +1811,15 @@ export default function FacilityPage() {
                       }
                     />
 
-                    <SpaceWifiEditor
-                      space={space}
-                      saving={updateSpace.isPending}
-                      onSave={(data) =>
-                        updateSpace.mutate({ id: space.id, data })
-                      }
-                    />
+                    <div className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                      <span className="min-w-0 truncate">
+                        Wi‑Fi :{" "}
+                        <b className="font-mono">{space.wifiSsid || "aucun"}</b>
+                      </span>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setTab("wifi")}>
+                        Changer
+                      </Button>
+                    </div>
 
                     <div className="rounded-lg border p-3">
                       <p className="mb-1 text-sm font-medium">
@@ -2368,6 +2294,10 @@ export default function FacilityPage() {
           </div>
         </TabsContent>
 
+        <TabsContent value="wifi" className="mt-4">
+          <WifiNetworksTab spaces={spaces} />
+        </TabsContent>
+
         <TabsContent value="profile" className="mt-4 space-y-4">
           <Card>
             <CardHeader>
@@ -2579,7 +2509,6 @@ export default function FacilityPage() {
 
           <AdminGateSettings />
 
-          <SpaceWifiSettings spaces={spaces} />
 
           <Card>
             <CardHeader>
