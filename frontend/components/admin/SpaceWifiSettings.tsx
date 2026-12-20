@@ -1,11 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import QRCode from "qrcode";
-import { Download, Wifi } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Wifi } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { organizationsApi, type WifiCheck } from "@/lib/api/resources";
@@ -41,24 +39,14 @@ export function useSpaceWifiBeat(enabled: boolean) {
   }, [enabled]);
 }
 
-/** WIFI: QR format (phone camera joins the network); \ ; , : " must be escaped */
-function wifiQrText(ssid: string, password: string) {
-  const esc = (v: string) => v.replace(/([\\;,:"])/g, "\\$1");
-  return password
-    ? `WIFI:T:WPA;S:${esc(ssid)};P:${esc(password)};;`
-    : `WIFI:T:nopass;S:${esc(ssid)};;`;
-}
-
-type SpaceWifiSource = { wifiSsid?: string | null; wifiPassword?: string | null };
-
 const MODES: { value: WifiCheck; label: string }[] = [
   { value: "OFF", label: "Arrêt" },
   { value: "NOTE", label: "Noter" },
   { value: "BLOCK", label: "Bloquer" },
 ];
 
-/** Espace: app pointage only on the space Wi-Fi + Wi-Fi QR codes for reception. */
-export function SpaceWifiSettings({ spaces }: { spaces: SpaceWifiSource[] }) {
+/** Espace › Wi-Fi: app pointage only on the space Wi-Fi. */
+export function SpaceWifiSettings() {
   const qc = useQueryClient();
   const { data } = useQuery({
     queryKey: QUERY_KEY,
@@ -91,30 +79,6 @@ export function SpaceWifiSettings({ spaces }: { spaces: SpaceWifiSource[] }) {
         .catch((e: Error) => toast.error(e.message));
     }
   };
-
-  const networks = useMemo(() => {
-    const seen = new Map<string, { ssid: string; password: string }>();
-    for (const s of spaces) {
-      const ssid = (s.wifiSsid || "").trim();
-      if (!ssid) continue;
-      const password = (s.wifiPassword || "").trim();
-      seen.set(`${ssid.toLowerCase()}|${password}`, { ssid, password });
-    }
-    return [...seen.values()];
-  }, [spaces]);
-
-  const [qrs, setQrs] = useState<Record<string, string>>({});
-  useEffect(() => {
-    let alive = true;
-    Promise.all(
-      networks.map(async (n) => [n.ssid, await QRCode.toDataURL(wifiQrText(n.ssid, n.password), { width: 480, margin: 1 })] as const)
-    )
-      .then((rows) => alive && setQrs(Object.fromEntries(rows)))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [networks]);
 
   const seenAt = data?.seenAt ? new Date(data.seenAt) : null;
   const minutes = seenAt ? Math.max(0, Math.round((Date.now() - seenAt.getTime()) / 60_000)) : null;
@@ -167,33 +131,6 @@ export function SpaceWifiSettings({ spaces }: { spaces: SpaceWifiSource[] }) {
         <p className="text-sm text-muted-foreground">
           Aujourd’hui : <b className="text-foreground">{data?.offWifiToday ?? 0}</b> pointage(s) 📶 4G
         </p>
-
-        {networks.length ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {networks.map((n) => (
-              <div key={n.ssid} className="flex flex-col items-center gap-2 rounded-xl border p-3">
-                {qrs[n.ssid] ? (
-                  <img
-                    src={qrs[n.ssid]}
-                    alt={`QR Wi-Fi ${n.ssid}`}
-                    className="h-36 w-36 rounded-lg bg-white p-1 animate-in fade-in-0 zoom-in-95 duration-300 motion-reduce:animate-none"
-                  />
-                ) : (
-                  <div className="h-36 w-36 rounded-lg bg-slate-50" />
-                )}
-                <p className="font-mono text-sm font-semibold">{n.ssid}</p>
-                {qrs[n.ssid] ? (
-                  <Button asChild variant="ghost" size="sm">
-                    <a href={qrs[n.ssid]} download={`wifi-${n.ssid.replace(/\s+/g, "-")}.png`}>
-                      <Download className="mr-2 h-4 w-4" aria-hidden />
-                      QR à imprimer
-                    </a>
-                  </Button>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        ) : null}
       </CardContent>
     </Card>
   );
