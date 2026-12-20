@@ -1,4 +1,4 @@
-/** Shared points catalog (mirrors backend). Earn: 1 DT → 50 pts · Redeem: 1000 pts = 1 DT (whole blocks). */
+/** Shared points catalog (mirrors backend). Earn: 10 pts per paid visit / product order · Redeem: 1000 pts = 1 DT (whole blocks). */
 
 export type PointEvent =
   | "CAFE_ORDER"
@@ -12,7 +12,7 @@ export type PointEvent =
   | "PROFILE_AVATAR"
   | "REFERRAL";
 
-/** Fixed awards — visit/product earn are server-side via dtToPoints */
+/** Fixed awards — visit/product earn are server-side (VISIT_POINTS / PRODUCT_POINTS) */
 export const POINT_AMOUNTS: Partial<Record<PointEvent, number>> = {
   INSTALL_PWA: 100,
   PROFILE_DETAILS: 800,
@@ -28,14 +28,9 @@ export const PROFILE_COMPLETE_TROPHY_ID = "profile_complete";
 
 export const POINTS_PER_DT = 1000;
 
-/** Earn rate: 1 DT spent → 50 pts (redeem: 1000 pts = 1 DT) */
-export const EARN_POINTS_PER_DT = 50;
-
-/** Earn: floor(amount_DT × 50). Example: 3.5 DT → 175 pts */
-export function dtToPoints(amount: number): number {
-  if (!Number.isFinite(amount) || amount <= 0) return 0;
-  return Math.floor(amount * EARN_POINTS_PER_DT);
-}
+/** Earn: flat 10 pts per paid visit and per paid product order (same as backend points.ts) */
+export const VISIT_POINTS = 10;
+export const PRODUCT_POINTS = 10;
 
 /** Points value in DT: points / 1000. Example: 3500 pts → 3.5 DT */
 export function pointsToDt(points: number): number {
