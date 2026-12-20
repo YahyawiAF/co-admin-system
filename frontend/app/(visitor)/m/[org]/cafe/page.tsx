@@ -23,7 +23,6 @@ import { OffersStrip } from "@/components/visitor/VisitorSpotlight";
 import { useCafeDeals } from "@/components/visitor/cafe/use-cafe-deals";
 import { readLocalCache, writeLocalCache } from "@/lib/visitor-local-cache";
 import { isDrink } from "@/lib/drinks";
-import { dtToPoints } from "@/lib/points-catalog";
 import { usePlayer } from "@/lib/hooks/use-player";
 import { formatDt } from "@/lib/session-pricing";
 
@@ -309,7 +308,6 @@ export default function CafePage() {
             const hot = kind === "drink" && HOT_RE.test(textOf(p.name, p.description));
             const out = p.stock <= 0;
             const n = Math.min(cart[p.id] || 0, Math.max(0, p.stock));
-            const pts = dtToPoints(price);
             const Icon = kind === "drink" ? Coffee : kind === "snack" ? Cookie : ShoppingBag;
             return (
               <article
@@ -388,11 +386,6 @@ export default function CafePage() {
                         {formatDt(price)}
                       </span>
                     )}
-                    {pts > 0 ? (
-                      <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-amber-800">
-                        +{pts} pts
-                      </span>
-                    ) : null}
                     {out ? (
                       <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-rose-700">
                         Rupture

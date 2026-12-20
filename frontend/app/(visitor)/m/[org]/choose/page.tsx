@@ -41,7 +41,6 @@ import { useTarifPromos } from "@/components/visitor/PassPickerSheet";
 import { GiftAnswerLine, GiftIncludedLine, GiftOfferPanel } from "@/components/visitor/quest/GiftOffer";
 import { acceptedBundleIds, bestDeal, dealTag, giftTag } from "@/lib/tarif-promos";
 import { usePlayer } from "@/lib/hooks/use-player";
-import { dtToPoints } from "@/lib/points-catalog";
 import { formatDt } from "@/lib/session-pricing";
 import { toast } from "sonner";
 import { useHouseRules } from "@/components/visitor/HouseRules";
@@ -692,12 +691,6 @@ function ChooseInner() {
   const listed = showKindToggle ? (subKindTab === "half" ? halfOpts : fullOpts) : options;
   const selectedPriced = selectedOption ? priceFor(selectedOption) : null;
   const selectedAmount = selectedPriced ? selectedPriced.final : null;
-  const earned = selectedAmount != null ? dtToPoints(selectedAmount) : 0;
-  const nextTrophy = player?.nextTrophy ?? null;
-  const unlocks =
-    player && nextTrophy && earned > 0 && player.points + earned >= nextTrophy.target
-      ? nextTrophy.name
-      : null;
 
   return (
     <div className="space-y-3">
@@ -746,25 +739,8 @@ function ChooseInner() {
           subtitle={isSub ? "Demandé ici, validé et payé à l’accueil." : hint}
           reward={
             selectedOption && selectedPriced
-              ? isSub && earned > 0
-                ? {
-                    label: "Récompense",
-                    value: (
-                      <>
-                        <Gift className="h-5 w-5" />+{earned.toLocaleString("fr-FR")}
-                        <span className="text-sm font-bold opacity-80">pts</span>
-                      </>
-                    ),
-                  }
-                : { label: selectedOption.name, value: formatDt(selectedPriced.final) }
+              ? { label: selectedOption.name, value: formatDt(selectedPriced.final) }
               : null
-          }
-          chip={
-            unlocks
-              ? { label: "Débloque", value: unlocks }
-              : !isSub && earned > 0 && isPwa
-                ? { label: "Points", value: `+${earned}` }
-                : null
           }
         />
         <div className="space-y-2.5 px-4 pb-4 pt-4">
@@ -814,7 +790,6 @@ function ChooseInner() {
                 const giftPromo = tp.bundles[0] ?? null;
                 const dealPromo = bestDeal(tp.deals, o.price)?.promo ?? null;
                 const answer = giftPromo ? giftAnswers[giftPromo.id] : undefined;
-                const pts = dtToPoints(priced.final);
                 return (
                   <div
                     key={o.id}
@@ -842,13 +817,7 @@ function ChooseInner() {
                       }
                       title={o.name}
                       hint={
-                        isSub ? (
-                          pts > 0 ? (
-                            <span className="font-bold text-amber-700">
-                              +{pts.toLocaleString("fr-FR")} pts
-                            </span>
-                          ) : null
-                        ) : (o.durationHours ?? 0) > 0 ? (
+                        !isSub && (o.durationHours ?? 0) > 0 ? (
                           `${o.durationHours} h sur place`
                         ) : null
                       }

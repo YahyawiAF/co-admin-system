@@ -107,11 +107,7 @@ export function StartSessionCard({
             <Crown className="h-3 w-3" />
             {subscriptionName || "Abonnement"}
           </span>
-        ) : (
-          <span className="rounded-full bg-gradient-to-br from-amber-300 to-amber-500 px-2 py-0.5 text-[11px] font-black text-amber-950">
-            +50 pts / DT
-          </span>
-        )}
+        ) : null}
       </div>
       {line ? <p className="mt-1 text-[13px] font-semibold text-white/85">{line}</p> : null}
       <div className="mt-3 flex items-center gap-2">
@@ -183,11 +179,6 @@ export function CheckinBar({ hidden }: { hidden?: boolean }) {
             <Check className="h-4 w-4" strokeWidth={3} />
           </span>
           <span className="relative">Je suis arrivé</span>
-          {status?.hasActiveSubscription ? null : (
-            <span className="relative rounded-full bg-gradient-to-br from-amber-300 to-amber-500 px-2 py-0.5 text-[11px] font-black text-amber-950">
-              +50 pts / DT
-            </span>
-          )}
         </Link>
       </div>
     </>

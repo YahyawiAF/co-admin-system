@@ -3,7 +3,7 @@ import { orderUnitPrice } from '../product/order-price';
 import { randomUUID } from 'crypto';
 import { PrismaService } from 'database/prisma.service';
 import { earnPoints } from './points-ledger';
-import { dtToPoints, pointsToDt } from './points';
+import { PRODUCT_POINTS, VISIT_POINTS, pointsToDt } from './points';
 import { maybeAwardReferral } from './referral';
 
 /**
@@ -51,8 +51,9 @@ export async function maybeAwardVisitPaidPoints(
   });
   const redeemedDt = redeem ? pointsToDt(Math.abs(redeem.amount)) : 0;
   const earnable = Math.max(0, Number(journal.payedAmount || 0) - redeemedDt);
-  const amount = dtToPoints(earnable);
-  if (amount <= 0) return null;
+  // fully paid with points earns nothing
+  if (earnable <= 0) return null;
+  const amount = VISIT_POINTS;
 
   const result = await earnPoints(prisma, {
     memberId: journal.memberID,
@@ -157,8 +158,8 @@ export async function maybeAwardProductPaidPoints(
 
   const orderAmount =
     orderUnitPrice(order) * (order.quantite || 0);
-  const amount = dtToPoints(orderAmount);
-  if (amount <= 0) return null;
+  if (orderAmount <= 0) return null;
+  const amount = PRODUCT_POINTS;
 
   const member = await prisma.member.findUnique({
     where: { id: memberId },

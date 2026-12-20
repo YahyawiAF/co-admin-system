@@ -19,7 +19,6 @@ import {
   uniqueTiersByDuration,
   type PricingTier,
 } from "@/lib/session-pricing";
-import { dtToPoints } from "@/lib/points-catalog";
 import { isStandalonePwa } from "@/lib/visitor-notify";
 import type { Promotion, SessionPricingPayload } from "@/lib/types";
 
@@ -178,11 +177,9 @@ export function PassPickerSheet({
         value: formatDt(amount),
       }}
       chip={
-        isPwa
-          ? { label: "Points", value: `+${dtToPoints(amount)}` }
-          : picked
-            ? { label: "Fin", value: format(picked.endsAt, "HH:mm") }
-            : null
+        picked
+          ? { label: "Fin", value: format(picked.endsAt, "HH:mm") }
+          : null
       }
       footer={
         <>

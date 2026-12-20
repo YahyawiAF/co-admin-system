@@ -32,11 +32,11 @@ import { useOrg } from "@/lib/org";
 import { useVisitorSession } from "@/lib/visitor-session";
 import { levelProgress, usePlayer } from "@/lib/hooks/use-player";
 import {
-  EARN_POINTS_PER_DT,
   POINTS_PER_DT,
   POINT_AMOUNTS,
   PROFILE_MISSION_TOTAL,
-  dtToPoints,
+  PRODUCT_POINTS,
+  VISIT_POINTS,
 } from "@/lib/points-catalog";
 import {
   androidBrowser,
@@ -269,7 +269,6 @@ function AppGuide({
   if (!mounted) return null;
 
   const lp = levelProgress(player);
-  const exampleDt = 7;
 
   const slides: Record<GuideCard, { eyebrow: string; title: string; text: ReactNode; hero: ReactNode }> = {
     welcome: {
@@ -325,14 +324,14 @@ function AppGuide({
       text: (
         <>
           <strong className="text-slate-800">{POINTS_PER_DT.toLocaleString("fr-FR")} pts = 1 DT</strong> de
-          réduction sur un prochain paiement. Exemple : une session à {exampleDt} DT rapporte{" "}
-          {dtToPoints(exampleDt)} pts.
+          réduction sur un prochain paiement. Chaque visite payée rapporte {VISIT_POINTS} pts.
         </>
       ),
       hero: (
         <MiniCard>
           <Label>Comment gagner</Label>
-          <EarnRow icon={Coffee} label="1 DT dépensé (session, café)" pts={EARN_POINTS_PER_DT} />
+          <EarnRow icon={MapPin} label="Visite payée" pts={VISIT_POINTS} />
+          <EarnRow icon={Coffee} label="Produit payé (café…)" pts={PRODUCT_POINTS} />
           <EarnRow icon={Smartphone} label="App installée" pts={POINT_AMOUNTS.INSTALL_PWA ?? 0} />
           <EarnRow icon={UserRound} label="Profil complet (infos + photo)" pts={PROFILE_MISSION_TOTAL} />
           {!env.standalone ? (
@@ -454,7 +453,7 @@ function AppGuide({
             <MapPin className="h-11 w-11 motion-safe:animate-bounce" />
           </span>
           <span className="rounded-full bg-gradient-to-br from-amber-300 to-amber-500 px-3 py-1 text-xs font-black text-amber-950">
-            +{EARN_POINTS_PER_DT} pts / DT
+            +{VISIT_POINTS} pts / visite
           </span>
         </div>
       ),

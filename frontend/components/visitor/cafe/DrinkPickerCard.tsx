@@ -387,8 +387,6 @@ export function DrinkPickerCard({ memberId, since }: { memberId: string; since: 
             </span>
           </span>
         </div>
-      ) : isPwa ? (
-        <p className="mt-2 text-center text-[11px] text-slate-500">Chaque DT payé = 50 pts</p>
       ) : null}
 
       <QuestSheet

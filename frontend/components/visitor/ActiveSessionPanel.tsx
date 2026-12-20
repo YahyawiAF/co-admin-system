@@ -54,7 +54,6 @@ import {
   hasTarifPrompt,
 } from "@/lib/visitorCache";
 import { isStandalonePwa } from "@/lib/visitor-notify";
-import { dtToPoints } from "@/lib/points-catalog";
 import { SeatPickerSheet } from "@/components/visitor/SeatPickerSheet";
 import { BottomSheet } from "@/components/visitor/BottomSheet";
 
@@ -429,8 +428,6 @@ export function ActiveSessionPanel({
     (!!pendingSubscriptionName || (!!onSwitchToSubscription && !isOptimistic));
 
   // ----- Hero figures -----
-  const pointsForSession =
-    !covered && live && isPwa ? dtToPoints(live.amountDue) : 0;
 
   const timeTile = isHoursPool ? (
     <StatTile
@@ -519,11 +516,6 @@ export function ActiveSessionPanel({
                 </span>
               ))}
             </div>
-          ) : null}
-          {pointsForSession > 0 ? (
-            <p className="mt-0.5 text-xs font-extrabold text-amber-700">
-              +{pointsForSession} pts à gagner
-            </p>
           ) : null}
         </>
       }

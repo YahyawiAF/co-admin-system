@@ -3,14 +3,9 @@ import { PointEvent } from '@prisma/client';
 /** Redeem value: 1000 pts = 1 DT. Example: 3500 pts → 3.5 DT */
 export const POINTS_PER_DT = 1000;
 
-/** Earn rate: 1 DT spent → 50 pts */
-export const EARN_POINTS_PER_DT = 50;
-
-/** Convert paid amount (DT) → points earned. Example: 3.5 DT → 175 pts */
-export function dtToPoints(amount: number): number {
-  if (!Number.isFinite(amount) || amount <= 0) return 0;
-  return Math.floor(amount * EARN_POINTS_PER_DT);
-}
+/** Earn (owner, 20 Dec 2026): flat 10 pts per paid visit and per paid product order, whatever the amount */
+export const VISIT_POINTS = 10;
+export const PRODUCT_POINTS = 10;
 
 /** Convert points → DT value for payment */
 export function pointsToDt(points: number): number {
@@ -39,7 +34,7 @@ export function redeemablePoints(balance: number, dueDt: number): number {
 /** Score paliers for spark animations (crossing during count-up) */
 export const POINTS_PALIERS = [350, 700, 1000, 2500, 5000, 10000, 20000] as const;
 
-/** Legacy fixed amounts (INSTALL / profile mission; visit/product use dtToPoints) */
+/** Legacy fixed amounts (INSTALL / profile mission; visit/product use VISIT_POINTS / PRODUCT_POINTS) */
 export const POINT_AMOUNTS: Partial<Record<PointEvent, number>> = {
   CHECK_IN: 0,
   CHECK_OUT: 0,
