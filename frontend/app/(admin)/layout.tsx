@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useStaffAccess } from "@/lib/staff-access";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { useSpaceWifiBeat } from "@/components/admin/SpaceWifiSettings";
 
 export default function AdminLayout({
   children,
@@ -16,6 +17,7 @@ export default function AdminLayout({
   const pathname = usePathname();
   const { isStaff, canOpen, homePath } = useStaffAccess();
   const blocked = isAuthenticated && isStaff && !canOpen(pathname);
+  useSpaceWifiBeat(isAuthenticated);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {

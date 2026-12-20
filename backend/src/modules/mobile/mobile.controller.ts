@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Body,
   Controller,
   Delete,
@@ -9,6 +10,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -41,6 +43,7 @@ import {
   RedeemVisitPointsDto,
 } from './dtos/mobile.dto';
 import { PriceService } from '../price/price.service';
+import { requestIp } from './wifi-presence';
 
 @Controller('mobile')
 @ApiTags('mobile')
@@ -341,9 +344,19 @@ export class MobileController {
     return this.mobileService.scanIn(dto.memberId);
   }
 
+  /** The member app's only pointage: checked against the space Wi-Fi (reception's scan-in is not) */
   @Post('session/start-auto')
-  startAutoSession(@Body() dto: StartAutoSessionDto) {
-    return this.mobileService.startAutoSession(dto.memberId);
+  async startAutoSession(
+    @Body() dto: StartAutoSessionDto,
+    @Req() req: { headers: Record<string, string | string[] | undefined>; ip?: string },
+  ) {
+    const verdict = await this.mobileService.wifiVerdictFor(dto.memberId, requestIp(req));
+    if (verdict === 'block') throw new ForbiddenException('OFF_WIFI');
+    const session = await this.mobileService.startAutoSession(dto.memberId);
+    if (verdict === 'tag' && !(session as { alreadyOpen?: boolean } | null)?.alreadyOpen) {
+      await this.mobileService.tagOffWifi(dto.memberId);
+    }
+    return session;
   }
 
   @Patch('session/:id/fix-tariff')

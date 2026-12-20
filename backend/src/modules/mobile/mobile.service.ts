@@ -121,6 +121,7 @@ import { StockService } from '../stock/stock.service';
 import { counterOrderLine } from './gift-order';
 import { orderUnitPrice } from '../product/order-price';
 import { firstVisitTodayIds } from '../member/first-visit';
+import { wifiVerdict } from './wifi-presence';
 
 export const roundsOfHashing = 10;
 /** Re-check-in this soon after a checkout resumes the same visit. */
@@ -1517,6 +1518,36 @@ export class MobileService {
       ...issueMemberQr(memberId),
       checkInCode: (open as { checkInCode?: string | null } | null)?.checkInCode ?? null,
     };
+  }
+
+  async wifiVerdictFor(memberId: string, ip: string | null) {
+    const member = await this.prisma.member.findUnique({
+      where: { id: memberId },
+      select: {
+        organization: {
+          select: { wifiCheck: true, spaceIp: true, spaceIpSeenAt: true },
+        },
+      },
+    });
+    const org = member?.organization;
+    if (!org) return 'ok' as const;
+    return wifiVerdict({
+      mode: org.wifiCheck,
+      spaceIp: org.spaceIp,
+      seenAt: org.spaceIpSeenAt,
+      ip,
+    });
+  }
+
+  /** Shows « 4G » on the Journal row of a pointage made outside the space Wi-Fi */
+  async tagOffWifi(memberId: string) {
+    const open = await this.getOpenSession(memberId);
+    if (open) {
+      await this.prisma.journal.update({
+        where: { id: open.id },
+        data: { offWifi: true },
+      });
+    }
   }
 
   async getOpenSession(memberId: string) {

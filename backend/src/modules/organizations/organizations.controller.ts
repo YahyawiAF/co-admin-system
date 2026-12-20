@@ -14,6 +14,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { OrganizationsService } from './organizations.service';
 import { JwtAuthGuard } from '../../../common/guards/accessToken.guard';
+import { requestIp } from '../mobile/wifi-presence';
 
 @Controller('organizations')
 @ApiTags('organizations')
@@ -60,6 +61,42 @@ export class OrganizationsController {
       organizationId,
       body,
     );
+  }
+
+  @Get('space-wifi')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  spaceWifi(
+    @Req() req: { user?: { id?: string; userId?: string; sub?: string; role?: Role } },
+    @Query('organizationId') organizationId?: string,
+  ) {
+    return this.organizationsService.spaceWifi(req.user, organizationId);
+  }
+
+  @Patch('space-wifi')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  updateSpaceWifi(
+    @Req() req: { user?: { id?: string; userId?: string; sub?: string; role?: Role } },
+    @Query('organizationId') organizationId: string | undefined,
+    @Body() body: { mode: string },
+  ) {
+    return this.organizationsService.updateSpaceWifi(req.user, organizationId, body?.mode);
+  }
+
+  /** Reception PC, every 2 min: the space's public IP (any staff login) */
+  @Post('space-wifi/beat')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  spaceWifiBeat(
+    @Req()
+    req: {
+      user?: { id?: string; userId?: string; sub?: string; role?: Role };
+      headers: Record<string, string | string[] | undefined>;
+      ip?: string;
+    },
+  ) {
+    return this.organizationsService.spaceWifiBeat(req.user, requestIp(req));
   }
 
   @Get('crm')

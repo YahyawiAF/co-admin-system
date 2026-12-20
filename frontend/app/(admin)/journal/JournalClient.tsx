@@ -1348,6 +1348,14 @@ export default function JournalClient() {
     );
     const badges = (
       <>
+        {row.offWifi ? (
+          <span
+            title="Pointé depuis l’app hors du Wi-Fi de l’espace"
+            className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
+          >
+            📶 4G
+          </span>
+        ) : null}
         {firstVisit ? (
           <NewClientBadge />
         ) : visitNumber === 2 && (row.memberID || m?.id) ? (
