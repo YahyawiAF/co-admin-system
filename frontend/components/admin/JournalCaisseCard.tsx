@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { caisseApi } from "@/lib/api/resources";
 import { dt, invalidateMoney } from "@/lib/finance-queries";
 import { useStaffAccess } from "@/lib/staff-access";
-import { CloseDialog, MovementDialog, type MoveKind } from "@/components/admin/finance/FinanceCaisseTab";
+import { CloseDialog, MovementDialog, NotNetNote, type MoveKind } from "@/components/admin/finance/FinanceCaisseTab";
 
 const dayName = (key: string) => format(new Date(`${key}T12:00:00`), "EEEE d MMM", { locale: fr });
 
@@ -223,6 +223,7 @@ export function JournalCaisseCard({
                     ))}
                 </div>
                 <div className="text-2xl font-extrabold tabular-nums text-teal-700 dark:text-teal-400">= {dt(s.expectedClose, 2)}</div>
+                <NotNetNote summary={s} />
               </div>
             ) : (
               <div className="rounded-2xl bg-muted/50 p-3 text-sm text-muted-foreground">🙈 Le montant attendu s&apos;affiche après le comptage.</div>

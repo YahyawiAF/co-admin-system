@@ -50,6 +50,19 @@ import { EXPENSE_SOURCE_LABEL, dt, invalidateMoney } from "@/lib/finance-queries
 import { QuickExpenseDialog } from "./QuickExpenseDialog";
 
 const GAP_NEEDS_NOTE = 0.5;
+
+/** Why « attendu » ≠ « net »: the fond is in the drawer, expenses paid by coffre/bank are not taken from it. */
+export function NotNetNote({ summary: s }: { summary: DayFinanceSummary }) {
+  if (!(s.expensesOther > 0)) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      Pas le net ({dt(s.net, 2)}) : {dt(s.expensesOther, 2)} de dépenses payées par le coffre ou autre
+      ne sortent pas du tiroir{s.openingFloat > 0 ? `, et le fond ${dt(s.openingFloat, 2)} y est` : ""}. Payé avec le
+      tiroir ? Changez sa source en « Caisse ».
+    </p>
+  );
+}
+
 const GAP_REASONS = ["Erreur de monnaie", "Vente non saisie", "Dépense oubliée", "Client a payé plus tard"];
 /** Cash missing at closing: what it was. A forgotten expense or a coffre deposit is recorded, so the gap goes to 0. */
 type MissingKind = "expense" | "coffre" | "change" | "unknown";
@@ -368,6 +381,7 @@ export function CloseDialog({
                 </span>
               ) : null}
             </div>
+            {revealed ? <NotNetNote summary={summary} /> : null}
           </div>
 
           {isMissing ? (
@@ -848,12 +862,7 @@ export function FinanceCaisseTab({ initialDate }: { initialDate?: string | null 
                   <span className="tabular-nums">{dt(s.expectedClose, 2)}</span>
                 </div>
               </div>
-              {s.expensesOther > 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  {dt(s.expensesOther, 2)} de dépenses payées par le coffre ou la banque ne sont pas
-                  comptées dans le tiroir.
-                </p>
-              ) : null}
+              <NotNetNote summary={s} />
             </CardContent>
           </Card>
 
