@@ -89,9 +89,12 @@ export function VisitorLoginDialog({
         window.location.replace(href("/session"));
         return;
       } catch (e) {
-        toast.error(
-          e instanceof Error ? e.message : "Pointage impossible — réessayez",
-        );
+        // OFF_WIFI: Accueil opens the « Connecte-toi au Wi-Fi » sheet instead
+        if (!(e instanceof Error && e.message === "OFF_WIFI")) {
+          toast.error(
+            e instanceof Error ? e.message : "Pointage impossible — réessayez",
+          );
+        }
       }
     }
     router.replace(href());
