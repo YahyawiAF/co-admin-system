@@ -123,17 +123,27 @@ export default function MobileHomePage() {
     [slug, refetch, href],
   );
 
+  /** A refused start is final for this QR intent: the member retries by hand (button or sheet). */
+  const showStartError = useCallback(
+    (e: Error) => {
+      clearQrEntry(slug);
+      setFromQr(false);
+      // Server refuses app pointage off the space Wi-Fi (Espace › Pointage Wi-Fi « Bloquer »)
+      if (e.message === "OFF_WIFI") setWifiGateOpen(true);
+      else toast.error(e.message);
+    },
+    [slug],
+  );
+
   /** Abonnement session when it covers today, otherwise the AUTO counter (tiers). */
   const startAuto = useMutation({
     mutationFn: () => mobileApi.startAutoSession(memberId!),
     networkMode: "always",
     onSuccess: (res) => goSession(res),
     onError: (e: Error) => {
-      qrAutoStartedRef.current = false;
+      // No auto-retry after a refusal: the QR effect would fire again on every render (21 Dec loop)
       clearTarifPrompt(slug);
-      // Server refuses app pointage off the space Wi-Fi (Espace › Pointage Wi-Fi « Bloquer »)
-      if (e.message === "OFF_WIFI") setWifiGateOpen(true);
-      else toast.error(e.message);
+      showStartError(e);
     },
   });
 
@@ -216,11 +226,7 @@ export default function MobileHomePage() {
           }
           goSession(session);
         })
-        .catch((e: Error) => {
-          qrAutoStartedRef.current = false;
-          setFromQr(wantsQrCheckin(slug));
-          toast.error(e.message);
-        });
+        .catch((e: Error) => showStartError(e));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- startAuto.isPending only
   }, [
