@@ -5,6 +5,11 @@ on:
     branches:
       - master
 
+# One deploy at a time: two merges in a row ran in parallel and deleted each other's files (22 Dec 2026)
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
