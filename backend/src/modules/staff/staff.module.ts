@@ -9,6 +9,9 @@ import { StaffAuditInterceptor } from './staff-audit.interceptor';
 import { StaffAuditService } from './staff-audit.service';
 import { StaffController } from './staff.controller';
 import { StaffService } from './staff.service';
+import { StaffShiftsController } from './staff-shifts.controller';
+import { StaffShiftsService } from './staff-shifts.service';
+import { ExpensesModule } from '../expense/expense.module';
 
 /**
  * Staff (employee) accounts: per-module permissions, hide-instead-of-delete,
@@ -16,14 +19,15 @@ import { StaffService } from './staff.service';
  */
 @Global()
 @Module({
-  imports: [JwtModule.register({ secret: process.env.JWT_ACCESS_SECRET })],
-  controllers: [StaffController],
+  imports: [JwtModule.register({ secret: process.env.JWT_ACCESS_SECRET }), ExpensesModule],
+  controllers: [StaffController, StaffShiftsController],
   providers: [
     PrismaService,
     JwtAuthGuard,
     StaffAccessGuard,
     StaffAuditService,
     StaffService,
+    StaffShiftsService,
     { provide: APP_GUARD, useExisting: StaffAccessGuard },
     { provide: APP_INTERCEPTOR, useClass: StaffAuditInterceptor },
   ],

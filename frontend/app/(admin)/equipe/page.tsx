@@ -35,6 +35,7 @@ import { staffApi } from "@/lib/api/resources";
 import { useAdminOrg } from "@/lib/admin-org-context";
 import { emptyPermissions, STAFF_MODULES, useStaffAccess } from "@/lib/staff-access";
 import { cn } from "@/lib/utils";
+import { StaffShifts } from "@/components/admin/StaffShifts";
 import type {
   StaffDeleteMode,
   StaffMember,
@@ -233,6 +234,8 @@ export default function EquipePage() {
           </Button>
         </div>
       </div>
+
+      <StaffShifts />
 
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Chargement…</p>

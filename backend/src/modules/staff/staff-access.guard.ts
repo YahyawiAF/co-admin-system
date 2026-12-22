@@ -10,11 +10,14 @@ import { Role } from '@prisma/client';
 import { PrismaService } from 'database/prisma.service';
 import { RequestContext } from 'common/request-context';
 import { authorize, normalizePath, normalizePermissions, StaffPermissions } from './permissions';
+import { dayOpen, tunisDbDay } from './shift-rules';
+
+export const DAY_CLOSED = "Accès fermé aujourd'hui. Demande au gérant d'ouvrir ta journée.";
 
 type CachedStaff = {
   at: number;
   user: { id: string; role: Role; isActive: boolean; deletedAt: Date | null; accessToken: string | null };
-  memberships: Array<{ organizationId: string; permissions: StaffPermissions }>;
+  memberships: Array<{ organizationId: string; permissions: StaffPermissions; openToday: boolean }>;
 };
 
 const CACHE_MS = 5_000;
@@ -69,6 +72,7 @@ export class StaffAccessGuard implements CanActivate {
     if (!membership) {
       throw new ForbiddenException("Vous n'avez pas accès à cette organisation");
     }
+    if (!membership.openToday) throw new ForbiddenException(DAY_CLOSED);
 
     const path = normalizePath(req.originalUrl || req.url);
     const hint = typeof req.headers?.['x-app-module'] === 'string' ? req.headers['x-app-module'] : null;
@@ -89,6 +93,12 @@ export class StaffAccessGuard implements CanActivate {
     return true;
   }
 
+  /** Login check: a staff account needs at least one organization open today. */
+  async closedToday(userId: string) {
+    const staff = await this.load(userId);
+    return !!staff && staff.user.role === Role.STAFF && !staff.memberships.some((m) => m.openToday);
+  }
+
   private async load(userId: string): Promise<CachedStaff | null> {
     const hit = this.cache.get(userId);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit;
@@ -101,18 +111,25 @@ export class StaffAccessGuard implements CanActivate {
         deletedAt: true,
         accessToken: true,
         organizationMemberships: {
-          select: { organizationId: true, permissions: true },
+          select: { organizationId: true, permissions: true, workDays: true },
           orderBy: { createdAt: 'asc' },
         },
+        staffDayAccess: { where: { day: tunisDbDay() }, select: { organizationId: true, open: true } },
       },
     });
     if (!user) return null;
+    const now = new Date();
     const entry: CachedStaff = {
       at: Date.now(),
       user,
       memberships: user.organizationMemberships.map((m) => ({
         organizationId: m.organizationId,
         permissions: normalizePermissions(m.permissions),
+        openToday: dayOpen(
+          m.workDays,
+          user.staffDayAccess.find((d) => d.organizationId === m.organizationId)?.open,
+          now,
+        ),
       })),
     };
     this.cache.set(userId, entry);

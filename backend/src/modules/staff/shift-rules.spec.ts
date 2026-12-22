@@ -1,0 +1,51 @@
+import { autoEndAt, dayOpen, shiftMinutes, shiftPay, tunisDbDay, tunisWeekMonthStart } from './shift-rules';
+
+/** A Tunis wall-clock time (UTC+1), whatever the machine's time zone. */
+const tn = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(Date.UTC(y, mo, d, h - 1, mi));
+
+describe('shift rules', () => {
+  const monday = tn(2026, 11, 21, 10);
+  const sunday = tn(2026, 11, 20, 10);
+
+  it('weekly days, with one-day exceptions on top', () => {
+    const monToSat = [1, 2, 3, 4, 5, 6];
+    expect(dayOpen(monToSat, null, monday)).toBe(true);
+    expect(dayOpen(monToSat, null, sunday)).toBe(false);
+    expect(dayOpen(monToSat, true, sunday)).toBe(true);
+    expect(dayOpen(monToSat, false, monday)).toBe(false);
+  });
+
+  it('hours minus time off the Wi-Fi', () => {
+    const start = tn(2026, 11, 21, 9, 2);
+    const end = tn(2026, 11, 21, 17, 32);
+    expect(shiftMinutes(start, end)).toBe(510);
+    expect(shiftMinutes(start, end, 30)).toBe(480);
+    expect(shiftMinutes(end, start)).toBe(0);
+  });
+
+  it('pay per hour or per shift', () => {
+    expect(shiftPay('HOUR', 4, 450)).toBe(30);
+    expect(shiftPay('HOUR', 4, 222)).toBe(14.8);
+    expect(shiftPay('SHIFT', 25, 600)).toBe(25);
+  });
+
+  it('Tunis day on a UTC server', () => {
+    // 00:30 Tunis on Tuesday 22 = 23:30 UTC on Monday 21
+    const lateNight = tn(2026, 11, 22, 0, 30);
+    expect(dayOpen([2], null, lateNight)).toBe(true);
+    expect(tunisDbDay(lateNight)).toEqual(new Date(Date.UTC(2026, 11, 22)));
+    const { week, month } = tunisWeekMonthStart(tn(2026, 11, 20, 10));
+    expect(week).toEqual(tn(2026, 11, 14));
+    expect(month).toEqual(tn(2026, 11, 1));
+  });
+
+  it('auto end at closing time, after midnight too', () => {
+    const hours = { closeHour: 25, alwaysOpen: false };
+    expect(autoEndAt(tn(2026, 11, 21, 9), hours)).toEqual(tn(2026, 11, 22, 1));
+    expect(autoEndAt(tn(2026, 11, 22, 0, 30), hours)).toEqual(tn(2026, 11, 22, 1));
+    expect(autoEndAt(tn(2026, 11, 21, 9), { closeHour: 22, alwaysOpen: false })).toEqual(
+      tn(2026, 11, 21, 22),
+    );
+    expect(autoEndAt(tn(2026, 11, 21, 9), { closeHour: 22, alwaysOpen: true })).toBeNull();
+  });
+});

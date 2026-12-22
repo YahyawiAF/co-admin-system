@@ -26,6 +26,8 @@ model User {
   adminPushSubscriptions  AdminPushSubscription[]
   facilityMemberships     FacilityMembership[]
   staffActions            StaffAction[]            @relation("StaffActionActor")
+  staffShifts             StaffShift[]             @relation("StaffShiftWorker")
+  staffDayAccess          StaffDayAccess[]
   reviewedStaffActions    StaffAction[]            @relation("StaffActionReviewer")
 
   @@map("users")
@@ -808,6 +810,11 @@ model OrganizationMembership {
   role           Role         @default(ORG_ADMIN)
   /// STAFF only: { journal: { read, write, delete: "none"|"hide"|"delete" }, reservations, impayes, abonnements }
   permissions    Json?
+  /// STAFF only: weekdays the account can log in (0 = Sunday … 6 = Saturday); StaffDayAccess overrides one day
+  workDays       Int[]        @default([0, 1, 2, 3, 4, 5, 6])
+  /// STAFF only: HOUR (payRate DT per hour) | SHIFT (payRate DT per shift). Super admin only.
+  payMode        String       @default("HOUR")
+  payRate        Float        @default(0)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -1982,6 +1989,48 @@ model StaffAction {
   @@index([userId, createdAt])
   @@index([entityType, entityId])
   @@map("staff_actions")
+}
+
+/// Owner opens or closes one day for a staff account, over its weekly workDays
+model StaffDayAccess {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  day            DateTime @db.Date
+  open           Boolean
+  createdAt      DateTime @default(now())
+
+  @@unique([userId, organizationId, day])
+  @@map("staff_day_access")
+}
+
+/// One staff shift: starts on the first admin visit on the space Wi-Fi, ends when the owner confirms
+/// (or automatically at closing time). Paid once: dailyExpenseId links the Salaires dépense.
+model StaffShift {
+  id             String    @id @default(uuid())
+  userId         String
+  user           User      @relation("StaffShiftWorker", fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  startedAt      DateTime  @default(now())
+  endedAt        DateTime?
+  /// Ended by the closing-time rule, not by the owner: to check
+  autoEnded      Boolean   @default(false)
+  endedById      String?
+  /// Minutes seen off the space Wi-Fi: not paid
+  offWifiMinutes Int       @default(0)
+  lastBeatAt     DateTime  @default(now())
+  /// Pay snapshot when the shift ended
+  payMode        String?
+  payRate        Float?
+  amount         Float?
+  dailyExpenseId String?
+  createdAt      DateTime  @default(now())
+
+  @@index([organizationId, startedAt])
+  @@index([userId, endedAt])
+  @@index([dailyExpenseId])
+  @@map("staff_shifts")
 }
 
 enum SurveyStatus {

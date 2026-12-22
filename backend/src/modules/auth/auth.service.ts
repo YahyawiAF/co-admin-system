@@ -16,6 +16,7 @@ import { MailerService } from '@nestjs-modules/mailer';
 import { Role } from '@prisma/client'; // Assurez-vous d'importer Role depuis Prisma
 import { isEmail, isMobilePhone } from 'class-validator';
 import { normalizePermissions } from '../staff/permissions';
+import { DAY_CLOSED, StaffAccessGuard } from '../staff/staff-access.guard';
 
 const roundsOfHashing = 10;
 
@@ -26,6 +27,7 @@ export class AuthService {
     private jwtService: JwtService,
     private configService: ConfigService,
     private mailerService: MailerService,
+    private staffAccess: StaffAccessGuard,
   ) {}
 
   private async membershipsForUser(userId: string) {
@@ -195,6 +197,9 @@ export class AuthService {
     if (user.role === Role.STAFF && (!user.isActive || user.deletedAt)) {
       throw new UnauthorizedException('Ce compte employé est désactivé');
     }
+    if (user.role === Role.STAFF && (await this.staffAccess.closedToday(user.id))) {
+      throw new UnauthorizedException(DAY_CLOSED);
+    }
 
     try {
       const payload = await this.authPayload(user);
@@ -202,6 +207,8 @@ export class AuthService {
         where: { id: user.id },
         data: { accessToken: payload.accessToken },
       });
+      // closedToday() cached the user with the old token
+      this.staffAccess.invalidate(user.id);
       return payload as any;
     } catch (error) {
       this.logger.error(`Login failed: ${error.message}`);
