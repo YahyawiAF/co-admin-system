@@ -15,6 +15,7 @@ import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QuestSheet } from "@/components/visitor/quest/QuestSheet";
 import { mobileApi } from "@/lib/api/resources";
+import { savedQueryData, writeLocalCache } from "@/lib/visitor-local-cache";
 import { useVisitorSession } from "@/lib/visitor-session";
 import type { HouseRule, MemberHouseRules } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -253,7 +254,12 @@ export function HouseRulesProvider({ children }: { children: ReactNode }) {
 
   const { data, isLoading, isFetched } = useQuery({
     queryKey: ["house-rules", memberId],
-    queryFn: () => mobileApi.houseRules(memberId!),
+    queryFn: async () => {
+      const rules = await mobileApi.houseRules(memberId!);
+      writeLocalCache("house-rules", rules, memberId);
+      return rules;
+    },
+    ...savedQueryData<Awaited<ReturnType<typeof mobileApi.houseRules>>>("house-rules", memberId),
     enabled: !!memberId && onboarded,
     staleTime: 5 * 60_000,
   });
