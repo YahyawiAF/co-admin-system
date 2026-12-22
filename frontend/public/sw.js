@@ -2,6 +2,10 @@
 const SHELL_CACHE = "collabora-shell-v4";
 /** Weak / captive Wi-Fi: stop waiting on the network and serve the cached shell. */
 const NAV_TIMEOUT_MS = 8000;
+/** Hashed Next.js files never change: kept on the phone so the 2nd opening needs no download. */
+const STATIC_CACHE = "collabora-static-v1";
+const STATIC_MAX = 300;
+const HASHED_STATIC = /^\/_next\/static\/.+[-./][0-9a-f]{8,}\.(js|css|woff2)$/;
 const SHELL_URLS = ["/", "/m", "/collabora-icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -34,6 +38,23 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname === "/sw.js") return;
+  if (HASHED_STATIC.test(url.pathname)) {
+    event.respondWith(
+      caches.open(STATIC_CACHE).then((cache) =>
+        cache.match(req).then(
+          (cached) =>
+            cached ||
+            fetch(req).then((res) => {
+              if (res.ok) {
+                cache.put(req, res.clone()).then(() => trimStatic(cache));
+              }
+              return res;
+            })
+        )
+      )
+    );
+    return;
+  }
   // Never cache API
   if (url.pathname.startsWith("/api") || url.pathname.includes("/mobile/")) {
     return;
@@ -84,6 +105,13 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+/** Old deploys leave old files behind: keep only the newest STATIC_MAX. */
+function trimStatic(cache) {
+  return cache.keys().then((keys) =>
+    Promise.all(keys.slice(0, Math.max(0, keys.length - STATIC_MAX)).map((k) => cache.delete(k)))
+  );
+}
 
 self.addEventListener("push", (event) => {
   let data = {

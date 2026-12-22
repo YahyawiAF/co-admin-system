@@ -134,7 +134,8 @@ export function fireAdminAlert(a: AdminAlert) {
 
 /* ───────────── push (tab closed) ───────────── */
 
-async function registerSw() {
+/** Also called on every admin load: the worker keeps the app's code on the phone. */
+export async function registerSw() {
   if (!("serviceWorker" in navigator)) return null;
   try {
     const reg = await navigator.serviceWorker.register("/sw.js", {

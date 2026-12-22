@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -90,25 +91,18 @@ import { JournalReceptionToggles } from "@/components/admin/JournalReceptionTogg
 import { UnpaidDebtBadge } from "@/components/admin/UnpaidDebtBadge";
 import { AbonnementOfferBadge } from "@/components/admin/AbonnementOfferBadge";
 import { MemberRewardsBadges } from "@/components/admin/MemberRewardsBadges";
-import { JournalEditSheet } from "@/components/admin/JournalEditSheet";
 import {
   canSetPeople,
   JournalPeopleStepper,
   PeopleChip,
 } from "@/components/admin/JournalPeopleStepper";
-import { AssignSeatDialog } from "@/components/admin/AssignSeatDialog";
-import { CheckInScanDialog } from "@/components/admin/CheckInScanDialog";
 import { JournalCoffeeCell, type CafePerson } from "@/components/admin/JournalCoffeeCell";
 import { JournalStockCard } from "@/components/admin/JournalStockCard";
-import { BuyDialog } from "@/components/admin/stock/BuyDialogs";
-import { MemberDetailSheet } from "@/components/admin/MemberDetailSheet";
 import { NewClientBadge } from "@/components/admin/NewClientPopup";
 import { SecondVisitGift } from "@/components/admin/SecondVisitGift";
 import { JournalDeskTasks } from "@/components/admin/JournalDeskTasks";
 import { JournalRelances } from "@/components/admin/JournalRelances";
-import { MemberLedgerDialog } from "@/components/admin/MemberLedgerDialog";
 import { JournalCommandesRail } from "@/components/admin/JournalCommandesRail";
-import { QuickExpenseDialog } from "@/components/admin/finance/QuickExpenseDialog";
 import { JournalExpenseCard } from "@/components/admin/JournalExpenseCard";
 import { JournalCaisseCard } from "@/components/admin/JournalCaisseCard";
 import { VisitorAvatar } from "@/components/visitor/MobileHeader";
@@ -155,8 +149,6 @@ import {
   amountIfPaidNow,
   type JournalListRow,
 } from "@/lib/journal-utils";
-import { JournalReglerDialog } from "@/components/admin/JournalReglerDialog";
-import { JournalCaisseDrawer } from "@/components/admin/JournalCaisseDrawer";
 import { usePricingContext } from "@/lib/hooks/use-pricing-context";
 import { getAdminOrganizationId } from "@/lib/admin-org";
 import {
@@ -193,6 +185,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+
+// Windows opened on demand: kept out of the first download so the Journal shows sooner on phones
+const JournalEditSheet = dynamic(() => import("@/components/admin/JournalEditSheet").then((m) => m.JournalEditSheet));
+const AssignSeatDialog = dynamic(() => import("@/components/admin/AssignSeatDialog").then((m) => m.AssignSeatDialog));
+const CheckInScanDialog = dynamic(() => import("@/components/admin/CheckInScanDialog").then((m) => m.CheckInScanDialog));
+const BuyDialog = dynamic(() => import("@/components/admin/stock/BuyDialogs").then((m) => m.BuyDialog));
+const MemberDetailSheet = dynamic(() => import("@/components/admin/MemberDetailSheet").then((m) => m.MemberDetailSheet));
+const MemberLedgerDialog = dynamic(() => import("@/components/admin/MemberLedgerDialog").then((m) => m.MemberLedgerDialog));
+const QuickExpenseDialog = dynamic(() => import("@/components/admin/finance/QuickExpenseDialog").then((m) => m.QuickExpenseDialog));
+const JournalReglerDialog = dynamic(() => import("@/components/admin/JournalReglerDialog").then((m) => m.JournalReglerDialog));
+const JournalCaisseDrawer = dynamic(() => import("@/components/admin/JournalCaisseDrawer").then((m) => m.JournalCaisseDrawer));
 
 type QuickFilter =
   | "all"
@@ -322,9 +325,12 @@ export default function JournalClient() {
     queryFn: () =>
       journalApi.list({ journalDate: selectedDate, perPage: 300 }),
   });
+  // Today's list goes first; the bigger lists below wait for it (phones open ~6 calls at a time)
+  const firstLoaded = !isLoading;
 
   const { data: tomorrowPage } = useQuery({
     queryKey: queryKeys.journal(tomorrow),
+    enabled: firstLoaded,
     queryFn: () => journalApi.list({ journalDate: tomorrow, perPage: 100 }),
   });
 
@@ -360,11 +366,13 @@ export default function JournalClient() {
 
   const { data: layout } = useQuery({
     queryKey: ["facility-layout"],
+    enabled: firstLoaded,
     queryFn: () => facilityApi.layout(),
   });
 
   const { data: seatHistory } = useQuery({
     queryKey: queryKeys.seatHistory(selectedDate),
+    enabled: firstLoaded,
     queryFn: () => opsEventsApi.seatHistory(selectedDate),
     refetchInterval: 30_000,
   });
@@ -379,6 +387,7 @@ export default function JournalClient() {
   // Out of stock = hidden on the mobile app; shown in the alerts so it gets bought again
   const { data: products } = useQuery({
     queryKey: ["products"],
+    enabled: firstLoaded,
     queryFn: () => productsApi.list(),
     refetchInterval: 60_000,
   });
@@ -391,6 +400,7 @@ export default function JournalClient() {
   /** Stock articles (same cache as Produits): Stock card, quick purchase, « Manque X » in the café panel. */
   const { data: stockOverview } = useQuery({
     queryKey: ["stock-overview"],
+    enabled: firstLoaded,
     queryFn: () => stockApi.overview(),
     refetchInterval: 60_000,
   });
@@ -421,6 +431,7 @@ export default function JournalClient() {
   /** The 30 days before (popularity in the picker, older unpaid orders in Régler): loaded rarely. */
   const { data: pastOrders = [] } = useQuery({
     queryKey: ["daily-products-history", dayRange.from],
+    enabled: firstLoaded,
     queryFn: () =>
       dailyProductsApi.list({
         from: addDays(startOfDay(selectedDate), -30).toISOString(),
@@ -437,10 +448,12 @@ export default function JournalClient() {
 
   const { data: membersRaw } = useQuery({
     queryKey: queryKeys.members,
+    enabled: firstLoaded,
     queryFn: () => membersApi.list(),
   });
   const { data: abonnementsRaw } = useQuery({
     queryKey: queryKeys.abonnements,
+    enabled: firstLoaded,
     queryFn: () => abonnementsApi.list(),
     refetchInterval: 60_000,
   });
