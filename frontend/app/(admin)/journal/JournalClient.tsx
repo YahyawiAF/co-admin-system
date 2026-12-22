@@ -38,6 +38,8 @@ import {
   CalendarDays,
   Check,
   SlidersHorizontal,
+  Map as MapIcon,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -185,6 +187,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { NavLinks, PHONE_TABS, type PhoneTab } from "@/components/admin/AdminShell";
 
 // Windows opened on demand: kept out of the first download so the Journal shows sooner on phones
 const JournalEditSheet = dynamic(() => import("@/components/admin/JournalEditSheet").then((m) => m.JournalEditSheet));
@@ -240,6 +243,24 @@ export default function JournalClient() {
 
   /** Bumped to start « Fermer la journée » (check-out, count, coffre) */
   const [closeRequest, setCloseRequest] = useState(0);
+  /** Bumped by the phone top card to open « + Check-in » */
+  const [checkInRequest, setCheckInRequest] = useState(0);
+
+  // Phones (< sm): each block belongs to a bottom tab; computers show everything as before
+  const tabParam = searchParams.get("tab");
+  const phoneTab: PhoneTab = PHONE_TABS.some((t) => t.id === tabParam) ? (tabParam as PhoneTab) : "journal";
+  const tabCls = (...tabs: PhoneTab[]) =>
+    tabs.includes(phoneTab)
+      ? "max-sm:animate-in max-sm:fade-in-0 max-sm:slide-in-from-bottom-2 max-sm:duration-300 motion-reduce:animate-none"
+      : "max-sm:hidden";
+  const goTab = (tab: PhoneTab) => {
+    const q = new URLSearchParams();
+    if (tab !== "journal") q.set("tab", tab);
+    if (dateParam) q.set("date", dateParam);
+    const qs = q.toString();
+    router.replace(qs ? `/journal?${qs}` : "/journal", { scroll: true });
+  };
+  const isPhone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches;
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -2059,13 +2080,66 @@ export default function JournalClient() {
   return (
     <div className="space-y-6 pb-24">
       {/* Late bills / late payments first, before anything else */}
-      <JournalUrgentBlock />
+      <div className={tabCls("journal", "alertes")}>
+        <JournalUrgentBlock />
+      </div>
+
+      {/* Phones: the day in one card — 3 numbers, Check-in, Scanner, Plan */}
+      <div className={cn("relative overflow-hidden rounded-[28px] bg-gradient-to-br from-indigo-600 to-violet-600 p-4 text-white shadow-lg shadow-indigo-500/30 sm:hidden", tabCls("journal"))}>
+        <div className="mb-3 grid grid-cols-3 gap-2">
+          {[
+            { label: "Présents", value: String(present), on: () => setStatusFilter("present") },
+            { label: "Encaissé", value: `${Math.round(revenue)} DT`, on: () => goTab("caisse") },
+            { label: "Impayés", value: String(unpaid), on: () => setPayFilter("unpaid") },
+          ].map((k) => (
+            <button
+              key={k.label}
+              type="button"
+              onClick={k.on}
+              className="rounded-2xl bg-white/15 px-2.5 py-2 text-left transition-transform duration-150 active:scale-95"
+            >
+              <span className="block text-[11px] font-bold uppercase tracking-wide opacity-85">{k.label}</span>
+              <span className="block text-xl font-black tabular-nums">{k.value}</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setCheckInRequest((n) => n + 1)}
+            className="h-14 flex-1 rounded-full bg-white text-lg font-black text-indigo-700 shadow-[0_0_0_6px_rgba(255,255,255,0.15)] transition-transform duration-150 active:scale-95"
+          >
+            + Check-in
+          </button>
+          <button
+            type="button"
+            onClick={() => setScanOpen(true)}
+            aria-label="Scanner le QR de session d’un visiteur"
+            className="grid h-14 w-14 place-items-center rounded-full border border-white/35 bg-white/15 transition-transform duration-150 active:scale-95"
+          >
+            <ScanLine className="h-6 w-6" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setOccupancyOpen(true)}
+            aria-label="Plan & places"
+            className="relative grid h-14 w-14 place-items-center rounded-full border border-white/35 bg-white/15 transition-transform duration-150 active:scale-95"
+          >
+            <MapIcon className="h-6 w-6" />
+            {capacity ? (
+              <span className="absolute -right-1 -top-1 rounded-full bg-emerald-500 px-1.5 text-[11px] font-black tabular-nums">
+                {free}
+              </span>
+            ) : null}
+          </button>
+        </div>
+      </div>
 
       {/* Header: day data on the left, actions on the right (both top-aligned, never overlapping) */}
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+      <div className={cn("flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between", tabCls("journal", "plus"))}>
         <div className="flex min-w-0 shrink-0 flex-col gap-2">
-          <h1 className="text-2xl font-bold tracking-tight">Journal</h1>
-          <div className="flex w-full items-center gap-1 rounded-lg border bg-card px-1 py-1 sm:w-fit">
+          <h1 className="text-2xl font-bold tracking-tight max-sm:hidden">Journal</h1>
+          <div className={cn("flex w-full items-center gap-1 rounded-lg border bg-card px-1 py-1 sm:w-fit", tabCls("journal"))}>
             <Button
               variant="ghost"
               size="icon"
@@ -2094,12 +2168,12 @@ export default function JournalClient() {
               Aujourd&apos;hui
             </Button>
           </div>
-          <div className="[&>div]:justify-start">
+          <div className={cn("[&>div]:justify-start", tabCls("plus"))}>
             <JournalReceptionToggles />
           </div>
         </div>
 
-        <div className="grid min-w-0 grid-cols-2 gap-2 max-sm:[&>button]:w-full sm:flex sm:flex-wrap sm:items-center xl:justify-end">
+        <div className={cn("grid min-w-0 grid-cols-2 gap-2 max-sm:[&>button]:h-14 max-sm:[&>button]:w-full max-sm:[&>button]:rounded-2xl sm:flex sm:flex-wrap sm:items-center xl:justify-end", tabCls("journal"))}>
           <JournalDeskTasks
             onPay={(id) => {
               const row = rows.find((r) => r.id === id);
@@ -2110,14 +2184,19 @@ export default function JournalClient() {
             giftJournalId={(memberId) => rows.find((r) => r.memberID === memberId)?.id ?? null}
           />
           <JournalRelances />
-          <QuickCheckInPanel
-            presentMemberIds={presentMemberIds}
-            onDone={() => refetch()}
-            hotkey
-          />
+          {/* Phones: Check-in, Scanner and Plan are in the top card */}
+          <div className="contents max-sm:hidden">
+            <QuickCheckInPanel
+              presentMemberIds={presentMemberIds}
+              onDone={() => refetch()}
+              hotkey
+              openRequest={checkInRequest}
+            />
+          </div>
           <Button
             variant="outline"
             size="lg"
+            className="max-sm:hidden"
             onClick={() => setScanOpen(true)}
             title="Scanner le QR de session d’un visiteur"
           >
@@ -2128,6 +2207,7 @@ export default function JournalClient() {
             journalDate={selectedDate}
             onDone={() => refetch()}
           />
+          <div className="contents max-sm:hidden">
           <SeatOccupancyBoard
             date={selectedDate}
             open={occupancyOpen}
@@ -2141,6 +2221,7 @@ export default function JournalClient() {
             focusSeatLabel={focusSeatLabel}
             focusSpaceId={focusSpaceId}
           />
+          </div>
           <JournalCommandesRail date={selectedDate} />
           {/* Phones: the « Café rapide » bar below does the same */}
           <div className="hidden sm:contents">
@@ -2174,7 +2255,7 @@ export default function JournalClient() {
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="lg" title="Plus d’actions">
+              <Button variant="outline" size="lg" title="Plus d’actions" className="max-sm:hidden">
                 <MoreHorizontal className="mr-2 h-4 w-4" />
                 Plus
               </Button>
@@ -2207,6 +2288,7 @@ export default function JournalClient() {
         </div>
       </div>
 
+      <div className={tabCls("cafe")}>
       <JournalCoffeeCell
         trigger="bar"
         anonymous
@@ -2220,7 +2302,9 @@ export default function JournalClient() {
         missingItemOf={missingItemOf}
         onBuy={setBuyItemId}
       />
+      </div>
 
+      <div className={cn("empty:hidden", tabCls("journal"))}>
       <JournalReservationReminder
         date={selectedDate}
         onShowSeat={(label, spaceId) => {
@@ -2229,9 +2313,11 @@ export default function JournalClient() {
           setOccupancyOpen(true);
         }}
       />
+      </div>
 
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-7">
-        <Card className="px-3 py-2.5">
+      <div className={cn("grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-7", tabCls("caisse", "alertes"))}>
+        {/* Phones: in the top card */}
+        <Card className="px-3 py-2.5 max-sm:hidden">
           <CardHeader className="p-0 pb-0.5">
             <CardTitle className="text-xs font-medium text-muted-foreground">
               Présents
@@ -2255,23 +2341,25 @@ export default function JournalClient() {
           </CardContent>
         </Card>
         {[
-          { label: "Réservations", value: String(reservations) },
+          { label: "Réservations", value: String(reservations), tab: "alertes" as PhoneTab },
           {
             label: "Encaissé",
+            tab: "caisse" as PhoneTab,
             value: `${revenue.toFixed(1)} DT`,
             hint: `Visites ${revenueVisits.toFixed(1)} · Abonnements ${revenueAbo.toFixed(1)} · Café ${revenueCafe.toFixed(1)} DT`,
           },
           {
             label: "Si tout paie",
+            tab: "caisse" as PhoneTab,
             value: `${ifAllPay.toFixed(1)} DT`,
             hint:
               ifAllPay > revenue + 0.05
                 ? `Reste ${(ifAllPay - revenue).toFixed(1)} DT à encaisser (tarifs + café)`
                 : "Tout le monde a réglé (ou rien à facturer)",
           },
-          { label: "Impayés", value: String(unpaid), href: "/impayes" },
+          { label: "Impayés", value: String(unpaid), href: "/impayes", tab: "caisse" as PhoneTab },
         ].map((k) => (
-          <Card key={k.label} className="px-3 py-2.5">
+          <Card key={k.label} className={cn("px-3 py-2.5", tabCls(k.tab))}>
             <CardHeader className="p-0 pb-0.5">
               <CardTitle className="text-xs font-medium text-muted-foreground">
                 {k.label}
@@ -2291,7 +2379,8 @@ export default function JournalClient() {
             </CardContent>
           </Card>
         ))}
-        <Card className="px-3 py-2.5">
+        {/* Phones: the number sits on the Plan button of the top card */}
+        <Card className="px-3 py-2.5 max-sm:hidden">
           <CardHeader className="p-0 pb-0.5">
             <CardTitle className="text-xs font-medium text-muted-foreground">
               Places libres
@@ -2340,6 +2429,7 @@ export default function JournalClient() {
             </div>
           </CardContent>
         </Card>
+        <div className={cn("contents", tabCls("caisse"))}>
         <JournalExpenseCard date={selectedDayKey} total={dayExpensesTotal} onOpen={openExpenses} />
         <JournalCaisseCard
           date={selectedDayKey}
@@ -2348,11 +2438,16 @@ export default function JournalClient() {
           onExpense={openExpenses}
           closeRequest={closeRequest}
         />
+        </div>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <JournalAlertStrip />
-        <JournalStockCard overview={stockOverview} onBuy={setBuyItemId} />
+      <div className={cn("grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]", tabCls("alertes", "cafe"))}>
+        <div className={tabCls("alertes")}>
+          <JournalAlertStrip />
+        </div>
+        <div className={tabCls("cafe")}>
+          <JournalStockCard overview={stockOverview} onBuy={setBuyItemId} />
+        </div>
       </div>
       {stockOverview ? (
         <BuyDialog
@@ -2369,8 +2464,9 @@ export default function JournalClient() {
         />
       ) : null}
 
-      <div className="space-y-3">
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+      <div className={cn("space-y-3", tabCls("journal", "alertes"))}>
+        {/* Phones: a 2-column grid in Alertes (no sideways scrolling); tapping one shows the list */}
+        <div className={cn("grid grid-cols-2 gap-2 sm:flex sm:flex-wrap", tabCls("alertes"))}>
           {quickChips.map((chip) => {
             const active = quickFilter === chip.id;
             return (
@@ -2378,11 +2474,12 @@ export default function JournalClient() {
                 key={chip.id}
                 type="button"
                 data-active={active}
-                onClick={() =>
-                  setQuickFilter(active ? "all" : chip.id)
-                }
+                onClick={() => {
+                  setQuickFilter(active ? "all" : chip.id);
+                  if (!active && isPhone()) goTab("journal");
+                }}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors max-sm:min-h-12 max-sm:rounded-2xl max-sm:text-sm",
                   chip.tone
                 )}
               >
@@ -2411,7 +2508,8 @@ export default function JournalClient() {
               Tout effacer
             </button>
           ) : null}
-          <div className="ml-auto inline-flex shrink-0 items-center rounded-full border bg-card p-0.5 text-xs">
+          {/* Phones: in the Filtres sheet */}
+          <div className="ml-auto inline-flex shrink-0 items-center rounded-full border bg-card p-0.5 text-xs max-sm:hidden">
             {(
               [
                 { id: "arrival", label: "Ordre d'arrivée" },
@@ -2435,7 +2533,33 @@ export default function JournalClient() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* Phones: 4 views that fit the width, the rest in Filtres */}
+        <div className={cn("grid grid-cols-4 rounded-full bg-card p-1 shadow-sm sm:hidden", tabCls("journal"))}>
+          {(
+            [
+              { label: "Tous", n: rows.length, on: statusFilter === "all" && payFilter === "all", set: () => { setStatusFilter("all"); setPayFilter("all"); } },
+              { label: "Là", n: present, on: statusFilter === "present" && payFilter === "all", set: () => { setStatusFilter("present"); setPayFilter("all"); } },
+              { label: "Impayés", n: unpaid, on: payFilter === "unpaid" && statusFilter === "all", set: () => { setStatusFilter("all"); setPayFilter("unpaid"); } },
+              { label: "Partis", n: leftCount, on: statusFilter === "left" && payFilter === "all", set: () => { setStatusFilter("left"); setPayFilter("all"); } },
+            ]
+          ).map((v) => (
+            <button
+              key={v.label}
+              type="button"
+              aria-pressed={v.on}
+              onClick={v.set}
+              className={cn(
+                "flex h-11 flex-col items-center justify-center rounded-full text-[13px] font-bold leading-tight transition-colors duration-200",
+                v.on ? "bg-gradient-to-br from-indigo-600 to-violet-600 text-white" : "text-muted-foreground"
+              )}
+            >
+              {v.label}
+              <span className="text-xs tabular-nums">{v.n}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className={cn("flex items-center gap-2", tabCls("journal"))}>
           <div className="relative min-w-0 flex-1 sm:max-w-xs sm:flex-none sm:basis-80">
             <Input
               ref={searchRef}
@@ -2484,7 +2608,7 @@ export default function JournalClient() {
         </div>
 
         {activeFilters.length ? (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className={cn("flex flex-wrap items-center gap-1.5", tabCls("journal"))}>
             {activeFilters.map(({ group, label }) => (
               <button
                 key={group.label}
@@ -2505,6 +2629,32 @@ export default function JournalClient() {
             <DialogHeader className="text-left">
               <DialogTitle>Filtres</DialogTitle>
             </DialogHeader>
+            <div className="space-y-2 sm:hidden">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Ordre</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: "arrival", label: "Ordre d'arrivée" },
+                    { id: "seat", label: "Par place" },
+                  ] as const
+                ).map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    aria-pressed={sortMode === o.id}
+                    onClick={() => setSortMode(o.id)}
+                    className={cn(
+                      "min-h-10 rounded-full border px-4 text-sm font-semibold transition-colors duration-200",
+                      sortMode === o.id
+                        ? "border-transparent bg-gradient-to-br from-indigo-600 to-violet-600 text-white"
+                        : "bg-background text-foreground"
+                    )}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             {filterGroups.map((g) => (
               <div key={g.label} className="space-y-2">
                 <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{g.label}</p>
@@ -2554,7 +2704,35 @@ export default function JournalClient() {
         </Dialog>
       </div>
 
-      <Card>
+      {/* Phones: Plus tab — settings, day actions, every page */}
+      <div className={cn("space-y-3 sm:hidden", tabCls("plus"))}>
+        <div className="grid grid-cols-2 gap-2 [&>*:last-child:nth-child(odd)]:col-span-2">
+          {[
+            { label: "Fin de journée", icon: Moon, on: () => setCloseRequest((n) => n + 1), disabled: endOfDay.isPending },
+            { label: "Export WhatsApp", icon: Share2, on: exportWhatsApp },
+            { label: "Imprimer", icon: Printer, on: exportPrint },
+            { label: "Actualiser", icon: RefreshCw, on: () => queryClient.invalidateQueries() },
+            { label: "Abonnements", icon: CalendarDays, on: () => router.push("/abonnements") },
+          ].map((t) => (
+            <button
+              key={t.label}
+              type="button"
+              disabled={t.disabled}
+              onClick={t.on}
+              className="flex min-h-[88px] flex-col items-start justify-between rounded-3xl bg-card p-4 text-left font-bold shadow-sm transition-transform duration-150 active:scale-95 disabled:opacity-50"
+            >
+              <t.icon className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <p className="px-1 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Pages</p>
+        <div className="rounded-3xl bg-card shadow-sm">
+          <NavLinks />
+        </div>
+      </div>
+
+      <Card className={tabCls("journal")}>
         <CardContent className="p-0">
           {isLoading ? (
             <div className="space-y-2 p-4">

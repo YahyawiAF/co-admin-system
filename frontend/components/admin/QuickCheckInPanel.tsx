@@ -77,6 +77,8 @@ type Props = {
   onDone?: () => void;
   /** Ctrl+I opens this dialog (only one instance per page). */
   hotkey?: boolean;
+  /** Bumped by another button (phone top card) to open this dialog. */
+  openRequest?: number;
 };
 
 type Mode = "existing" | "new" | "anonymous";
@@ -119,9 +121,15 @@ function arrivalDate(value: string, now: Date) {
 
 type CheckInResult = { id?: string; journals?: { id: string }[] };
 
-export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey }: Props) {
+export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openRequest = 0 }: Props) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const lastOpenRequest = useRef(openRequest);
+  useEffect(() => {
+    if (openRequest === lastOpenRequest.current) return;
+    lastOpenRequest.current = openRequest;
+    setOpen(true);
+  }, [openRequest]);
   const [step, setStep] = useState("visitor");
   const [mode, setMode] = useState<Mode>("existing");
   const [closeAfterCheckIn, setCloseAfterCheckIn] = useState(false);
