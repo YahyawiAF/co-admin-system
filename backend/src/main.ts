@@ -1,6 +1,7 @@
 import { NestFactory, Reflector } from '@nestjs/core';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { json, urlencoded } from 'express';
+import * as compression from 'compression';
 import { AppModule } from './app.module';
 import { ClassSerializerInterceptor, ValidationPipe } from '@nestjs/common';
 import { InlineImagesInterceptor, unlinkImagesMiddleware } from '../common/inline-images';
@@ -11,6 +12,8 @@ async function bootstrap() {
   app.use(json({ limit: '15mb' }));
   app.use(urlencoded({ extended: true, limit: '15mb' }));
   app.use(unlinkImagesMiddleware);
+  // JSON lists are ~7× smaller gzipped; phones on 4G load the Journal much faster
+  app.use(compression());
 
   if (process.env.GLOBAL_PREFIX) {
     app.setGlobalPrefix(process.env.GLOBAL_PREFIX);
@@ -33,7 +36,8 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api', app, document);
 
-  app.enableCors();
+  // Browsers re-ask CORS before every authed call unless told to remember it (Chrome caps at 2 h)
+  app.enableCors({ maxAge: 86400 });
   const port = Number(process.env.PORT) || 5000;
 
   await app.listen(port);

@@ -21,6 +21,7 @@ import {
   isPushOn,
   isSoundOn,
   notificationsSupported,
+  registerSw,
   setSoundOn,
   syncAdminPush,
 } from "@/lib/admin-alerts";
@@ -56,6 +57,7 @@ export function AdminAlerts({
   useEffect(() => {
     setPushOn(isPushOn());
     setSound(isSoundOn());
+    void registerSw();
   }, []);
 
   // Keep the server's copy of this browser fresh (reload, org switch).
