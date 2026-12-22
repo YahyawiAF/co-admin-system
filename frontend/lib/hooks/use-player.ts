@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { mobileApi } from "@/lib/api/resources";
 import { isStandalonePwa } from "@/lib/visitor-notify";
+import { savedQueryData, writeLocalCache } from "@/lib/visitor-local-cache";
 import type { MemberPointsSnapshot } from "@/lib/points-catalog";
 
 /**
@@ -17,7 +18,13 @@ export function usePlayer(memberId: string | null | undefined) {
   }, []);
   const query = useQuery<MemberPointsSnapshot>({
     queryKey: ["member-points", memberId, isPwa],
-    queryFn: () => mobileApi.getPoints(memberId!, isPwa),
+    queryFn: async () => {
+      const data = await mobileApi.getPoints(memberId!, isPwa);
+      writeLocalCache("member-points", data, memberId);
+      return data;
+    },
+    // Offline: the level card shows the last known points
+    ...savedQueryData<MemberPointsSnapshot>("member-points", memberId),
     enabled: !!memberId,
     staleTime: 30_000,
   });

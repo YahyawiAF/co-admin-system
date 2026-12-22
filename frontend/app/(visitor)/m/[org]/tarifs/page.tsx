@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { mobileApi } from "@/lib/api/resources";
+import { savedQueryData, writeLocalCache } from "@/lib/visitor-local-cache";
 import { PriceCategory } from "@/lib/types";
 import { PromoPrice } from "@/components/visitor/PromoPrice";
 import {
@@ -26,11 +27,17 @@ export default function MobileTarifsPage() {
   });
   const { data: tarifs = [] } = useQuery({
     queryKey: ["mobile-tarifs", slug],
-    queryFn: () => mobileApi.tarifs(slug),
+    queryFn: async () => {
+      const data = await mobileApi.tarifs(slug);
+      writeLocalCache("tarifs", data, slug);
+      return data;
+    },
+    ...savedQueryData<Awaited<ReturnType<typeof mobileApi.tarifs>>>("tarifs", slug),
   });
   const { data: layout } = useQuery({
     queryKey: ["mobile-floor-plan", slug, memberId],
     queryFn: () => mobileApi.floorPlan(slug, memberId ?? undefined),
+    ...savedQueryData<Awaited<ReturnType<typeof mobileApi.floorPlan>>>("floor-plan", slug),
     staleTime: 60_000,
   });
   const appPromos = memberAppPromos(layout?.facility, status?.member);

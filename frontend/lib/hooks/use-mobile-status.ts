@@ -71,7 +71,7 @@ export function useMobileStatus(opts?: {
     opts?.intervalMs === undefined ? 20_000 : opts.intervalMs
   );
 
-  return useQuery({
+  const query = useQuery({
     queryKey: ["mobile-status", memberId],
     queryFn: async (): Promise<MobileStatusResponse> => {
       const data = await mobileApi.status(memberId!);
@@ -141,4 +141,10 @@ export function useMobileStatus(opts?: {
       return cached;
     },
   });
+  // Server unreachable (weak 4G): keep showing the last known status instead of nothing
+  if (query.data === undefined && query.isError && memberId) {
+    const saved = readLocalCache<MobileStatusResponse>("mobile-status", memberId);
+    if (saved) return { ...query, data: saved } as unknown as typeof query;
+  }
+  return query;
 }

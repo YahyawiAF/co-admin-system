@@ -9,10 +9,25 @@ import { mobileApi } from "@/lib/api/resources";
 import { formatCheckInCode } from "@/lib/check-in-code";
 import { useMobileStatus } from "@/lib/hooks/use-mobile-status";
 import { usePlayer } from "@/lib/hooks/use-player";
+import { readLocalCache, writeLocalCache } from "@/lib/visitor-local-cache";
+import QRCode from "qrcode";
 
-/** QR image for a payload (same provider as the session code card). */
-function qrImageUrl(data: string, size = 480) {
-  return `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&margin=8&data=${encodeURIComponent(data)}`;
+type MemberQr = Awaited<ReturnType<typeof mobileApi.memberQr>>;
+
+/** Drawn on the phone, so « Mon QR » also shows without internet. */
+function useQrImage(data: string | null) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    if (!data) return setSrc(null);
+    QRCode.toDataURL(data, { width: 480, margin: 2 })
+      .then((url) => alive && setSrc(url))
+      .catch(() => alive && setSrc(null));
+    return () => {
+      alive = false;
+    };
+  }, [data]);
+  return src;
 }
 
 const SPARKS = [
@@ -39,7 +54,17 @@ export function MemberQrSheet({
   const { player } = usePlayer(memberId);
   const { data: qr, isLoading, isError, refetch } = useQuery({
     queryKey: ["member-qr", memberId],
-    queryFn: () => mobileApi.memberQr(memberId),
+    queryFn: async () => {
+      const fresh = await mobileApi.memberQr(memberId);
+      writeLocalCache("member-qr", fresh, memberId);
+      return fresh;
+    },
+    // Offline: the last QR while it is still valid (signed for 15 min); refetched at once
+    initialData: () => {
+      const last = readLocalCache<MemberQr>("member-qr", memberId);
+      return last && new Date(last.expiresAt).getTime() > Date.now() ? last : undefined;
+    },
+    initialDataUpdatedAt: 0,
     enabled: open && !!memberId,
     // Signed for 15 min: refresh well before it expires
     refetchInterval: open ? 10 * 60_000 : false,
@@ -71,6 +96,8 @@ export function MemberQrSheet({
   const name =
     [member?.firstName, member?.lastName].filter(Boolean).join(" ") || "Visiteur";
   const code = qr?.checkInCode ?? null;
+  const qrSrc = useQrImage(qr?.payload ?? null);
+  const offline = typeof navigator !== "undefined" && !navigator.onLine;
 
   return (
     <QuestSheet
@@ -130,7 +157,16 @@ export function MemberQrSheet({
           ).map((c) => (
             <span key={c} aria-hidden className={`absolute h-7 w-7 border-indigo-600 ${c}`} />
           ))}
-          {isLoading ? (
+          {!qr && offline ? (
+            <span className="px-6 text-center text-sm font-semibold text-slate-600">
+              Hors ligne · donnez votre n°
+              {member?.visitorNumber ? (
+                <span className="mt-1 block text-4xl font-black tabular-nums text-indigo-700">
+                  #{member.visitorNumber}
+                </span>
+              ) : null}
+            </span>
+          ) : isLoading || (qr && !qrSrc) ? (
             <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
           ) : isError || !qr ? (
             <button
@@ -143,7 +179,7 @@ export function MemberQrSheet({
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={qrImageUrl(qr.payload)}
+              src={qrSrc!}
               alt="QR code de votre profil"
               className="h-[200px] w-[200px]"
             />

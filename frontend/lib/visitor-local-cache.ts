@@ -40,6 +40,17 @@ export function clearLocalCache(name: string, id?: string | null) {
   localStorage.removeItem(key(name, id));
 }
 
+/**
+ * Spread into useQuery: starts from the last saved copy (dated, so it refetches at once)
+ * and keeps it when the server can't be reached — a placeholder is dropped on error.
+ */
+export function savedQueryData<T>(name: string, id?: string | null) {
+  return {
+    initialData: () => readLocalCache<T>(name, id) ?? undefined,
+    initialDataUpdatedAt: () => readLocalCacheMeta(name, id)?.savedAt,
+  };
+}
+
 export function readLocalCacheMeta(name: string, id?: string | null) {
   if (typeof window === "undefined") return null;
   try {

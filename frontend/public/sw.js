@@ -68,8 +68,13 @@ self.addEventListener("fetch", (event) => {
       }
       return res;
     });
+    // Offline on a page never opened: the space's home (/m/<org>) is the next best page
+    const orgHome = url.pathname.match(/^\/m\/[^/]+/)?.[0];
     const fallback = () =>
-      caches.match(req).then((cached) => cached || caches.match("/m"));
+      caches
+        .match(req)
+        .then((cached) => cached || (orgHome && caches.match(orgHome)))
+        .then((cached) => cached || caches.match("/m"));
     const timeout = new Promise((resolve) => {
       setTimeout(() => {
         // Only bail out to the cache when we actually have something cached
