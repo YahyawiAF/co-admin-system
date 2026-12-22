@@ -24,6 +24,8 @@ import {
   UserCog,
   History,
   GraduationCap,
+  Bell,
+  MoreHorizontal,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { membersApi, outreachApi, staffApi } from "@/lib/api/resources";
@@ -68,7 +70,7 @@ const NAV = [
   { href: "/products", label: "Products", icon: Package },
 ];
 
-function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { isSuperAdmin, organizationId } = useAdminOrg();
@@ -171,6 +173,59 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+/** Phone tabs (< sm): Journal, Café, Caisse, Alertes and Plus are views of /journal (?tab=). */
+export const PHONE_TABS = [
+  { id: "journal", label: "Journal", icon: ClipboardList },
+  { id: "cafe", label: "Café", icon: Coffee },
+  { id: "caisse", label: "Caisse", icon: Banknote },
+  { id: "alertes", label: "Alertes", icon: Bell },
+  { id: "plus", label: "Plus", icon: MoreHorizontal },
+] as const;
+export type PhoneTab = (typeof PHONE_TABS)[number]["id"];
+
+function PhoneTabBar() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const onJournal = pathname === "/journal";
+  const current = onJournal ? searchParams.get("tab") || "journal" : null;
+  const date = onJournal ? searchParams.get("date") : null;
+  const hrefOf = (tab: string) => {
+    const q = new URLSearchParams();
+    if (tab !== "journal") q.set("tab", tab);
+    if (date) q.set("date", date);
+    const qs = q.toString();
+    return qs ? `/journal?${qs}` : "/journal";
+  };
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
+      {PHONE_TABS.map((t) => {
+        const on = current === t.id;
+        const Icon = t.icon;
+        return (
+          <Link
+            key={t.id}
+            href={hrefOf(t.id)}
+            replace={onJournal}
+            scroll
+            className={cn(
+              "flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors duration-200",
+              on ? "text-indigo-600 dark:text-indigo-400" : "text-muted-foreground"
+            )}
+          >
+            <Icon
+              className={cn(
+                "h-6 w-6 transition-transform duration-200 motion-reduce:transition-none",
+                on && "-translate-y-0.5 scale-110"
+              )}
+            />
+            {t.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function AdminShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const { isStaff, can } = useStaffAccess();
@@ -229,7 +284,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-card/95 px-4 backdrop-blur">
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="md:hidden">
+              <Button variant="ghost" size="icon" className={cn("md:hidden", journalOps && "max-sm:hidden")}>
                 <Menu className="h-5 w-5" />
               </Button>
             </SheetTrigger>
@@ -241,7 +296,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </SheetContent>
           </Sheet>
           <div className="flex-1" />
-          <RefreshButton />
+          {/* Phones with the Journal: refresh is in Plus, the plan in the Journal's top card */}
+          <div className={cn("contents", journalOps && "max-sm:hidden")}>
+            <RefreshButton />
+          </div>
           {journalOps || can("reservations", "read") ? (
             <AdminAlerts
               journal={journalOps}
@@ -250,7 +308,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
           ) : null}
           {journalOps ? (
             <>
-              <SeatOccupancyBoard variant="icon" />
+              <div className="contents max-sm:hidden">
+                <SeatOccupancyBoard variant="icon" />
+              </div>
               <JournalAlertNavBell />
               <StaffInboxBell />
               <ProductOrderBell />
@@ -265,7 +325,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </>
           ) : null}
         </header>
-        <main className="flex-1 p-4 md:p-6">{children}</main>
+        <main className={cn("flex-1 p-4 md:p-6", journalOps && "max-sm:pb-24")}>{children}</main>
+        {journalOps ? <PhoneTabBar /> : null}
       </div>
     </div>
     </JournalAlertsProvider>
