@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { membersApi, outreachApi, staffApi } from "@/lib/api/resources";
+import { StaffShiftClock } from "@/components/admin/StaffShiftClock";
 import { queryKeys } from "@/lib/query-client";
 import { useStaffAccess } from "@/lib/staff-access";
 import { cn } from "@/lib/utils";
@@ -296,6 +297,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </SheetContent>
           </Sheet>
           <div className="flex-1" />
+          {isStaff ? <StaffShiftClock /> : null}
           {/* Phones with the Journal: refresh is in Plus, the plan in the Journal's top card */}
           <div className={cn("contents", journalOps && "max-sm:hidden")}>
             <RefreshButton />

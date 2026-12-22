@@ -2860,6 +2860,84 @@ export const staffApi = {
   },
 };
 
+export type StaffShiftToday = {
+  id: string;
+  startedAt: string;
+  endedAt: string | null;
+  autoEnded: boolean;
+  offWifiMinutes: number;
+  minutes: number;
+  amount?: number;
+};
+
+export type StaffShiftBoardRow = {
+  userId: string;
+  fullname: string | null;
+  workDays: number[];
+  override: boolean | null;
+  openToday: boolean;
+  shift: StaffShiftToday | null;
+  /** Super admin only */
+  payMode?: "HOUR" | "SHIFT";
+  payRate?: number;
+  unpaid?: { count: number; minutes: number; amount: number };
+};
+
+export type StaffShiftRow = {
+  id: string;
+  userId: string;
+  fullname: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  autoEnded: boolean;
+  minutes: number;
+  paid: boolean;
+  amount?: number | null;
+};
+
+export type MyShiftHours = {
+  onWifi: boolean;
+  today: { startedAt: string; endedAt: string | null; minutes: number; offWifiMinutes: number } | null;
+  weekMinutes: number;
+  monthMinutes: number;
+};
+
+export const staffShiftsApi = {
+  beat() {
+    return http.post<MyShiftHours>("/staff-shifts/beat", {});
+  },
+  board() {
+    return http.get<{ money: boolean; staff: StaffShiftBoardRow[] }>(withOrgQuery("/staff-shifts/board"));
+  },
+  list(page: number) {
+    return http.get<{ total: number; page: number; perPage: number; data: StaffShiftRow[] }>(
+      withOrgQuery(`/staff-shifts?page=${page}`)
+    );
+  },
+  end(id: string, endedAt?: string) {
+    return http.post(`/staff-shifts/${id}/end`, { organizationId: getAdminOrganizationId(), endedAt });
+  },
+  schedule(userId: string, workDays: number[]) {
+    return http.patch(`/staff-shifts/staff/${userId}/schedule`, { organizationId: getAdminOrganizationId(), workDays });
+  },
+  today(userId: string, open: boolean | null) {
+    return http.patch(`/staff-shifts/staff/${userId}/today`, { organizationId: getAdminOrganizationId(), open });
+  },
+  payRate(userId: string, payMode: "HOUR" | "SHIFT", payRate: number) {
+    return http.patch(`/staff-shifts/staff/${userId}/pay-rate`, {
+      organizationId: getAdminOrganizationId(),
+      payMode,
+      payRate,
+    });
+  },
+  pay(userId: string, source: string) {
+    return http.post<{ amount: number; shifts: number }>(`/staff-shifts/staff/${userId}/pay`, {
+      organizationId: getAdminOrganizationId(),
+      source,
+    });
+  },
+};
+
 /* ───────────── Learn & Share surveys ───────────── */
 
 function surveyQuery(f: SurveyFilters = {}) {
