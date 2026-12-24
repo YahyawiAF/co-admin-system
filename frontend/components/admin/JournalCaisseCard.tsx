@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { History, Lock, Moon, Trash2, Users } from "lucide-react";
+import { Banknote, History, Lock, Moon, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { JournalTile } from "@/components/admin/JournalTile";
 import { cn } from "@/lib/utils";
 import { caisseApi } from "@/lib/api/resources";
 import { dt, invalidateMoney } from "@/lib/finance-queries";
@@ -130,9 +131,65 @@ export function JournalCaisseCard({
 
   return (
     <>
+      <JournalTile
+        icon={isClosed ? <Lock /> : <Banknote />}
+        iconClass={isClosed ? "bg-muted text-muted-foreground" : "bg-teal-100 text-teal-700 dark:bg-teal-950/50"}
+        title={
+          <>
+            Caisse
+            {isClosed ? (
+              " fermée"
+            ) : seesExpected && session ? (
+              <span
+                key={s.expectedClose}
+                title="Attendu dans le tiroir"
+                className="tabular-nums text-teal-700 animate-in fade-in-0 zoom-in-95 duration-300 motion-reduce:animate-none dark:text-teal-400"
+              >
+                {dt(s.expectedClose, 2)}
+              </span>
+            ) : null}
+          </>
+        }
+        sub={
+          isClosed
+            ? `Compté ${dt(session?.countedClose ?? 0, 2)} · gardé ${dt(session?.keptFloat ?? 0)}`
+            : session
+              ? `fond ${String(s.openingFloat).replace(".", ",")} · ${timeline.length} mouvement${timeline.length > 1 ? "s" : ""}`
+              : "pas ouverte"
+        }
+        onClick={() => setPanelOpen(true)}
+        className={isClosed ? "bg-muted/40" : undefined}
+      >
+        {lateDay ? (
+          <Button
+            size="sm"
+            variant="outline"
+            title={`Fermer ${dayName(lateDay)}`}
+            className="h-[34px] shrink-0 border-amber-400 bg-amber-50 px-2.5 text-xs font-bold text-amber-800 hover:bg-amber-100 hover:text-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+            onClick={() => startClose(lateDay)}
+          >
+            Fermer {format(new Date(`${lateDay}T12:00:00`), "EEE d", { locale: fr })}
+          </Button>
+        ) : !session ? (
+          <Button size="sm" className="h-[34px] shrink-0 bg-teal-700 px-2.5 text-xs font-bold text-white hover:bg-teal-800" disabled={openCaisse.isPending} onClick={() => openCaisse.mutate()}>
+            Ouvrir · {dt(s.suggestedFloat ?? 0)}
+          </Button>
+        ) : !isClosed ? (
+          <Button
+            size="sm"
+            title="Fermer la journée"
+            className="h-[34px] shrink-0 gap-1.5 bg-gradient-to-br from-indigo-600 to-violet-600 px-2.5 text-xs font-bold text-white hover:opacity-90"
+            onClick={() => startClose(date)}
+          >
+            <Moon className="h-4 w-4" />
+            Fermer
+          </Button>
+        ) : null}
+      </JournalTile>
+      {/* Phones */}
       <div
         className={cn(
-          "col-span-full flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border-2 bg-card px-3 py-2.5 transition-colors duration-300 motion-reduce:transition-none",
+          "sm:hidden col-span-full flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border-2 bg-card px-3 py-2.5 transition-colors duration-300 motion-reduce:transition-none",
           isClosed ? "border-border bg-muted/40" : session ? "border-teal-200 dark:border-teal-900/60" : "border-dashed",
         )}
       >
@@ -228,6 +285,22 @@ export function JournalCaisseCard({
             ) : (
               <div className="rounded-2xl bg-muted/50 p-3 text-sm text-muted-foreground">🙈 Le montant attendu s&apos;affiche après le comptage.</div>
             )}
+
+            {/* The tile has room for one button: the others stay reachable here */}
+            {lateDay || !session ? (
+              <div className="grid gap-2 max-sm:hidden">
+                {lateDay ? (
+                  <Button variant="outline" className="h-11 border-amber-400 bg-amber-50 font-bold text-amber-800 hover:bg-amber-100 hover:text-amber-900 dark:bg-amber-950/40 dark:text-amber-300" onClick={() => startClose(lateDay)}>
+                    Fermer {dayName(lateDay)}
+                  </Button>
+                ) : null}
+                {!session ? (
+                  <Button className="h-11 bg-teal-700 font-bold text-white hover:bg-teal-800" disabled={openCaisse.isPending} onClick={() => openCaisse.mutate()}>
+                    Ouvrir · {dt(s.suggestedFloat ?? 0)}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
 
             {!isClosed ? (
               <div className="grid grid-cols-2 gap-2">

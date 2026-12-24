@@ -18,14 +18,20 @@ import { CommandesBoard } from "@/components/admin/CommandesBoard";
 import { mobileApi } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
 
-export function JournalCommandesRail({ date }: { date: Date }) {
-  const dateKey = format(date, "yyyy-MM-dd");
+/** App orders of the day still to be paid. */
+export function useUnpaidOrders(dateKey: string, enabled = true) {
   const { data: orders = [] } = useQuery({
     queryKey: queryKeys.adminOrders(dateKey),
     queryFn: () => mobileApi.adminOrders(dateKey),
+    enabled,
     refetchInterval: 8_000,
   });
-  const unpaidCount = orders.filter((o) => !o.isPayed).length;
+  return orders.filter((o) => !o.isPayed).length;
+}
+
+export function JournalCommandesRail({ date }: { date: Date }) {
+  const dateKey = format(date, "yyyy-MM-dd");
+  const unpaidCount = useUnpaidOrders(dateKey);
 
   return (
     <Sheet>

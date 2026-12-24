@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -32,7 +33,6 @@ import {
   X,
   UserRound,
   Banknote,
-  Receipt,
   ScanLine,
   MoreHorizontal,
   CalendarDays,
@@ -47,7 +47,6 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import {
   Table,
   TableBody,
@@ -88,7 +87,7 @@ import { useStaffAccess } from "@/lib/staff-access";
 import { QuickCheckInPanel } from "@/components/admin/QuickCheckInPanel";
 import { SeatOccupancyBoard } from "@/components/admin/SeatOccupancyBoard";
 import { ReservationPanel } from "@/components/admin/ReservationPanel";
-import { JournalAlertStrip, JournalUrgentBlock } from "@/components/admin/JournalAlertCenter";
+import { JournalAlertStrip, JournalRappelsButton, JournalUrgentBlock } from "@/components/admin/JournalAlertCenter";
 import { JournalReceptionToggles } from "@/components/admin/JournalReceptionToggles";
 import { UnpaidDebtBadge } from "@/components/admin/UnpaidDebtBadge";
 import { AbonnementOfferBadge } from "@/components/admin/AbonnementOfferBadge";
@@ -107,6 +106,7 @@ import { JournalRelances } from "@/components/admin/JournalRelances";
 import { JournalCommandesRail } from "@/components/admin/JournalCommandesRail";
 import { JournalExpenseCard } from "@/components/admin/JournalExpenseCard";
 import { JournalCaisseCard } from "@/components/admin/JournalCaisseCard";
+import { JournalDayStrip } from "@/components/admin/JournalDayStrip";
 import { VisitorAvatar } from "@/components/visitor/MobileHeader";
 import { QuestSheet } from "@/components/visitor/quest/QuestSheet";
 import {
@@ -290,6 +290,10 @@ export default function JournalClient() {
   const [occupancyOpen, setOccupancyOpen] = useState(false);
   const [expensesOpen, setExpensesOpen] = useState(false);
   const openExpenses = useCallback(() => setExpensesOpen(true), []);
+  const [rappelsOpen, setRappelsOpen] = useState(false);
+  /** Empty left side of the admin top bar: holds the date on wide screens */
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setHeaderSlot(document.getElementById("admin-header-slot")), []);
   const [caisseOpen, setCaisseOpen] = useState(false);
   const [focusSeatLabel, setFocusSeatLabel] = useState<string | null>(null);
   const [focusSpaceId, setFocusSpaceId] = useState<string | null>(null);
@@ -914,8 +918,6 @@ export default function JournalClient() {
   );
   const overflowOcc = occupancy?.overflowOccupied ?? 0;
   const occupied = occupancy?.normalOccupied ?? present;
-  const occupancyPct =
-    capacity > 0 ? Math.min(100, Math.round((occupied / capacity) * 100)) : 0;
 
   // From all rows: people picked before a new search stay in the bulk actions
   const allGroupedRows = useMemo(() => groupJournalByPerson(rows), [rows]);
@@ -998,6 +1000,7 @@ export default function JournalClient() {
       if (inField) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key.length !== 1) return;
+      if (/^[cd]$/i.test(e.key)) return; // C = Café, D = Dépense
       e.preventDefault();
       setSearch((prev) => {
         const next = prev + e.key;
@@ -1268,6 +1271,8 @@ export default function JournalClient() {
   const quickChips: {
     id: QuickFilter;
     label: string;
+    /** Shorter name for computers, where all the filters share one line */
+    short?: string;
     count?: number;
     icon: ReactNode;
     tone?: string;
@@ -1282,6 +1287,7 @@ export default function JournalClient() {
     {
       id: "overtime_unpaid",
       label: "Dépassés / reste à payer",
+      short: "Reste à payer",
       count: overtimeUnpaidCount,
       icon: <Wallet className="h-3.5 w-3.5" />,
       tone: "border-rose-400 bg-rose-50 text-rose-900 data-[active=true]:bg-rose-600 data-[active=true]:text-white",
@@ -1289,6 +1295,7 @@ export default function JournalClient() {
     {
       id: "leaving_soon",
       label: "Bientôt parti (30 min)",
+      short: "Bientôt parti",
       count: leavingSoonCount,
       icon: <AlarmClock className="h-3.5 w-3.5" />,
       tone: "border-sky-300 bg-sky-50 text-sky-900 data-[active=true]:bg-sky-600 data-[active=true]:text-white",
@@ -2077,11 +2084,43 @@ export default function JournalClient() {
     return g.value !== "all" && o ? [{ group: g, label: o.label }] : [];
   });
 
+  const datePicker = (
+    <>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8"
+        onClick={() => setDate(addDays(selectedDate, -1))}
+      >
+        <ChevronLeft className="h-4 w-4" />
+      </Button>
+      <span className="min-w-[150px] flex-1 px-1 text-center text-sm font-medium sm:flex-none">
+        {format(selectedDate, "EEEE d MMM yyyy", { locale: fr })}
+      </span>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8"
+        onClick={() => setDate(addDays(selectedDate, 1))}
+      >
+        <ChevronRight className="h-4 w-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-8"
+        onClick={() => setDate(new Date())}
+      >
+        Aujourd&apos;hui
+      </Button>
+    </>
+  );
+
   return (
-    <div className="space-y-6 pb-24">
+    <div className="pb-24 max-sm:space-y-6 sm:flex sm:flex-col sm:gap-2.5">
       {/* Late bills / late payments first, before anything else */}
-      <div className={tabCls("journal", "alertes")}>
-        <JournalUrgentBlock />
+      <div className={cn("sm:empty:hidden", tabCls("journal", "alertes"))}>
+        <JournalUrgentBlock onMore={() => setRappelsOpen(true)} />
       </div>
 
       {/* Phones: the day in one card — 3 numbers, Check-in, Scanner, Plan */}
@@ -2135,45 +2174,39 @@ export default function JournalClient() {
         </div>
       </div>
 
-      {/* Header: day data on the left, actions on the right (both top-aligned, never overlapping) */}
-      <div className={cn("flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between", tabCls("journal", "plus"))}>
-        <div className="flex min-w-0 shrink-0 flex-col gap-2">
-          <h1 className="text-2xl font-bold tracking-tight max-sm:hidden">Journal</h1>
-          <div className={cn("flex w-full items-center gap-1 rounded-lg border bg-card px-1 py-1 sm:w-fit", tabCls("journal"))}>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => setDate(addDays(selectedDate, -1))}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <span className="min-w-[150px] flex-1 px-1 text-center text-sm font-medium sm:flex-none">
-              {format(selectedDate, "EEEE d MMM yyyy", { locale: fr })}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => setDate(addDays(selectedDate, 1))}
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8"
-              onClick={() => setDate(new Date())}
-            >
-              Aujourd&apos;hui
-            </Button>
-          </div>
-          <div className={cn("[&>div]:justify-start", tabCls("plus"))}>
-            <JournalReceptionToggles />
-          </div>
+      {/* Wide screens: the date and « Accueil » live in the top bar, always visible while scrolling */}
+      {headerSlot
+        ? createPortal(
+            <>
+              <div className="flex shrink-0 items-center gap-1">{datePicker}</div>
+              <JournalReceptionToggles compact />
+            </>,
+            headerSlot
+          )
+        : null}
+      <h1 className="sr-only">Journal</h1>
+      <div className={cn("flex flex-wrap items-center gap-2 xl:hidden", tabCls("journal", "plus"))}>
+        <div className={cn("flex w-full items-center gap-1 rounded-lg border bg-card px-1 py-1 sm:w-fit", tabCls("journal"))}>
+          {datePicker}
         </div>
+        <div className={cn("w-full sm:hidden", tabCls("plus"))}>
+          <JournalReceptionToggles />
+        </div>
+        <div className="max-sm:hidden">
+          <JournalReceptionToggles compact />
+        </div>
+      </div>
 
-        <div className={cn("grid min-w-0 grid-cols-2 gap-2 max-sm:[&>button]:h-14 max-sm:[&>button]:w-full max-sm:[&>button]:rounded-2xl sm:flex sm:flex-wrap sm:items-center xl:justify-end", tabCls("journal"))}>
+        <div className={cn("grid min-w-0 grid-cols-2 gap-2 max-sm:!mt-3 max-sm:[&>button]:h-14 max-sm:[&>button]:w-full max-sm:[&>button]:rounded-2xl sm:flex sm:flex-wrap sm:items-center", tabCls("journal"))}>
+          {/* Phones: Check-in, Scanner and Plan are in the top card */}
+          <div className="contents max-sm:hidden [&>button]:h-10 [&>button]:px-4">
+            <QuickCheckInPanel
+              presentMemberIds={presentMemberIds}
+              onDone={() => refetch()}
+              hotkey
+              openRequest={checkInRequest}
+            />
+          </div>
           <JournalDeskTasks
             onPay={(id) => {
               const row = rows.find((r) => r.id === id);
@@ -2184,31 +2217,26 @@ export default function JournalClient() {
             giftJournalId={(memberId) => rows.find((r) => r.memberID === memberId)?.id ?? null}
           />
           <JournalRelances />
-          {/* Phones: Check-in, Scanner and Plan are in the top card */}
-          <div className="contents max-sm:hidden">
-            <QuickCheckInPanel
-              presentMemberIds={presentMemberIds}
-              onDone={() => refetch()}
-              hotkey
-              openRequest={checkInRequest}
-            />
-          </div>
+          <JournalRappelsButton open={rappelsOpen} onOpenChange={setRappelsOpen} />
           <Button
             variant="outline"
             size="lg"
-            className="max-sm:hidden"
+            className="h-10 px-4 max-sm:hidden"
             onClick={() => setScanOpen(true)}
             title="Scanner le QR de session d’un visiteur"
           >
             <ScanLine className="mr-2 h-4 w-4" />
             Scanner
           </Button>
-          <ReservationPanel
-            journalDate={selectedDate}
-            onDone={() => refetch()}
-          />
-          <div className="contents max-sm:hidden">
+          <div className="contents sm:[&>button]:h-10 sm:[&>button]:px-4 max-sm:[&>button]:h-14 max-sm:[&>button]:w-full max-sm:[&>button]:rounded-2xl">
+            <ReservationPanel
+              journalDate={selectedDate}
+              onDone={() => refetch()}
+            />
+          </div>
+          {/* Opened by « Places libres », Plus or a seat: no button of its own */}
           <SeatOccupancyBoard
+            triggerClassName="hidden"
             date={selectedDate}
             open={occupancyOpen}
             onOpenChange={(o) => {
@@ -2221,46 +2249,22 @@ export default function JournalClient() {
             focusSeatLabel={focusSeatLabel}
             focusSpaceId={focusSpaceId}
           />
+          {/* Computers: in the Café tile */}
+          <div className="contents sm:hidden [&>button]:h-14 [&>button]:w-full [&>button]:rounded-2xl">
+            <JournalCommandesRail date={selectedDate} />
           </div>
-          <JournalCommandesRail date={selectedDate} />
-          {/* Phones: the « Café rapide » bar below does the same */}
-          <div className="hidden sm:contents">
-          <JournalCoffeeCell
-            trigger="button"
-            anonymous
-            memberId={null}
-            journalId={null}
-            memberName="Café comptoir (passant)"
-            dateKey={selectedDayKey}
-            orders={counterOrders}
-            popularity={productPopularity}
-            people={cafePeople}
-          />
-          </div>
-          {/* Phones: the « Sorti aujourd'hui » card below has the same button */}
-          <Button
-            variant="outline"
-            size="lg"
-            className="max-sm:hidden"
-            onClick={() => setExpensesOpen(true)}
-            title="Ajouter une dépense pour ce jour"
-          >
-            <Receipt className="mr-2 h-4 w-4" />
-            Dépense
-            {dayExpensesTotal > 0 ? (
-              <span className="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-rose-700">
-                −{Math.round(dayExpensesTotal * 10) / 10} DT
-              </span>
-            ) : null}
-          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="lg" title="Plus d’actions" className="max-sm:hidden">
+              <Button variant="outline" size="lg" title="Plus d’actions" className="ml-auto h-10 px-4 max-sm:hidden">
                 <MoreHorizontal className="mr-2 h-4 w-4" />
                 Plus
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => setOccupancyOpen(true)}>
+                <MapIcon className="mr-2 h-4 w-4" />
+                Plan & places
+              </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link href="/abonnements">
                   <CalendarDays className="mr-2 h-4 w-4" />
@@ -2286,25 +2290,9 @@ export default function JournalClient() {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </div>
 
-      <div className={tabCls("cafe")}>
-      <JournalCoffeeCell
-        trigger="bar"
-        anonymous
-        memberId={null}
-        journalId={null}
-        memberName="Café comptoir (passant)"
-        dateKey={selectedDayKey}
-        orders={counterOrders}
-        popularity={productPopularity}
-        people={cafePeople}
-        missingItemOf={missingItemOf}
-        onBuy={setBuyItemId}
-      />
-      </div>
-
-      <div className={cn("empty:hidden", tabCls("journal"))}>
+      {/* Phones; computers open it from the Réservations number */}
+      <div className={cn("empty:hidden sm:hidden", tabCls("journal"))}>
       <JournalReservationReminder
         date={selectedDate}
         onShowSeat={(label, spaceId) => {
@@ -2315,31 +2303,36 @@ export default function JournalClient() {
       />
       </div>
 
-      <div className={cn("grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-7", tabCls("caisse", "alertes"))}>
-        {/* Phones: in the top card */}
-        <Card className="px-3 py-2.5 max-sm:hidden">
-          <CardHeader className="p-0 pb-0.5">
-            <CardTitle className="text-xs font-medium text-muted-foreground">
-              Présents
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-0.5 p-0">
-            <div className="text-xl font-extrabold tabular-nums">{present}</div>
-            <p className="text-[11px] text-muted-foreground max-sm:hidden">
-              {arrived} venu{arrived > 1 ? "s" : ""} · {leftCount} parti
-              {leftCount > 1 ? "s" : ""}
-            </p>
-            {leftUnpaidCount > 0 ? (
-              <button
-                type="button"
-                onClick={() => setQuickFilter("left_unpaid")}
-                className="text-xs font-semibold text-red-600 hover:underline"
-              >
-                {leftUnpaidCount} parti{leftUnpaidCount > 1 ? "s" : ""} sans payer
-              </button>
-            ) : null}
-          </CardContent>
-        </Card>
+      <JournalDayStrip
+        date={selectedDate}
+        present={present}
+        arrived={arrived}
+        left={leftCount}
+        leftUnpaid={leftUnpaidCount}
+        reservations={reservations}
+        revenue={revenue}
+        visits={revenueVisits}
+        abos={revenueAbo}
+        cafe={revenueCafe}
+        ifAllPay={ifAllPay}
+        unpaid={unpaid}
+        occupied={occupied}
+        capacity={capacity}
+        free={free}
+        overflow={occupancy?.overflowCapacity != null ? `${overflowOcc}/${occupancy.overflowCapacity}` : null}
+        onPresent={() => setStatusFilter(statusFilter === "present" ? "all" : "present")}
+        onLeftUnpaid={() => setQuickFilter("left_unpaid")}
+        onUnpaid={() => setPayFilter(payFilter === "unpaid" ? "all" : "unpaid")}
+        onPlan={() => setOccupancyOpen(true)}
+        onShowSeat={(label, spaceId) => {
+          setFocusSeatLabel(label);
+          setFocusSpaceId(spaceId);
+          setOccupancyOpen(true);
+        }}
+      />
+
+      {/* Phones: number cards of the Caisse and Alertes tabs */}
+      <div className={cn("grid grid-cols-3 gap-2 sm:hidden", tabCls("caisse", "alertes"))}>
         {[
           { label: "Réservations", value: String(reservations), tab: "alertes" as PhoneTab },
           {
@@ -2379,75 +2372,45 @@ export default function JournalClient() {
             </CardContent>
           </Card>
         ))}
-        {/* Phones: the number sits on the Plan button of the top card */}
-        <Card className="px-3 py-2.5 max-sm:hidden">
-          <CardHeader className="p-0 pb-0.5">
-            <CardTitle className="text-xs font-medium text-muted-foreground">
-              Places libres
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1.5 p-0">
-            <div className="text-xl font-extrabold tabular-nums">
-              {capacity ? String(free) : "—"}
-            </div>
-            {capacity ? (
-              <>
-                <Progress
-                  value={occupancyPct}
-                  className={
-                    occupancyPct >= 100
-                      ? "[&>div]:bg-destructive"
-                      : occupancyPct >= 80
-                        ? "[&>div]:bg-amber-500"
-                        : undefined
-                  }
-                />
-                <p className="text-[11px] text-muted-foreground max-sm:hidden">
-                  {occupied}/{capacity} occupées · {occupancyPct}%
-                </p>
-              </>
-            ) : null}
-            {occupancy?.overflowCapacity != null ? (
-              <p className="text-xs text-muted-foreground sm:hidden">
-                Overflow {overflowOcc}/{occupancy.overflowCapacity}
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
-        {/* Phones: shown inside « Places libres » instead */}
-        <Card className="px-3 py-2.5 max-sm:hidden">
-          <CardHeader className="p-0 pb-0.5">
-            <CardTitle className="text-xs font-medium text-muted-foreground">
-              Overflow
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="text-xl font-extrabold tabular-nums">
-              {occupancy?.overflowCapacity != null
-                ? `${overflowOcc}/${occupancy.overflowCapacity}`
-                : "—"}
-            </div>
-          </CardContent>
-        </Card>
-        <div className={cn("contents", tabCls("caisse"))}>
-        <JournalExpenseCard date={selectedDayKey} total={dayExpensesTotal} onOpen={openExpenses} />
-        <JournalCaisseCard
-          date={selectedDayKey}
-          present={present}
-          onCheckoutAll={() => endOfDay.mutateAsync()}
-          onExpense={openExpenses}
-          closeRequest={closeRequest}
-        />
+      </div>
+
+      {/* One instance of each: a tile on computers, a card on phones */}
+      <div className={cn("grid gap-2 max-sm:grid-cols-1 sm:grid-cols-2 sm:gap-2.5 lg:grid-cols-[1.1fr_.76fr_1.3fr_1.06fr]", phoneTab === "caisse" && "max-sm:!mt-2", tabCls("cafe", "caisse"))}>
+        <div className={cn("min-w-0", tabCls("cafe"))}>
+          <JournalCoffeeCell
+            trigger="bar"
+            anonymous
+            memberId={null}
+            journalId={null}
+            memberName="Café comptoir (passant)"
+            dateKey={selectedDayKey}
+            orders={counterOrders}
+            popularity={productPopularity}
+            people={cafePeople}
+            missingItemOf={missingItemOf}
+            onBuy={setBuyItemId}
+          />
+        </div>
+        <div className={cn("min-w-0", tabCls("caisse"))}>
+          <JournalExpenseCard date={selectedDayKey} total={dayExpensesTotal} onOpen={openExpenses} />
+        </div>
+        <div className={cn("min-w-0", tabCls("caisse"))}>
+          <JournalCaisseCard
+            date={selectedDayKey}
+            present={present}
+            onCheckoutAll={() => endOfDay.mutateAsync()}
+            onExpense={openExpenses}
+            closeRequest={closeRequest}
+          />
+        </div>
+        <div className={cn("min-w-0 max-sm:mt-4", tabCls("cafe"))}>
+          <JournalStockCard overview={stockOverview} onBuy={setBuyItemId} />
         </div>
       </div>
 
-      <div className={cn("grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]", tabCls("alertes", "cafe"))}>
-        <div className={tabCls("alertes")}>
-          <JournalAlertStrip />
-        </div>
-        <div className={tabCls("cafe")}>
-          <JournalStockCard overview={stockOverview} onBuy={setBuyItemId} />
-        </div>
+      {/* Phones; computers open it from « Rappels » */}
+      <div className={cn("sm:hidden", tabCls("alertes"))}>
+        <JournalAlertStrip />
       </div>
       {stockOverview ? (
         <BuyDialog
@@ -2464,9 +2427,10 @@ export default function JournalClient() {
         />
       ) : null}
 
-      <div className={cn("space-y-3", tabCls("journal", "alertes"))}>
+      {/* Computers: search, Filtres, chips that concern someone and the order, on one line */}
+      <div className={cn("max-sm:space-y-3 sm:flex sm:flex-wrap sm:items-center sm:gap-2", tabCls("journal", "alertes"))}>
         {/* Phones: a 2-column grid in Alertes (no sideways scrolling); tapping one shows the list */}
-        <div className={cn("grid grid-cols-2 gap-2 sm:flex sm:flex-wrap", tabCls("alertes"))}>
+        <div className={cn("grid grid-cols-2 gap-2 sm:order-2 sm:contents", tabCls("alertes"))}>
           {quickChips.map((chip) => {
             const active = quickFilter === chip.id;
             return (
@@ -2479,12 +2443,20 @@ export default function JournalClient() {
                   if (!active && isPhone()) goTab("journal");
                 }}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors max-sm:min-h-12 max-sm:rounded-2xl max-sm:text-sm",
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors sm:order-2 max-sm:min-h-12 max-sm:rounded-2xl max-sm:text-sm",
+                  !active && !chip.count && "sm:hidden",
                   chip.tone
                 )}
               >
-                {chip.icon}
-                {chip.label}
+                <span className="contents sm:max-2xl:hidden">{chip.icon}</span>
+                {chip.short ? (
+                  <>
+                    <span className="sm:hidden">{chip.label}</span>
+                    <span className="max-sm:hidden">{chip.short}</span>
+                  </>
+                ) : (
+                  chip.label
+                )}
                 {typeof chip.count === "number" ? (
                   <span
                     className={cn(
@@ -2502,18 +2474,18 @@ export default function JournalClient() {
             <button
               type="button"
               onClick={clearAllFilters}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground sm:order-4"
             >
               <FilterX className="h-3.5 w-3.5" />
               Tout effacer
             </button>
           ) : null}
           {/* Phones: in the Filtres sheet */}
-          <div className="ml-auto inline-flex shrink-0 items-center rounded-full border bg-card p-0.5 text-xs max-sm:hidden">
+          <div className="ml-auto inline-flex shrink-0 items-center rounded-full border bg-card p-0.5 text-xs sm:order-5 max-sm:hidden">
             {(
               [
-                { id: "arrival", label: "Ordre d'arrivée" },
-                { id: "seat", label: "Par place" },
+                { id: "arrival", label: "Arrivée" },
+                { id: "seat", label: "Place" },
               ] as const
             ).map((opt) => (
               <button
@@ -2559,8 +2531,8 @@ export default function JournalClient() {
           ))}
         </div>
 
-        <div className={cn("flex items-center gap-2", tabCls("journal"))}>
-          <div className="relative min-w-0 flex-1 sm:max-w-xs sm:flex-none sm:basis-80">
+        <div className={cn("flex items-center gap-2 sm:order-1", tabCls("journal"))}>
+          <div className="relative min-w-0 flex-1 sm:flex-none sm:basis-52 2xl:basis-60">
             <Input
               ref={searchRef}
               className="h-10 pr-9"
@@ -2608,7 +2580,7 @@ export default function JournalClient() {
         </div>
 
         {activeFilters.length ? (
-          <div className={cn("flex flex-wrap items-center gap-1.5", tabCls("journal"))}>
+          <div className={cn("flex flex-wrap items-center gap-1.5 sm:order-3", tabCls("journal"))}>
             {activeFilters.map(({ group, label }) => (
               <button
                 key={group.label}
@@ -2653,6 +2625,32 @@ export default function JournalClient() {
                     {o.label}
                   </button>
                 ))}
+              </div>
+            </div>
+            {/* Phones: these are in the Alertes tab */}
+            <div className="space-y-2 max-sm:hidden">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">À surveiller</p>
+              <div className="flex flex-wrap gap-1.5">
+                {quickChips.map((chip) => {
+                  const on = quickFilter === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setQuickFilter(on ? "all" : chip.id)}
+                      className={cn(
+                        "min-h-10 rounded-full border px-4 text-sm font-semibold transition-[background-color,color,border-color,transform] duration-150 active:scale-95 motion-reduce:transition-none",
+                        on
+                          ? "border-transparent bg-gradient-to-br from-indigo-600 to-violet-600 text-white"
+                          : "bg-background text-foreground hover:border-primary/40"
+                      )}
+                    >
+                      {chip.label}
+                      {typeof chip.count === "number" ? ` ${chip.count}` : ""}
+                    </button>
+                  );
+                })}
               </div>
             </div>
             {filterGroups.map((g) => (

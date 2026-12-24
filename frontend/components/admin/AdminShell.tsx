@@ -296,6 +296,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <NavLinks onNavigate={() => setOpen(false)} />
             </SheetContent>
           </Sheet>
+          {/* The Journal puts its date here on wide screens (JournalClient, portal) */}
+          <div id="admin-header-slot" className="flex min-w-0 items-center gap-2 empty:hidden max-xl:hidden" />
           <div className="flex-1" />
           {isStaff ? <StaffShiftClock /> : null}
           {/* Phones with the Journal: refresh is in Plus, the plan in the Journal's top card */}
