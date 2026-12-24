@@ -1,9 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Package, ShoppingCart } from "lucide-react";
 import type { StockOverview } from "@/lib/api/resources";
 import { qty } from "@/components/admin/stock/stock-ui";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { JournalTile } from "@/components/admin/JournalTile";
 import { cn } from "@/lib/utils";
 
 /** Days of stock left under which an article shows as « bientôt ». */
@@ -17,6 +20,7 @@ export function JournalStockCard({
   overview: StockOverview | undefined;
   onBuy: (itemId: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const items = overview?.items ?? [];
   const empty = items.filter((i) => i.left <= 0 && i.usedBy.length);
   const soon = items.filter((i) => i.left > 0 && i.daysLeft != null && i.daysLeft <= SOON_DAYS);
@@ -24,38 +28,8 @@ export function JournalStockCard({
   const emptyProducts = (overview?.products ?? []).filter((p) => !p.tracked && p.stock <= 0);
   const count = empty.length + emptyProducts.length;
 
-  return (
-    <section
-      className={cn(
-        "min-w-0 rounded-xl border bg-card p-4 shadow-sm transition-colors duration-200",
-        count && "border-red-200 dark:border-red-900"
-      )}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-sm font-bold">
-          <Package className={cn("h-4 w-4", count ? "text-red-600" : "text-emerald-600")} />
-          Stock
-          {count ? (
-            <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
-              {count} vide{count > 1 ? "s" : ""}
-            </span>
-          ) : null}
-          {soon.length ? (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-              {soon.length} bientôt
-            </span>
-          ) : null}
-        </p>
-        <Link
-          href="/products?tab=stock"
-          className="flex items-center text-xs font-semibold text-primary hover:underline"
-        >
-          Produits
-          <ChevronRight className="h-3.5 w-3.5" />
-        </Link>
-      </div>
-
-      <div className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
+  const list = (
+    <>
         {!overview ? (
           <p className="py-6 text-center text-xs text-muted-foreground">Chargement…</p>
         ) : !count && !soon.length ? (
@@ -90,7 +64,10 @@ export function JournalStockCard({
               </div>
               <button
                 type="button"
-                onClick={() => onBuy(i.id)}
+                onClick={() => {
+                  setOpen(false);
+                  onBuy(i.id);
+                }}
                 className={cn(
                   "flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors duration-200",
                   isEmpty
@@ -120,7 +97,78 @@ export function JournalStockCard({
             </Link>
           </div>
         ))}
+    </>
+  );
+
+  const badges = (
+    <>
+      {count ? (
+        <span className="shrink-0 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
+          {count} vide{count > 1 ? "s" : ""}
+        </span>
+      ) : null}
+      {soon.length ? (
+        <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+          {soon.length} bientôt
+        </span>
+      ) : null}
+    </>
+  );
+
+  return (
+    <>
+    <JournalTile
+      icon={<Package />}
+      iconClass={count ? "bg-red-100 text-red-600 dark:bg-red-950/50" : "bg-emerald-100 text-emerald-600 dark:bg-emerald-950/50"}
+      title="Stock"
+      sub={overview && !count && !soon.length ? "Tout est en stock ✓" : undefined}
+      onClick={() => setOpen(true)}
+      className={count ? "border-red-200 dark:border-red-900" : undefined}
+    >
+      {badges}
+    </JournalTile>
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 data-[state=open]:duration-300 sm:max-w-md">
+        <div className="flex items-center gap-2 border-b px-5 py-4 pr-12">
+          <SheetTitle>Stock</SheetTitle>
+          {badges}
+        </div>
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-5">{list}</div>
+        <div className="border-t p-4">
+          <Link
+            href="/products?tab=stock"
+            className="flex h-11 items-center justify-center gap-1 rounded-full border text-sm font-bold transition-colors duration-200 hover:bg-muted"
+          >
+            Produits
+            <ChevronRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </SheetContent>
+    </Sheet>
+    {/* Phones */}
+    <section
+      className={cn(
+        "sm:hidden min-w-0 rounded-xl border bg-card p-4 shadow-sm transition-colors duration-200",
+        count && "border-red-200 dark:border-red-900"
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm font-bold">
+          <Package className={cn("h-4 w-4", count ? "text-red-600" : "text-emerald-600")} />
+          Stock
+          {badges}
+        </p>
+        <Link
+          href="/products?tab=stock"
+          className="flex items-center text-xs font-semibold text-primary hover:underline"
+        >
+          Produits
+          <ChevronRight className="h-3.5 w-3.5" />
+        </Link>
       </div>
+
+      <div className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">{list}</div>
     </section>
+    </>
   );
 }

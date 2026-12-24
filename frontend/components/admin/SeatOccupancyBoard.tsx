@@ -426,7 +426,8 @@ export function SeatOccupancyBoard({
   useEffect(() => {
     if (!selectedSeatLabel) return;
     if (focusSpaceId && selectedSeatLabel === focusSeatLabel) {
-      if (focusSpaceId !== spaceId) setSpaceId(focusSpaceId);
+      // Plan still loading: the space must exist, or this fights the default-space effect forever
+      if (focusSpaceId !== spaceId && spaces.some((s) => s.id === focusSpaceId)) setSpaceId(focusSpaceId);
       return;
     }
     const keyed = spaceId
@@ -442,6 +443,7 @@ export function SeatOccupancyBoard({
   }, [
     selectedSeatLabel,
     seatMeta,
+    spaces,
     spaceId,
     bookings,
     focusSpaceId,

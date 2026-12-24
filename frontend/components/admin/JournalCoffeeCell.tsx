@@ -40,6 +40,9 @@ import {
 } from "@/lib/api/resources";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import { cn } from "@/lib/utils";
+import { CommandesBoard } from "@/components/admin/CommandesBoard";
+import { useUnpaidOrders } from "@/components/admin/JournalCommandesRail";
+import { JournalTile } from "@/components/admin/JournalTile";
 
 /** Someone who can get a café today: the counter ("passant") or a present visitor. */
 export type CafePerson = {
@@ -61,8 +64,8 @@ type Props = {
   journalId: string | null;
   /** Allow adding without a member (anonymous visit or counter sale). */
   anonymous?: boolean;
-  /** "button" = toolbar trigger for counter sales; "bar" = the quick café bar on the Journal. */
-  trigger?: "cell" | "button" | "bar";
+  /** "bar" = the quick café of the Journal (a bar on phones, a tile on computers). */
+  trigger?: "cell" | "bar";
   /** Local yyyy-MM-dd of the journal day (for "mark paid"). */
   dateKey: string;
   /** This member's non-cancelled orders for the journal day. */
@@ -111,8 +114,11 @@ export function JournalCoffeeCell({
 }: Props) {
   const queryClient = useQueryClient();
   const { connected } = useRealtime();
+  const appOrders = useUnpaidOrders(dateKey, trigger === "bar");
   const selfKey = selfMemberId ?? (selfJournalId ? `v:${selfJournalId}` : "passant");
   const [open, setOpen] = useState(false);
+  /** Bar panel on computers: sell a café, or the orders sent from the app. */
+  const [view, setView] = useState<"sell" | "orders">("sell");
   const [whoKey, setWhoKey] = useState(selfKey);
   const [query, setQuery] = useState("");
   const [qty, setQty] = useState(1);
@@ -440,6 +446,7 @@ export function JournalCoffeeCell({
       e.preventDefault();
       const counter = people?.find((p) => p.key === "passant");
       if (counter) pickWho(counter);
+      setView("sell");
       toggle(true);
     };
     window.addEventListener("keydown", onKey);
@@ -531,7 +538,30 @@ export function JournalCoffeeCell({
           side="right"
           className="flex w-full flex-col gap-0 overflow-hidden p-0 data-[state=open]:duration-300 sm:max-w-[min(900px,94vw)]"
         >
-          {content}
+          <div className="grid shrink-0 grid-cols-2 gap-1 border-b bg-muted/30 py-2.5 pl-4 pr-14 max-sm:hidden">
+            {(["sell", "orders"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={view === v}
+                onClick={() => setView(v)}
+                className={cn(
+                  "h-9 rounded-full text-sm font-bold transition-colors duration-200 motion-reduce:transition-none",
+                  view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"
+                )}
+              >
+                {v === "sell" ? "Vendre" : `Commandes${appOrders ? ` · ${appOrders}` : ""}`}
+              </button>
+            ))}
+          </div>
+          {view === "orders" ? (
+            <div className="min-h-0 flex-1 overflow-y-auto p-5 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+              <SheetTitle className="sr-only">Commandes café</SheetTitle>
+              <CommandesBoard dateKey={dateKey} />
+            </div>
+          ) : (
+            content
+          )}
         </SheetContent>
       </Sheet>
     ) : (
@@ -552,10 +582,45 @@ export function JournalCoffeeCell({
   return (
     <div className={cn(trigger === "bar" ? "block" : "flex items-center gap-1")}>
       {trigger === "bar" ? (
+        <>
+        <JournalTile
+          icon={<Coffee />}
+          iconClass="bg-primary/10 text-primary"
+          title="Café"
+          hotkey="C"
+          sub={
+            dayDue > 0 ? (
+              <b className="text-red-600">{dayDue.toFixed(1)} DT à encaisser</b>
+            ) : (
+              "Rien à encaisser"
+            )
+          }
+          onClick={() => {
+            setView("sell");
+            toggle(true);
+          }}
+        >
+          {appOrders ? (
+            <button
+              type="button"
+              onClick={() => {
+                setView("orders");
+                setOpen(true);
+              }}
+              className="shrink-0 rounded-full bg-red-600 px-2.5 py-1.5 text-[11px] font-bold leading-4 text-white transition-colors duration-200 animate-in fade-in-0 zoom-in-95 hover:bg-red-700 motion-reduce:animate-none"
+            >
+              {appOrders} commande{appOrders > 1 ? "s" : ""}
+            </button>
+          ) : null}
+        </JournalTile>
+        {/* Phones */}
         <button
           type="button"
-          onClick={() => toggle(true)}
-          className="flex w-full flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left shadow-sm transition-colors duration-200 hover:border-primary/40"
+          onClick={() => {
+            setView("sell");
+            toggle(true);
+          }}
+          className="flex w-full flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left shadow-sm transition-colors duration-200 hover:border-primary/40 sm:hidden"
         >
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <Coffee className="h-4 w-4" />
@@ -578,28 +643,7 @@ export function JournalCoffeeCell({
           </span>
           <span className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground">Ouvrir</span>
         </button>
-      ) : trigger === "button" ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          title="Café / boutique pour un passant, sans fiche"
-          onClick={() => toggle(true)}
-        >
-          <Coffee className="mr-2 h-4 w-4" />
-          Café comptoir
-          {qtyTotal ? (
-            <Badge
-              variant="secondary"
-              className={cn(
-                "ml-2 h-5 px-1.5 text-[10px]",
-                allPaid ? "text-emerald-700" : "text-red-700"
-              )}
-            >
-              {qtyTotal}×
-            </Badge>
-          ) : null}
-        </Button>
+        </>
       ) : (
         <button
           type="button"

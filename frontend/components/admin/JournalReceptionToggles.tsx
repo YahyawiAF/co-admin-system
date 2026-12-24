@@ -7,6 +7,8 @@ import { Pause, MapPin, Users } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +23,8 @@ import type { AwayArrival, MobileSeatMode } from "@/lib/types";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 
-export function JournalReceptionToggles() {
+/** `compact`: one « Accueil » button showing the state, the switches inside (computers). */
+export function JournalReceptionToggles({ compact = false }: { compact?: boolean }) {
   const queryClient = useQueryClient();
   const [recapOpen, setRecapOpen] = useState(false);
   const [recapRows, setRecapRows] = useState<AwayArrival[]>([]);
@@ -77,8 +80,8 @@ export function JournalReceptionToggles() {
 
   if (!facility) return null;
 
-  return (
-    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+  const controls = (
+    <>
       {hasAwayWindow && !autoAccept ? (
         <Button
           size="sm"
@@ -146,6 +149,29 @@ export function JournalReceptionToggles() {
           }}
         />
       </label>
+    </>
+  );
+
+  return (
+    <>
+      {compact ? (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className="shrink-0 gap-2 rounded-full font-semibold">
+              <span
+                aria-hidden
+                className={cn("h-2 w-2 rounded-full transition-colors duration-200", autoAccept ? "bg-emerald-500" : "bg-slate-300")}
+              />
+              Accueil {autoAccept ? "auto" : "manuel"}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="grid w-80 gap-2 rounded-xl p-2">
+            {controls}
+          </PopoverContent>
+        </Popover>
+      ) : (
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">{controls}</div>
+      )}
 
       <Dialog open={recapOpen} onOpenChange={setRecapOpen}>
         <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
@@ -201,6 +227,6 @@ export function JournalReceptionToggles() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

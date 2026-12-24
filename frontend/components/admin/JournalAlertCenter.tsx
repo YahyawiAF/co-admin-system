@@ -57,6 +57,7 @@ import { useStaffAccess } from "@/lib/staff-access";
 import { isSoundOn } from "@/lib/admin-alerts";
 import { playNotifySound } from "@/lib/visitor-notify";
 import { PayChargeDialog } from "@/components/admin/finance/FinanceExpensesTab";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
 export type JournalAlertItem = {
@@ -500,7 +501,7 @@ export function JournalAlertNavBell() {
 const URGENT_SHOWN = 3;
 
 /** Top of the Journal: everything late, red and first, with its action (owner, 16 Dec 2026). */
-export function JournalUrgentBlock() {
+export function JournalUrgentBlock({ onMore }: { /** Computers: open the Rappels panel for the other late items */ onMore: () => void }) {
   const { setOpen } = useJournalAlerts();
   const { alerts } = useJournalAlertData();
   const handleItem = useHandleAlertItem();
@@ -527,20 +528,21 @@ export function JournalUrgentBlock() {
   return (
     <section
       role="alert"
-      className="rounded-2xl bg-gradient-to-br from-rose-600 to-rose-700 p-3 text-white shadow-md animate-in fade-in-0 slide-in-from-top-1 duration-300 motion-reduce:animate-none sm:p-4"
+      className="rounded-2xl bg-gradient-to-br from-rose-600 to-rose-700 p-3 text-white shadow-md sm:flex sm:items-center sm:gap-3 sm:rounded-xl sm:py-1 sm:pl-3.5 sm:pr-1.5 animate-in fade-in-0 slide-in-from-top-1 duration-300 motion-reduce:animate-none"
     >
-      <p className="mb-2 flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider">
+      <p className="mb-2 flex items-center gap-2 text-xs sm:mb-0 sm:shrink-0 font-extrabold uppercase tracking-wider">
         <span className="h-2 w-2 animate-pulse rounded-full bg-white motion-reduce:animate-none" />
         Urgent · {late.length}
       </p>
-      <ul className="space-y-2">
-        {late.slice(0, URGENT_SHOWN).map((item) => (
-          <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-white/10 px-3 py-2">
+      {/* Computers: one line with the most urgent item, the rest behind « +N » */}
+      <ul className="space-y-2 sm:min-w-0 sm:flex-1">
+        {late.slice(0, URGENT_SHOWN).map((item, i) => (
+          <li key={item.id} className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-white/10 px-3 py-2 sm:flex-nowrap sm:bg-transparent sm:p-0", i > 0 && "sm:hidden")}>
             <span className="shrink-0 [&_svg]:h-5 [&_svg]:w-5 [&_svg]:text-white">
               <AlertIcon kind={item.kind} />
             </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-extrabold">{item.title}</p>
+            <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-2">
+              <p className="truncate font-extrabold sm:shrink-0 sm:text-sm">{item.title}</p>
               <p className="truncate text-xs opacity-90">{item.detail}</p>
             </div>
             <div className="flex gap-1.5 max-sm:w-full">
@@ -554,8 +556,13 @@ export function JournalUrgentBlock() {
           </li>
         ))}
       </ul>
+      {late.length > 1 ? (
+        <button type="button" onClick={onMore} className="h-9 shrink-0 rounded-full px-3 text-sm font-bold transition-colors duration-200 hover:bg-white/15 max-sm:hidden">
+          +{late.length - 1} autre{late.length > 2 ? "s" : ""}
+        </button>
+      ) : null}
       {late.length > URGENT_SHOWN ? (
-        <button type="button" onClick={() => setOpen(true)} className="mt-2 text-sm font-bold underline-offset-2 hover:underline">
+        <button type="button" onClick={() => setOpen(true)} className="mt-2 text-sm font-bold underline-offset-2 hover:underline sm:hidden">
           +{late.length - URGENT_SHOWN} autre{late.length - URGENT_SHOWN > 1 ? "s" : ""} en retard
         </button>
       ) : null}
@@ -680,7 +687,42 @@ function SnoozeDialog({ item, onClose }: { item: JournalAlertItem | null; onClos
 }
 
 /** Journal « Rappels » band: late bar, levels, tabs by type, one action per card. */
-export function JournalAlertStrip() {
+/** Journal, computers: the reminders behind one button, in a side panel. */
+export function JournalRappelsButton({ open, onOpenChange: setOpen }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { alerts } = useJournalAlertData();
+  const count = alerts.filter((a) => a.kind !== "stock_out").length;
+  if (!count && !open) return null;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex h-10 items-center gap-2 rounded-full bg-slate-700 pl-3.5 pr-1.5 text-sm font-extrabold text-white shadow-md transition-transform duration-200 animate-in fade-in-0 zoom-in-95 hover:-translate-y-0.5 motion-reduce:animate-none motion-reduce:transition-none max-sm:hidden"
+      >
+        <Bell className="h-4 w-4" />
+        Rappels
+        <span
+          key={count}
+          className="grid h-7 min-w-7 place-items-center rounded-full bg-white px-2 text-sm font-black tabular-nums text-slate-700 animate-in zoom-in-50 duration-300 motion-reduce:animate-none"
+        >
+          {count}
+        </span>
+      </button>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="right" className="flex w-full flex-col gap-4 overflow-y-auto p-5 data-[state=open]:duration-300 sm:max-w-xl">
+          <SheetTitle>Rappels · {count}</SheetTitle>
+          {count ? (
+            <JournalAlertStrip onLeave={() => setOpen(false)} />
+          ) : (
+            <p className="py-10 text-center text-sm font-semibold text-muted-foreground">Rien ici</p>
+          )}
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
+export function JournalAlertStrip({ onLeave }: { /** Called when an action leaves the list (side panel closes) */ onLeave?: () => void } = {}) {
   const { setOpen } = useJournalAlerts();
   const { alerts } = useJournalAlertData();
   const handleItem = useHandleAlertItem();
@@ -700,7 +742,11 @@ export function JournalAlertStrip() {
   );
   if (!clientAlerts.length) return null;
 
-  const act = (item: JournalAlertItem) => (item.bill ? setPaying(item.bill) : handleItem(item));
+  const act = (item: JournalAlertItem) => {
+    if (item.bill) return setPaying(item.bill);
+    onLeave?.();
+    handleItem(item);
+  };
   const inGroup = (id: string) =>
     id === "all"
       ? clientAlerts
@@ -749,13 +795,16 @@ export function JournalAlertStrip() {
               <span className="tabular-nums">{count(l.id)}</span>
             </button>
           ))}
-          <Button type="button" variant="ghost" size="sm" className="ml-auto h-8 gap-1 text-primary" onClick={() => setOpen(true)}>
+          <Button type="button" variant="ghost" size="sm" className="ml-auto h-8 gap-1 text-primary" onClick={() => {
+              onLeave?.();
+              setOpen(true);
+            }}>
             Tout voir
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
 
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+        <div className={cn("-mx-1 flex gap-1.5 px-1 pb-1", onLeave ? "flex-wrap" : "overflow-x-auto [scrollbar-width:none]")}>
           {tabs.map((g) => {
             const on = tab === g.id;
             const Icon = g.icon;

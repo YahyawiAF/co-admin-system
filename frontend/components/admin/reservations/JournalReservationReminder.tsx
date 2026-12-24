@@ -12,21 +12,10 @@ import type { BookingRequest } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { dt, initialsOf, labelsOf } from "./shared";
 
-/**
- * Journal, on a reservation day: "these places are reserved — mark them on the plan".
- * Accepted ahead of time, a reservation does not hold its places yet.
- */
-export function JournalReservationReminder({
-  date,
-  onShowSeat,
-}: {
-  date: Date;
-  onShowSeat?: (label: string, spaceId: string | null) => void;
-}) {
-  const queryClient = useQueryClient();
+/** The day's booking requests: accepted, still waiting, and accepted ones whose places are not marked yet. */
+export function useDayBookings(date: Date) {
   const dayIso = format(date, "yyyy-MM-dd");
   const past = isBefore(startOfDay(date), startOfDay(new Date()));
-
   const { data: rows = [] } = useQuery({
     queryKey: ["booking-requests", "day", dayIso],
     queryFn: () => bookingRequestsApi.list(undefined, dayIso),
@@ -34,7 +23,31 @@ export function JournalReservationReminder({
     refetchInterval: 30_000,
   });
   const accepted = rows.filter((r) => r.status === "APPROVED");
-  const waiting = rows.filter((r) => r.status === "PENDING").length;
+  return {
+    dayIso,
+    past,
+    accepted,
+    waiting: rows.filter((r) => r.status === "PENDING").length,
+    todo: accepted.filter((r) => !r.seatsHeld).length,
+  };
+}
+
+/**
+ * Journal, on a reservation day: "these places are reserved — mark them on the plan".
+ * Accepted ahead of time, a reservation does not hold its places yet.
+ */
+export function JournalReservationReminder({
+  date,
+  onShowSeat,
+  stacked = false,
+}: {
+  date: Date;
+  /** One column, for a side panel */
+  stacked?: boolean;
+  onShowSeat?: (label: string, spaceId: string | null) => void;
+}) {
+  const queryClient = useQueryClient();
+  const { dayIso, past, accepted, waiting, todo } = useDayBookings(date);
 
   const hold = useMutation({
     mutationFn: (id: string) => bookingRequestsApi.holdSeats(id),
@@ -49,7 +62,6 @@ export function JournalReservationReminder({
   });
 
   if (past || (!accepted.length && !waiting)) return null;
-  const todo = accepted.filter((r) => !r.seatsHeld).length;
 
   return (
     <section
@@ -90,7 +102,7 @@ export function JournalReservationReminder({
       </div>
 
       {accepted.length ? (
-        <div className="mt-2.5 grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
+        <div className={cn("mt-2.5 grid gap-2", !stacked && "md:grid-cols-2 2xl:grid-cols-3")}>
           {accepted.map((r, i) => (
             <ReminderRow
               key={r.id}
