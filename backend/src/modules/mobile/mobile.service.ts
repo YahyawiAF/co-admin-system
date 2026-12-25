@@ -4462,6 +4462,15 @@ export class MobileService {
     return request;
   }
 
+  /** Two people deciding at the same moment: only the first one gets through. */
+  private async claimVisitRequest(id: string, status: VisitRequestStatus) {
+    const { count } = await this.prisma.visitRequest.updateMany({
+      where: { id, status: VisitRequestStatus.PENDING },
+      data: { status },
+    });
+    if (!count) throw new ConflictException('Request already resolved');
+  }
+
   async approveVisitRequest(
     id: string,
     seatLabel?: string,
@@ -4552,61 +4561,71 @@ export class MobileService {
         (await this.resolveSeatRow(assignedLabel))?.spaceId || undefined;
     }
 
+    await this.claimVisitRequest(id, VisitRequestStatus.APPROVED);
     let result: unknown;
-    if (request.type === VisitRequestType.DAY) {
-      result = await this.startDaySession({
-        memberId: request.memberId,
-        priceId: request.priceId,
-        // Snapshot only — seat/space booking happens below in approveVisitRequest.
-        // Without reserveKind: 'none', spaceId alone books the whole space
-        // (often "salle de réunion") for every forfait.
-        spaceId: assignedSpaceId,
-        reserveKind: 'none',
-        bundleIds: request.bundleAnswered ? request.bundleIds : undefined,
-      });
-    } else {
-      result = await this.startSubscription({
-        memberId: request.memberId,
-        priceId: request.priceId,
-        isPayed: true,
-        reservedSeatLabel: wantsDedicatedSeat
-          ? assignedLabel || undefined
-          : undefined,
-        reservedSeatSpaceId: wantsDedicatedSeat
-          ? assignedSpaceId
-          : undefined,
-      });
-    }
-
-    if (occupyWhole && assignedSpaceId) {
-      await this.bookSeatsForMemberByKind(request.memberId, {
-        spaceId: assignedSpaceId,
-      });
-    } else if (assignedLabel && !this.isOpenSpaceDay(request.price)) {
-      const activeSub = await this.getActiveSubscription(request.memberId);
-      const memberKind = activeSub?.price
-        ? this.subscriptionKind(activeSub.price)
-        : requestKind;
-      if (
-        request.type === VisitRequestType.DAY &&
-        this.isPeriodKind(memberKind)
-      ) {
-        // Keep permanent dedicated desk, but drop leftover room/day seats
-        // so reservation→forfait does not leave the member’s name everywhere.
-        await this.prisma.seatBooking.deleteMany({
-          where: {
-            memberId: request.memberId,
-            isBooked: true,
-            eventKey: 'collabora-hub',
-            isPermanent: false,
-          },
+    try {
+      if (request.type === VisitRequestType.DAY) {
+        result = await this.startDaySession({
+          memberId: request.memberId,
+          priceId: request.priceId,
+          // Snapshot only — seat/space booking happens below in approveVisitRequest.
+          // Without reserveKind: 'none', spaceId alone books the whole space
+          // (often "salle de réunion") for every forfait.
+          spaceId: assignedSpaceId,
+          reserveKind: 'none',
+          bundleIds: request.bundleAnswered ? request.bundleIds : undefined,
         });
       } else {
-        await this.bookSeatForMember(request.memberId, assignedLabel, {
-          permanent: wantsDedicatedSeat,
-          spaceId: assignedSpaceId,
+        result = await this.startSubscription({
+          memberId: request.memberId,
+          priceId: request.priceId,
+          isPayed: true,
+          reservedSeatLabel: wantsDedicatedSeat
+            ? assignedLabel || undefined
+            : undefined,
+          reservedSeatSpaceId: wantsDedicatedSeat
+            ? assignedSpaceId
+            : undefined,
         });
       }
+
+      if (occupyWhole && assignedSpaceId) {
+        await this.bookSeatsForMemberByKind(request.memberId, {
+          spaceId: assignedSpaceId,
+        });
+      } else if (assignedLabel && !this.isOpenSpaceDay(request.price)) {
+        const activeSub = await this.getActiveSubscription(request.memberId);
+        const memberKind = activeSub?.price
+          ? this.subscriptionKind(activeSub.price)
+          : requestKind;
+        if (
+          request.type === VisitRequestType.DAY &&
+          this.isPeriodKind(memberKind)
+        ) {
+          // Keep permanent dedicated desk, but drop leftover room/day seats
+          // so reservation→forfait does not leave the member’s name everywhere.
+          await this.prisma.seatBooking.deleteMany({
+            where: {
+              memberId: request.memberId,
+              isBooked: true,
+              eventKey: 'collabora-hub',
+              isPermanent: false,
+            },
+          });
+        } else {
+          await this.bookSeatForMember(request.memberId, assignedLabel, {
+            permanent: wantsDedicatedSeat,
+            spaceId: assignedSpaceId,
+          });
+        }
+      }
+    } catch (e) {
+      // Not accepted after all: reception can try again
+      await this.prisma.visitRequest.updateMany({
+        where: { id, status: VisitRequestStatus.APPROVED },
+        data: { status: VisitRequestStatus.PENDING },
+      });
+      throw e;
     }
 
     const updated = await this.prisma.visitRequest.update({
@@ -4720,11 +4739,8 @@ export class MobileService {
       throw new ConflictException('Request already resolved');
     }
 
-    const updated = await this.prisma.visitRequest.update({
-      where: { id },
-      data: { status: VisitRequestStatus.REJECTED },
-      include: { member: true, price: true },
-    });
+    await this.claimVisitRequest(id, VisitRequestStatus.REJECTED);
+    const updated = await this.getVisitRequest(id);
 
     this.eventsGateway.sendVisitRequestResolved({
       id: updated.id,
@@ -4752,11 +4768,8 @@ export class MobileService {
       throw new ConflictException('Request already resolved');
     }
 
-    const updated = await this.prisma.visitRequest.update({
-      where: { id },
-      data: { status: VisitRequestStatus.REJECTED },
-      include: { member: true, price: true },
-    });
+    await this.claimVisitRequest(id, VisitRequestStatus.REJECTED);
+    const updated = await this.getVisitRequest(id);
 
     this.eventsGateway.sendVisitRequestResolved({
       id: updated.id,
@@ -6980,28 +6993,35 @@ export class MobileService {
       day: '2-digit',
       month: '2-digit',
     });
-    const ledger = fee
-      ? await this.prisma.memberLedger.create({
-          data: {
-            memberId: row.memberId,
-            kind: LedgerKind.CREDIT,
-            amount: fee,
-            note: `Réservation annulée du ${day} · frais`,
-            source: BOOKING_CANCEL_SOURCE,
-          },
-        })
-      : null;
-    const updated = await this.prisma.bookingRequest.update({
-      where: { id: row.id },
-      data: {
-        status: VisitRequestStatus.REJECTED,
-        cancelledAt: new Date(),
-        cancelledBy: by,
-        cancelFee: fee || null,
-        feeLedgerId: ledger?.id ?? null,
-        journalId: wasApproved ? null : row.journalId,
-      },
-      include: { member: true },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Same status as read above, or someone else decided first: one fee, not two
+      const { count } = await tx.bookingRequest.updateMany({
+        where: { id: row.id, status: row.status },
+        data: { status: VisitRequestStatus.REJECTED },
+      });
+      if (!count) throw new ConflictException('Déjà traitée');
+      const ledger = fee
+        ? await tx.memberLedger.create({
+            data: {
+              memberId: row.memberId,
+              kind: LedgerKind.CREDIT,
+              amount: fee,
+              note: `Réservation annulée du ${day} · frais`,
+              source: BOOKING_CANCEL_SOURCE,
+            },
+          })
+        : null;
+      return tx.bookingRequest.update({
+        where: { id: row.id },
+        data: {
+          cancelledAt: new Date(),
+          cancelledBy: by,
+          cancelFee: fee || null,
+          feeLedgerId: ledger?.id ?? null,
+          journalId: wasApproved ? null : row.journalId,
+        },
+        include: { member: true },
+      });
     });
     this.eventsGateway.sendBookingRequestResolved({
       id: updated.id,
@@ -7107,54 +7127,74 @@ export class MobileService {
       },
       orderBy: { createdAt: 'asc' },
     });
-    const journal = price
-      ? await this.prisma.journal.create({
-          data: {
-            memberID: row.memberId,
-            priceId: price.id,
-            registredTime: row.startAt,
-            leaveTime: row.endAt,
-            isPayed: false,
-            isReservation: true,
-            payedAmount: price.price,
-            serviceName: price.name,
-            listPrice: price.price,
-            spaceId: row.spaceId || row.seatSpaceId || price.spaceId || null,
-            spaceName: null,
-          },
-        })
-      : null;
-    if (journal?.spaceId) {
-      await this.attachSpaceSnapshotToJournal(journal.id, journal.spaceId);
-    }
-    const today = startOfDay(new Date());
-    if (row.date.getTime() <= today.getTime()) {
-      if (row.kind === BookingRequestKind.ROOM && row.spaceId) {
-        await this.bookSeatsForMemberByKind(row.memberId, {
-          spaceId: row.spaceId,
-        });
-      } else {
-        const labels = row.seatLabels?.length
-          ? row.seatLabels
-          : row.seatLabel
-            ? [row.seatLabel]
-            : [];
-        for (const [i, label] of labels.entries()) {
-          await this.bookSeatForMember(row.memberId, label, {
-            spaceId: row.seatSpaceId || undefined,
-            keepExisting: i > 0,
+    const journalSpaceId = row.spaceId || row.seatSpaceId || price?.spaceId || null;
+    // Two people accepting at the same moment: one wins, one visit
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.bookingRequest.updateMany({
+        where: { id, status: VisitRequestStatus.PENDING },
+        data: { status: VisitRequestStatus.APPROVED },
+      });
+      if (!count) throw new ConflictException('Déjà traitée');
+      const journal = price
+        ? await tx.journal.create({
+            data: {
+              memberID: row.memberId,
+              priceId: price.id,
+              registredTime: row.startAt,
+              leaveTime: row.endAt,
+              isPayed: false,
+              isReservation: true,
+              payedAmount: price.price,
+              serviceName: price.name,
+              listPrice: price.price,
+              spaceId: journalSpaceId,
+              spaceName: null,
+            },
+          })
+        : null;
+      return tx.bookingRequest.update({
+        where: { id },
+        data: { journalId: journal?.id || null },
+        include: { member: true },
+      });
+    });
+    try {
+      if (updated.journalId && journalSpaceId) {
+        await this.attachSpaceSnapshotToJournal(updated.journalId, journalSpaceId);
+      }
+      const today = startOfDay(new Date());
+      if (row.date.getTime() <= today.getTime()) {
+        if (row.kind === BookingRequestKind.ROOM && row.spaceId) {
+          await this.bookSeatsForMemberByKind(row.memberId, {
+            spaceId: row.spaceId,
           });
+        } else {
+          const labels = row.seatLabels?.length
+            ? row.seatLabels
+            : row.seatLabel
+              ? [row.seatLabel]
+              : [];
+          for (const [i, label] of labels.entries()) {
+            await this.bookSeatForMember(row.memberId, label, {
+              spaceId: row.seatSpaceId || undefined,
+              keepExisting: i > 0,
+            });
+          }
         }
       }
+    } catch (e) {
+      // Seat taken meanwhile: back to « en attente », without its visit
+      await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.bookingRequest.updateMany({
+          where: { id, status: VisitRequestStatus.APPROVED },
+          data: { status: VisitRequestStatus.PENDING, journalId: null },
+        });
+        if (count && updated.journalId) {
+          await tx.journal.deleteMany({ where: { id: updated.journalId, isPayed: false } });
+        }
+      });
+      throw e;
     }
-    const updated = await this.prisma.bookingRequest.update({
-      where: { id },
-      data: {
-        status: VisitRequestStatus.APPROVED,
-        journalId: journal?.id || null,
-      },
-      include: { member: true },
-    });
     this.eventsGateway.sendBookingRequestResolved({
       id: updated.id,
       status: updated.status,
@@ -7331,11 +7371,12 @@ export class MobileService {
     if (row.status !== VisitRequestStatus.PENDING) {
       throw new ConflictException('Déjà traitée');
     }
-    const updated = await this.prisma.bookingRequest.update({
-      where: { id },
+    const { count } = await this.prisma.bookingRequest.updateMany({
+      where: { id, status: VisitRequestStatus.PENDING },
       data: { status: VisitRequestStatus.REJECTED },
-      include: { member: true },
     });
+    if (!count) throw new ConflictException('Déjà traitée');
+    const updated = { ...row, status: VisitRequestStatus.REJECTED };
     this.eventsGateway.sendBookingRequestResolved({
       id: updated.id,
       status: updated.status,
