@@ -98,7 +98,7 @@ export function NewClientPopup() {
   const stack = (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-3"
+      className="pointer-events-none fixed bottom-4 right-4 max-sm:bottom-28 z-[70] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-3"
     >
       {cards.map((c) => (
         <aside

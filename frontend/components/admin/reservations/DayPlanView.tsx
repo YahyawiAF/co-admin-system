@@ -4,13 +4,17 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { addDays, format, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
-import { DoorOpen } from "lucide-react";
+import { ChevronLeft, ChevronRight, DoorOpen, Map as MapIcon } from "lucide-react";
 import { ChairMap, type SeatInfo } from "@/components/visitor/reserve/ChairMap";
 import { bookingRequestsApi } from "@/lib/api/resources";
 import type { BookingRequest, Space } from "@/lib/types";
+import { PhoneScreen } from "@/components/admin/PhoneScreen";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "./DemandesView";
 import { ABONNE_COLOR, BOOKING_COLORS, PART_LABEL, dt, initialsOf, labelsOf, partOf, spaceOfBooking, type DayPart } from "./shared";
+
+const ARROW = "grid h-11 w-11 place-items-center rounded-full transition-[background-color,opacity] duration-150 active:bg-muted disabled:opacity-30";
 
 type SlotFilter = "all" | DayPart;
 
@@ -37,6 +41,8 @@ export function DayPlanView({
   const [dayIso, setDayIso] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [slot, setSlot] = useState<SlotFilter>("all");
   const [focusId, setFocusId] = useState<string | null>(null);
+  const phone = useIsPhone();
+  const [mapOpen, setMapOpen] = useState(false);
 
   const { data: dayRows = [], isLoading } = useQuery({
     queryKey: ["booking-requests", "day", dayIso],
@@ -100,9 +106,156 @@ export function DayPlanView({
     .map((p) => ({ part: p, items: list.filter((r) => partOf(r) === p) }))
     .filter((g) => g.items.length);
 
+  const legend = (
+          <div className="flex flex-wrap gap-3 border-t pt-2 text-[11px] font-semibold text-muted-foreground">
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded bg-indigo-600" />
+              Acceptée
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded" style={{ background: ABONNE_COLOR }} />
+              Abonné (place fixe)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded bg-white shadow-[inset_0_0_0_2px_#4f46e5]" />
+              En attente
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded bg-white shadow-[inset_0_0_0_2px_#059669]" />
+              Libre
+            </span>
+          </div>
+  );
+  const seatMaps = (
+    <>
+          {maps.map(({ space, seatInfo, owner, used, total }) => {
+            const focusLabel = focus && labelsOf(focus).find((l) => owner[l]?.id === focus.id);
+            return (
+              <section key={space.id} className="v-rise rounded-2xl border bg-card p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-sm font-extrabold">{space.name}</p>
+                  <span className="text-xs font-bold text-muted-foreground">
+                    {used}/{total} places prises
+                  </span>
+                </div>
+                <ChairMap
+                  space={space}
+                  seatInfo={seatInfo}
+                  onSeat={(label) => setFocusId(owner[label] && owner[label].id !== focusId ? owner[label].id : null)}
+                  focus={focusLabel || null}
+                  tip={focus && focusLabel ? tipOf(focus, focusLabel) : undefined}
+                  height={phone ? 360 : 520}
+                />
+              </section>
+            );
+          })}
+    </>
+  );
+  const pickDay = (iso: string) => {
+    setDayIso(iso);
+    setFocusId(null);
+  };
+  // Phones: 7 days fit the width, the arrows change the week
+  const dayAt = Math.max(0, days.findIndex((d) => format(d, "yyyy-MM-dd") === dayIso));
+  const weekAt = Math.floor(dayAt / 7) * 7;
+  const goWeek = (step: 1 | -1) => {
+    const to = days[Math.min(days.length - 1, dayAt + step * 7)];
+    if (to) pickDay(format(to, "yyyy-MM-dd"));
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="space-y-3 sm:hidden">
+        <div className="flex items-center">
+          <button type="button" aria-label="Semaine précédente" disabled={weekAt === 0} onClick={() => goWeek(-1)} className={ARROW}>
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <p className="flex-1 text-center font-bold first-letter:uppercase">
+            {format(days[dayAt], "EEEE d MMMM", { locale: fr })}
+          </p>
+          <button
+            type="button"
+            aria-label="Semaine suivante"
+            disabled={weekAt + 7 >= days.length}
+            onClick={() => goWeek(1)}
+            className={ARROW}
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+        <div key={weekAt} className="v-rise grid grid-cols-7 gap-1">
+          {days.slice(weekAt, weekAt + 7).map((d) => {
+            const iso = format(d, "yyyy-MM-dd");
+            const on = iso === dayIso;
+            return (
+              <button
+                key={iso}
+                type="button"
+                aria-pressed={on}
+                aria-label={format(d, "EEEE d MMMM", { locale: fr })}
+                onClick={() => pickDay(iso)}
+                className={cn(
+                  "flex h-[62px] flex-col items-center justify-center rounded-2xl transition-[background-color,color] duration-200 motion-reduce:transition-none",
+                  on ? "bg-indigo-600 text-white" : "text-foreground"
+                )}
+              >
+                <span className={cn("text-xs font-bold capitalize", !on && "text-muted-foreground")}>
+                  {format(d, "EEE", { locale: fr }).replace(".", "")}
+                </span>
+                <span className="text-lg font-black leading-tight">{format(d, "d")}</span>
+                <span className={cn("h-[5px] w-[5px] rounded-full", markedDays.has(iso) ? "bg-amber-500" : "bg-transparent")} />
+              </button>
+            );
+          })}
+        </div>
+        <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-muted">
+          {(
+            [
+              ["all", "Tout"],
+              ["am", "Matin"],
+              ["pm", "Après-m."],
+              ["day", "Journée"],
+            ] as [SlotFilter, string][]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={slot === id}
+              onClick={() => {
+                setSlot(id);
+                setFocusId(null);
+              }}
+              className={cn(
+                "h-10 rounded-xl text-sm font-bold transition-[background-color,color,box-shadow] duration-200 motion-reduce:transition-none",
+                slot === id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => setMapOpen(true)}
+          className="flex h-[50px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 font-extrabold text-white shadow-md shadow-indigo-600/30 transition-transform duration-150 active:scale-[0.98]"
+        >
+          <MapIcon className="h-5 w-5" />
+          Voir les places
+        </button>
+        {list.length ? (
+          <p className="px-0.5 text-[13px] font-semibold text-muted-foreground">
+            {places} place{places > 1 ? "s" : ""} · {list.length} réservation{list.length > 1 ? "s" : ""} · {dt(fees)} à encaisser
+          </p>
+        ) : null}
+      </div>
+      <PhoneScreen open={mapOpen} onOpenChange={setMapOpen} title={`Places · ${format(days[dayAt], "EEE d MMM", { locale: fr })}`}>
+        <div className="space-y-4">
+          {maps.length ? seatMaps : <p className="py-10 text-center text-sm text-muted-foreground">Aucun plan avec des places.</p>}
+          {legend}
+        </div>
+      </PhoneScreen>
+
+      <div className="flex flex-wrap items-center gap-3 max-sm:hidden">
         <div className="-m-1 flex max-w-full gap-1.5 overflow-x-auto p-1">
           {days.map((d) => {
             const iso = format(d, "yyyy-MM-dd");
@@ -167,36 +320,16 @@ export function DayPlanView({
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className={cn("grid gap-4", maps.length > 1 && "lg:grid-cols-2")}>
+        <div className={cn("grid gap-4 max-sm:hidden", maps.length > 1 && "lg:grid-cols-2")}>
           {maps.length === 0 ? (
             <p className="rounded-2xl border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
               Aucun plan avec des places. Dessinez les tables dans Établissement → Espaces &amp; tables.
             </p>
           ) : null}
-          {maps.map(({ space, seatInfo, owner, used, total }) => {
-            const focusLabel = focus && labelsOf(focus).find((l) => owner[l]?.id === focus.id);
-            return (
-              <section key={space.id} className="v-rise rounded-2xl border bg-card p-3">
-                <div className="mb-2 flex items-center justify-between">
-                  <p className="text-sm font-extrabold">{space.name}</p>
-                  <span className="text-xs font-bold text-muted-foreground">
-                    {used}/{total} places prises
-                  </span>
-                </div>
-                <ChairMap
-                  space={space}
-                  seatInfo={seatInfo}
-                  onSeat={(label) => setFocusId(owner[label] && owner[label].id !== focusId ? owner[label].id : null)}
-                  focus={focusLabel || null}
-                  tip={focus && focusLabel ? tipOf(focus, focusLabel) : undefined}
-                  height={520}
-                />
-              </section>
-            );
-          })}
+          {seatMaps}
         </div>
 
-        <section className="space-y-3 rounded-2xl border bg-card p-3 xl:max-h-[640px] xl:overflow-y-auto">
+        <section className="space-y-3 rounded-2xl border bg-card p-3 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 xl:max-h-[640px] xl:overflow-y-auto">
           {isLoading ? <p className="py-6 text-center text-sm text-muted-foreground">Chargement…</p> : null}
           {!isLoading && !list.length ? (
             <p className="py-10 text-center text-sm text-muted-foreground">Aucune réservation sur ce créneau</p>
@@ -217,7 +350,7 @@ export function DayPlanView({
                       type="button"
                       onClick={() => setFocusId(on ? null : r.id)}
                       className={cn(
-                        "flex w-full gap-2.5 rounded-xl p-2 text-left transition-[background-color,box-shadow] duration-200 motion-reduce:transition-none",
+                        "flex w-full gap-2.5 rounded-xl p-2 text-left max-sm:rounded-[20px] max-sm:bg-card max-sm:p-3 max-sm:shadow-sm max-sm:ring-0 transition-[background-color,box-shadow] duration-200 motion-reduce:transition-none",
                         on ? "bg-muted ring-2 ring-foreground" : "ring-1 ring-border hover:bg-muted/50"
                       )}
                     >
@@ -249,24 +382,7 @@ export function DayPlanView({
               </div>
             </div>
           ))}
-          <div className="flex flex-wrap gap-3 border-t pt-2 text-[11px] font-semibold text-muted-foreground">
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded bg-indigo-600" />
-              Acceptée
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded" style={{ background: ABONNE_COLOR }} />
-              Abonné (place fixe)
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded bg-white shadow-[inset_0_0_0_2px_#4f46e5]" />
-              En attente
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded bg-white shadow-[inset_0_0_0_2px_#059669]" />
-              Libre
-            </span>
-          </div>
+          <div className="max-sm:hidden">{legend}</div>
         </section>
       </div>
     </div>

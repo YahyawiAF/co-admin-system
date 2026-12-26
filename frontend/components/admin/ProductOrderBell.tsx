@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Coffee, Check, X } from "lucide-react";
 import { toast } from "sonner";
+import { useOpenRequest } from "@/lib/use-open-request";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -24,7 +25,7 @@ import { queryKeys } from "@/lib/query-client";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import type { ProductOrder } from "@/lib/types";
 
-export function ProductOrderBell() {
+export function ProductOrderBell({ openRequest = 0 }: { openRequest?: number }) {
   const queryClient = useQueryClient();
   const { socket } = useRealtime();
   const [current, setCurrent] = useState<ProductOrder | null>(null);
@@ -123,16 +124,19 @@ export function ProductOrderBell() {
     ? pending.find((p) => p.id === current.id) || current
     : null;
 
+  const openFirst = () => {
+    if (pending[0]) setCurrent(pending[0]);
+    else toast.message("Aucune commande en attente");
+  };
+  useOpenRequest(openRequest, openFirst);
+
   return (
     <>
       <Button
         variant="ghost"
         size="icon"
         className="relative"
-        onClick={() => {
-          if (pending[0]) setCurrent(pending[0]);
-          else toast.message("Aucune commande en attente");
-        }}
+        onClick={openFirst}
       >
         <Coffee className="h-5 w-5" />
         {pending.length > 0 ? (

@@ -559,3 +559,11 @@
 @media (prefers-reduced-motion: reduce) {
   .admin-alerts-dot { animation: none; }
 }
+
+/* Admin on phones: moves like an app, no web scrollbar */
+@media (max-width: 639px) {
+  html:has(.admin-shell),
+  html:has(.admin-shell) * { scrollbar-width: none; }
+  html:has(.admin-shell)::-webkit-scrollbar,
+  html:has(.admin-shell) *::-webkit-scrollbar { display: none; }
+}

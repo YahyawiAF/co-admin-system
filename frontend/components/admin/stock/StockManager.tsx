@@ -210,7 +210,7 @@ export function StockManager({
 /** Sticky bar at the bottom of the inventory and restock screens */
 function ActionBar({ children }: { children: React.ReactNode }) {
   return (
-    <div className="sticky bottom-4 z-10 flex animate-in flex-wrap items-center gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-xl fade-in-0 slide-in-from-bottom-2 duration-300 motion-reduce:animate-none dark:bg-slate-800">
+    <div className="sticky bottom-4 z-10 max-sm:bottom-28 flex animate-in flex-wrap items-center gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-xl fade-in-0 slide-in-from-bottom-2 duration-300 motion-reduce:animate-none dark:bg-slate-800">
       {children}
     </div>
   );

@@ -239,7 +239,7 @@ export function VentesTab({
       </section>
 
       {selRows.length ? (
-        <div className="sticky bottom-3 z-10 flex animate-in fade-in-0 slide-in-from-bottom-2 flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2.5 text-white shadow-xl duration-200 motion-reduce:animate-none">
+        <div className="sticky bottom-3 z-10 max-sm:bottom-28 flex animate-in fade-in-0 slide-in-from-bottom-2 flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2.5 text-white shadow-xl duration-200 motion-reduce:animate-none">
           <b>
             {selRows.length} vente{selRows.length > 1 ? "s" : ""} cochée{selRows.length > 1 ? "s" : ""}
           </b>

@@ -1498,7 +1498,7 @@ function RelancesBoard({
         role="region"
         aria-label="Action groupée"
         className={cn(
-          "fixed bottom-4 left-1/2 z-40 flex max-w-[calc(100%-2rem)] -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-2xl bg-foreground px-3 py-2.5 text-background shadow-xl transition-[transform,opacity] duration-300 motion-reduce:transition-none",
+          "fixed bottom-4 left-1/2 z-40 max-sm:bottom-28 flex max-w-[calc(100%-2rem)] -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-2xl bg-foreground px-3 py-2.5 text-background shadow-xl transition-[transform,opacity] duration-300 motion-reduce:transition-none",
           selected.size ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-24 opacity-0",
         )}
       >

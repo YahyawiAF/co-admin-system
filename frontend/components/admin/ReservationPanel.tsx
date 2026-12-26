@@ -19,6 +19,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useOpenRequest } from "@/lib/use-open-request";
 import { cn } from "@/lib/utils";
 import {
   facilityApi,
@@ -47,9 +48,10 @@ import { Badge } from "@/components/ui/badge";
 type Props = {
   journalDate: Date;
   onDone?: () => void;
+  openRequest?: number;
 };
 
-export function ReservationPanel({ journalDate, onDone }: Props) {
+export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -279,14 +281,17 @@ export function ReservationPanel({ journalDate, onDone }: Props) {
   const canSubmit =
     (mode === "existing" ? !!member : !!newPhone) && !!selectedPack;
 
+  const toggle = (v: boolean) => {
+    setOpen(v);
+    if (v) setReservationDate(defaultDate);
+    else reset();
+  };
+  useOpenRequest(openRequest, () => toggle(true));
+
   return (
     <Dialog
       open={open}
-      onOpenChange={(v) => {
-        setOpen(v);
-        if (v) setReservationDate(defaultDate);
-        if (!v) reset();
-      }}
+      onOpenChange={toggle}
     >
       <DialogTrigger asChild>
         <Button variant="outline" size="lg">

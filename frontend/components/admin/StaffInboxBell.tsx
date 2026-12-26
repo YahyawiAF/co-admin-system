@@ -19,11 +19,12 @@ import { VisitorAvatar } from "@/components/visitor/MobileHeader";
 import { mobileApi } from "@/lib/api/resources";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import type { StaffMessage } from "@/lib/types";
+import { useOpenRequest } from "@/lib/use-open-request";
 import { cn } from "@/lib/utils";
 import { format, isToday } from "date-fns";
 import { fr } from "date-fns/locale";
 
-export function StaffInboxBell() {
+export function StaffInboxBell({ openRequest = 0 }: { openRequest?: number }) {
   const queryClient = useQueryClient();
   const { socket } = useRealtime();
   const [open, setOpen] = useState(false);
@@ -100,6 +101,14 @@ export function StaffInboxBell() {
 
   const name = (m: StaffMessage) => m.memberName || "Visiteur";
 
+  const openInbox = () => {
+    // Computer: first conversation open beside the list. Phone: the list first.
+    setSearch("");
+    setActive(window.matchMedia("(min-width: 768px)").matches ? inbox[0] || null : null);
+    setOpen(true);
+  };
+  useOpenRequest(openRequest, openInbox);
+
   return (
     <>
       <Button
@@ -108,12 +117,7 @@ export function StaffInboxBell() {
         className="relative"
         title="Messages"
         aria-label="Messages"
-        onClick={() => {
-          // Computer: first conversation open beside the list. Phone: the list first.
-          setSearch("");
-          setActive(window.matchMedia("(min-width: 768px)").matches ? inbox[0] || null : null);
-          setOpen(true);
-        }}
+        onClick={openInbox}
       >
         <MessageSquare className="h-5 w-5" />
         {unreadCount ? (

@@ -5,6 +5,7 @@ import { Volume2, VolumeX } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { toast } from "sonner";
+import { useOpenRequest } from "@/lib/use-open-request";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -44,10 +45,14 @@ type OrderPayload = {
 export function AdminAlerts({
   journal,
   reservations,
+  openRequest = 0,
 }: {
   journal: boolean;
   reservations: boolean;
+  openRequest?: number;
 }) {
+  const [open, setOpen] = useState(false);
+  useOpenRequest(openRequest, () => setOpen(true));
   const { socket } = useRealtime();
   const { organizationId } = useAdminOrg();
   const [pushOn, setPushOn] = useState(false);
@@ -163,7 +168,7 @@ export function AdminAlerts({
   const active = pushOn || soundOn;
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"

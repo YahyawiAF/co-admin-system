@@ -1603,7 +1603,7 @@ function AbonnementsInner() {
             </PopoverContent>
           </Popover>
 
-          <div className="flex h-9 items-center gap-1 rounded-md border bg-background px-1.5">
+          <div className="flex h-9 items-center gap-1 rounded-md border bg-background px-1.5 max-sm:h-auto max-sm:w-full max-sm:flex-wrap max-sm:py-1.5">
             <CalendarDays className="ml-1 h-4 w-4 text-muted-foreground" />
             <div className="flex rounded-md bg-muted p-0.5" role="radiogroup" aria-label="Date filtrée">
               {DATE_FIELDS.map((f) => (
@@ -1629,7 +1629,7 @@ function AbonnementsInner() {
               value={dateFrom}
               max={dateTo || undefined}
               onChange={(e) => setRange(e.target.value, dateTo)}
-              className="h-7 w-36 border-0 px-1.5 text-xs shadow-none focus-visible:ring-1"
+              className="h-7 w-36 border-0 px-1.5 text-xs shadow-none focus-visible:ring-1 max-sm:h-10 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
               aria-label="Du"
             />
             <span className="text-xs text-muted-foreground">→</span>
@@ -1638,7 +1638,7 @@ function AbonnementsInner() {
               value={dateTo}
               min={dateFrom || undefined}
               onChange={(e) => setRange(dateFrom, e.target.value)}
-              className="h-7 w-36 border-0 px-1.5 text-xs shadow-none focus-visible:ring-1"
+              className="h-7 w-36 border-0 px-1.5 text-xs shadow-none focus-visible:ring-1 max-sm:h-10 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
               aria-label="Au"
             />
             {dateFrom || dateTo ? (

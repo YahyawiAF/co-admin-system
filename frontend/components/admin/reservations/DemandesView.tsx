@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { format } from "date-fns";
+import { format, formatDistanceToNow } from "date-fns";
 import { fr } from "date-fns/locale";
-import { AlertTriangle, ArrowLeftRight, Ban, Check, CheckCircle2, DoorOpen, Phone, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Ban, Check, CheckCircle2, ChevronRight, DoorOpen, Phone, Trash2, X } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,10 +23,15 @@ import { ChairMap, type SeatInfo } from "@/components/visitor/reserve/ChairMap";
 import { TablePhoto } from "@/components/visitor/reserve/TablePhoto";
 import { bookingRequestsApi } from "@/lib/api/resources";
 import type { BookingRequest, Space } from "@/lib/types";
+import { PhoneScreen } from "@/components/admin/PhoneScreen";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { ABONNE_COLOR, dt, initialsOf, labelsOf, overlaps, seatSpacesOf, spaceOfBooking, tableOfLabel } from "./shared";
 
 type Status = BookingRequest["status"];
+
+/** Cards shown at once on phones */
+const PAGE = 20;
 
 const STATUS: Record<Status, { label: string; cls: string }> = {
   PENDING: { label: "En attente", cls: "bg-amber-100 text-amber-900" },
@@ -97,10 +102,125 @@ export function DemandesView({
   const rows = lists[filter];
   const selected = rows.find((r) => r.id === selectedId) ?? rows[0] ?? null;
 
+  // Phones: cards, and the request opens full screen over them
+  const phone = useIsPhone();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
+  const opened = rows.find((r) => r.id === openId) ?? null;
+
   // A processed request leaves the list: follow it to the next one
   useEffect(() => {
     if (selectedId && !rows.some((r) => r.id === selectedId)) setSelectedId(rows[0]?.id ?? null);
   }, [rows, selectedId]);
+
+  if (phone) {
+    return (
+      <div>
+        <div className="mb-3 grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-muted">
+          {(["PENDING", "APPROVED", "REJECTED"] as Status[]).map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={filter === s}
+              onClick={() => {
+                setFilter(s);
+                setShown(PAGE);
+              }}
+              className={cn(
+                "flex h-10 items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-[background-color,color,box-shadow] duration-200 motion-reduce:transition-none",
+                filter === s ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
+              )}
+            >
+              {s === "PENDING" ? "En attente" : s === "APPROVED" ? "Acceptées" : "Refusées"}
+              {s === "PENDING" && lists.PENDING.length ? (
+                <span className="rounded-full bg-rose-600 px-1.5 text-xs font-extrabold text-white">{lists.PENDING.length}</span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+        {!rows.length ? <p className="py-14 text-center text-muted-foreground">Aucune demande</p> : null}
+        <div key={filter} className="space-y-3">
+          {rows.slice(0, shown).map((r, i) => (
+            <article key={r.id} className="v-rise rounded-[22px] bg-card p-3.5 shadow-sm" style={{ animationDelay: `${Math.min(i, 8) * 35}ms` }}>
+              <button type="button" onClick={() => setOpenId(r.id)} className="block w-full text-left">
+                <span className="flex items-center gap-3">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-indigo-100 font-extrabold text-indigo-800">
+                    {initialsOf(r.memberName)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-base font-extrabold">{r.memberName || "Visiteur"}</span>
+                    <span className="block text-sm text-muted-foreground">
+                      {formatDistanceToNow(new Date(r.createdAt), { locale: fr, addSuffix: true })}
+                    </span>
+                  </span>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
+                </span>
+                <span className="mt-3 block text-[17px] font-extrabold first-letter:uppercase">
+                  {format(new Date(r.startAt), "EEE d MMM", { locale: fr })} · {format(new Date(r.startAt), "HH:mm")} –{" "}
+                  {format(new Date(r.endAt), "HH:mm")}
+                </span>
+                <span className="mt-2 flex flex-wrap items-center gap-1.5 text-[13px] font-extrabold">
+                  {r.kind === "ROOM" ? (
+                    <span className="rounded-lg bg-indigo-50 px-2 py-0.5 text-indigo-800">
+                      {r.spaceName || "Salle"} · {r.places || 1} pers.
+                    </span>
+                  ) : (
+                    labelsOf(r).map((l) => (
+                      <span key={l} className="rounded-lg bg-indigo-50 px-2 py-0.5 text-indigo-800">
+                        {l}
+                      </span>
+                    ))
+                  )}
+                  {r.cancelledAt ? (
+                    <>
+                      <StatusPill status={r.status} cancelled />
+                      <CancelFeeChip r={r} />
+                    </>
+                  ) : (r.fee ?? 0) > 0 ? (
+                    <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-amber-900">{dt(r.fee!)}</span>
+                  ) : null}
+                </span>
+              </button>
+              {r.status === "PENDING" && mayWrite ? (
+                <PhoneDecision className="mt-3.5" busy={busy} onReject={() => onReject(r.id)} onApprove={() => onApprove(r.id)} />
+              ) : null}
+            </article>
+          ))}
+        </div>
+        {rows.length > shown ? (
+          <Button variant="outline" className="mt-3 h-12 w-full rounded-full font-bold" onClick={() => setShown((n) => n + PAGE)}>
+            Voir plus ({rows.length - shown})
+          </Button>
+        ) : null}
+
+        {/* Accepted or refused: the request leaves the list, so this closes by itself */}
+        <PhoneScreen
+          open={!!opened}
+          onOpenChange={(o) => !o && setOpenId(null)}
+          title={opened?.memberName || "Visiteur"}
+          footer={
+            opened?.status === "PENDING" && mayWrite ? (
+              <PhoneDecision busy={busy} onReject={() => onReject(opened.id)} onApprove={() => onApprove(opened.id)} />
+            ) : null
+          }
+        >
+          {opened ? (
+            <RequestDetail
+              key={opened.id}
+              r={opened}
+              spaces={spaces}
+              mayWrite={mayWrite}
+              onApprove={onApprove}
+              onReject={onReject}
+              onDelete={onDelete}
+              onCancel={onCancel}
+              busy={busy}
+            />
+          ) : null}
+        </PhoneScreen>
+      </div>
+    );
+  }
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)]">
@@ -218,6 +338,34 @@ export function DemandesView({
   );
 }
 
+/** Phones: the two big buttons of a waiting request. */
+function PhoneDecision({
+  busy,
+  onReject,
+  onApprove,
+  className,
+}: {
+  busy: boolean;
+  onReject: () => void;
+  onApprove: () => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("grid grid-cols-[1fr_1.5fr] gap-2.5", className)}>
+      <Button variant="secondary" disabled={busy} onClick={onReject} className="h-[50px] rounded-full text-[15px] font-extrabold">
+        Refuser
+      </Button>
+      <Button
+        disabled={busy}
+        onClick={onApprove}
+        className="h-[50px] rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 text-[15px] font-extrabold text-white shadow-md shadow-indigo-600/30"
+      >
+        Accepter
+      </Button>
+    </div>
+  );
+}
+
 function RequestDetail({
   r,
   spaces,
@@ -237,6 +385,7 @@ function RequestDetail({
   onCancel: (id: string, keepFee: boolean) => void;
   busy: boolean;
 }) {
+  const phone = useIsPhone();
   const [keepFee, setKeepFee] = useState(true);
   const labels = labelsOf(r);
   const bookedSpace = r.kind === "SEAT" ? spaceOfBooking(r, spaces) : spaces.find((s) => s.id === r.spaceId);
@@ -315,19 +464,19 @@ function RequestDetail({
   const places = r.kind === "SEAT" ? labels.length || r.places || 1 : r.places || 1;
 
   return (
-    <section className="v-rise rounded-2xl border bg-card p-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-base font-black text-white">
+    <section className="v-rise rounded-2xl border bg-card p-4 max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
+      <div className="flex flex-wrap items-center gap-3 max-sm:[&>button]:h-12 max-sm:[&>button]:flex-1 max-sm:[&>button]:rounded-full max-sm:[&>button]:font-bold">
+        <span className="flex h-12 w-12 max-sm:hidden items-center justify-center rounded-2xl bg-indigo-600 text-base font-black text-white">
           {initialsOf(r.memberName)}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           <p className="flex items-center gap-2 text-lg font-extrabold">
-            {r.memberName || "Visiteur"}
+            <span className="max-sm:hidden">{r.memberName || "Visiteur"}</span>
             {r.visitorNumber != null ? <span className="text-sm font-bold text-muted-foreground">#{r.visitorNumber}</span> : null}
             <StatusPill status={r.status} cancelled={!!r.cancelledAt} />
             <CancelFeeChip r={r} />
           </p>
-          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground max-sm:flex-wrap">
             {r.phone ? (
               <>
                 <Phone className="h-3.5 w-3.5" />
@@ -407,7 +556,7 @@ function RequestDetail({
           </AlertDialog>
         ) : null}
         {r.status === "PENDING" && mayWrite ? (
-          <div className="flex gap-2">
+          <div className="flex gap-2 max-sm:hidden">
             <Button variant="outline" disabled={busy} onClick={() => onReject(r.id)}>
               <X className="mr-1 h-4 w-4" />
               Refuser
@@ -530,7 +679,7 @@ function RequestDetail({
               onActiveTable={setTableId}
               showLabels
               showOrder={false}
-              height={460}
+              height={phone ? 340 : 460}
             />
           </div>
           <div className="space-y-2">

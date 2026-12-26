@@ -39,6 +39,7 @@ import {
   type Product,
 } from "@/lib/api/resources";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
+import { useOpenRequest } from "@/lib/use-open-request";
 import { cn } from "@/lib/utils";
 import { CommandesBoard } from "@/components/admin/CommandesBoard";
 import { useUnpaidOrders } from "@/components/admin/JournalCommandesRail";
@@ -80,6 +81,8 @@ type Props = {
   missingItemOf?: (productId: string) => { id: string; name: string } | null;
   /** Open the quick purchase for a stock item. */
   onBuy?: (itemId: string) => void;
+  /** Bumped by the phone « + » to open the counter sale */
+  openRequest?: number;
 };
 
 type OrderAction = "pay" | "unpay" | "confirm" | "reject" | "cancel" | "qty";
@@ -111,6 +114,7 @@ export function JournalCoffeeCell({
   habit: selfHabit,
   missingItemOf,
   onBuy,
+  openRequest = 0,
 }: Props) {
   const queryClient = useQueryClient();
   const { connected } = useRealtime();
@@ -235,6 +239,7 @@ export function JournalCoffeeCell({
       window.setTimeout(() => searchRef.current?.focus(), 80);
     }
   };
+  useOpenRequest(openRequest, () => toggle(true));
 
   /** Change the day's orders in the cache so the ticket updates at once; the server refresh then confirms it. */
   const patchOrders = async (fn: (list: DailyProduct[]) => DailyProduct[]) => {
