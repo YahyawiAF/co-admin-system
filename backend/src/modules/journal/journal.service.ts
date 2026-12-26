@@ -12,6 +12,7 @@ import { endOfDay, startOfDay } from 'date-fns';
 import { EventsGateway } from '../webSocket/events.gateway';
 import { maybeAwardVisitPaidPoints, maybeRevokeVisitPaidPoints } from '../mobile/visit-paid-points';
 import { saleSnapshotFromPrice } from '../mobile/sale-snapshot';
+import { giveGuestSeatToMember, releaseGuestSeat } from '../mobile/guest-seat';
 import { isMemberQr, verifyMemberQr } from '../mobile/member-qr';
 import {
   isTierPricedRow,
@@ -518,12 +519,9 @@ export class JournalService {
         where: { id },
         data,
       });
-      if (
-        existing?.memberID &&
-        !existing.leaveTime &&
-        updated.leaveTime
-      ) {
-        await this.releaseDaySeats(existing.memberID, existing.id);
+      if (existing && !existing.leaveTime && updated.leaveTime) {
+        if (existing.memberID) await this.releaseDaySeats(existing.memberID, existing.id);
+        else await releaseGuestSeat(this.prisma, existing.id);
       }
       if (existing?.isPayed && updateJournalDto.isPayed === false) {
         await maybeRevokeVisitPaidPoints(this.prisma, updated.id);
@@ -684,20 +682,7 @@ export class JournalService {
           },
         });
       } else {
-        const anonBookings = await tx.seatBooking.findMany({
-          where: {
-            isBooked: true,
-            isPermanent: false,
-            memberId: null,
-          },
-        });
-        const guest = journal.guestName || '';
-        const ids = anonBookings
-          .filter((b) => guest.includes(b.seatId))
-          .map((b) => b.id);
-        if (ids.length) {
-          await tx.seatBooking.deleteMany({ where: { id: { in: ids } } });
-        }
+        await releaseGuestSeat(tx, id);
       }
       await tx.journal.delete({ where: { id } });
     });
@@ -774,7 +759,7 @@ export class JournalService {
       include: { members: true, prices: true, createdBy: true },
     });
 
-    // Attach any open seat bookings that were left without member (rare) — none for now
+    await giveGuestSeatToMember(this.prisma, journalId, memberId);
     return new JournalEntity(updated as any);
   }
 

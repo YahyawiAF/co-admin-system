@@ -95,6 +95,7 @@ import {
 import { bookingLabels, seatClashes, takenSeats, type TakenSeat } from './booking-seats';
 import { assertSeatAllowed, nextSeatFee, reservedSeatContext } from '../abonnement/reserved-seat-rules';
 import { saleSnapshotFromPrice } from './sale-snapshot';
+import { guestSeatEvent, releaseGuestSeat } from './guest-seat';
 import { switchOpenSessionToSubscription } from './session-to-subscription';
 import { syncAbonnementPayments } from '../abonnement/abonnement-revenue';
 import { ladderFor, pricingNoticeKey } from './session-pricing';
@@ -2398,6 +2399,8 @@ export class MobileService {
         keepDedicated ? { isPermanent: false } : {},
         journal.id,
       );
+    } else {
+      await releaseGuestSeat(this.prisma, journal.id);
     }
 
     const durationMs = Math.max(
@@ -3459,7 +3462,7 @@ export class MobileService {
             spaceId: dto.spaceId,
           });
         } else {
-          await this.bookAnonymousSeat(seat, dto.spaceId);
+          await this.bookAnonymousSeat(seat, journal.id, dto.spaceId);
         }
       }
     } catch (err) {
@@ -3629,7 +3632,7 @@ export class MobileService {
     return booked;
   }
 
-  async bookAnonymousSeat(seatLabel: string, spaceId?: string) {
+  async bookAnonymousSeat(seatLabel: string, journalId: string, spaceId?: string) {
     const seat = await this.resolveSeatRow(seatLabel, spaceId);
     if (!seat) throw new NotFoundException('Place introuvable');
     const existing = await this.prisma.seatBooking.findFirst({
@@ -3647,16 +3650,24 @@ export class MobileService {
         seat.spaceId,
       );
     }
-    return this.prisma.seatBooking.create({
-      data: {
-        eventKey: 'collabora-hub',
-        seatId: seatLabel,
-        spaceId: seat.spaceId,
-        isBooked: true,
-        bookedAt: new Date(),
-        memberId: null,
-      },
-    });
+    const id = randomUUID();
+    const [booking] = await this.prisma.$transaction([
+      this.prisma.seatBooking.create({
+        data: {
+          id,
+          eventKey: 'collabora-hub',
+          seatId: seatLabel,
+          spaceId: seat.spaceId,
+          isBooked: true,
+          bookedAt: new Date(),
+          memberId: null,
+        },
+      }),
+      this.prisma.opsEvent.create({
+        data: guestSeatEvent(journalId, { id, seatId: seatLabel }),
+      }),
+    ]);
+    return booking;
   }
 
     async applyVisitSpaceBooking(
