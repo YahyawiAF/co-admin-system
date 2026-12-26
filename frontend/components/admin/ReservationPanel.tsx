@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addDays, format, setHours as setHoursOfDay, setMinutes, startOfDay } from "date-fns";
+import { fr } from "date-fns/locale";
 import { CalendarPlus } from "lucide-react";
 import { toast } from "sonner";
 import Fuse from "fuse.js";
@@ -19,6 +20,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { useOpenRequest } from "@/lib/use-open-request";
 import { cn } from "@/lib/utils";
 import {
@@ -34,8 +36,8 @@ import { queryKeys } from "@/lib/query-client";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { type Member, type SeatOccupant } from "@/lib/types";
 import { memberDiscountPercent } from "@/lib/member-discount";
-import { isJournalPack } from "@/lib/journal-utils";
-import { isHourlyVisitTarif } from "@/lib/tarif-labels";
+import { isJournalPack, memberDisplayName } from "@/lib/journal-utils";
+import { formatTarifPrice, isHourlyVisitTarif } from "@/lib/tarif-labels";
 import {
   VisitTarifSpacePickers,
   visitOccupyPayload,
@@ -44,6 +46,10 @@ import {
 } from "@/components/admin/VisitTarifSpacePickers";
 import { CheckInOccupancyStep } from "@/components/admin/CheckInOccupancyStep";
 import { Badge } from "@/components/ui/badge";
+
+const STEP_TAB =
+  "rounded-t-md rounded-b-none border border-b-0 px-4 data-[state=inactive]:bg-muted/50 max-sm:h-11 max-sm:rounded-xl max-sm:border-0 max-sm:px-1 max-sm:text-[13px] max-sm:font-semibold max-sm:transition-[background-color,color,box-shadow] max-sm:duration-200 max-sm:data-[state=inactive]:bg-transparent max-sm:data-[state=active]:bg-indigo-600 max-sm:data-[state=active]:text-white max-sm:data-[state=active]:shadow-md motion-reduce:transition-none";
+const RESERVE = ["reserve-visit"];
 
 type Props = {
   journalDate: Date;
@@ -54,6 +60,7 @@ type Props = {
 export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const isPhone = useIsPhone();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState("visitor");
 
@@ -126,9 +133,8 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
     });
   }, [prices, layout?.spaces]);
 
-  const selectedPack =
-    journeePacks.find((p) => p.id === (priceId || journeePacks[0]?.id)) ??
-    journeePacks[0];
+  // No default: the list order changes between loads, so a forgotten tarif booked a random price
+  const selectedPack = journeePacks.find((p) => p.id === priceId);
 
   const minDate = format(startOfDay(new Date()), "yyyy-MM-dd");
   const isToday = reservationDate === format(new Date(), "yyyy-MM-dd");
@@ -159,6 +165,7 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
   };
 
   const reserve = useMutation({
+    mutationKey: RESERVE,
     mutationFn: async () => {
       let memberId = member?.id;
       let host = member;
@@ -278,8 +285,34 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
     },
   });
 
-  const canSubmit =
-    (mode === "existing" ? !!member : !!newPhone) && !!selectedPack;
+  const hasVisitor = mode === "existing" ? !!member : !!newPhone;
+  const canSubmit = hasVisitor && !!selectedPack;
+
+  /** One booking per tap: a fast double tap arrives before the button is disabled. */
+  const submit = () => {
+    if (hasVisitor && !selectedPack) {
+      setStep("tarif");
+      return;
+    }
+    if (!canSubmit || queryClient.isMutating({ mutationKey: RESERVE })) return;
+    reserve.mutate();
+  };
+
+  const today = startOfDay(new Date());
+  const quickDays = [0, 1, 2].map((n) => {
+    const d = addDays(today, n);
+    return {
+      iso: format(d, "yyyy-MM-dd"),
+      label: n === 0 ? "Aujourd'hui" : n === 1 ? "Demain" : format(d, "EEE d MMM", { locale: fr }),
+    };
+  });
+  const summary = [
+    mode === "existing" ? member && memberDisplayName(member) : newName.trim() || newPhone.trim(),
+    reservationDate && format(new Date(`${reservationDate}T12:00:00`), "EEE d MMM", { locale: fr }),
+    selectedPack && `${selectedPack.name} ${formatTarifPrice(selectedPack)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const toggle = (v: boolean) => {
     setOpen(v);
@@ -299,11 +332,13 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
           Réservation
         </Button>
       </DialogTrigger>
-      <DialogContent className="flex h-[90vh] max-h-[90vh] w-[96vw] max-w-5xl flex-col gap-0 overflow-hidden p-0">
-        <div className="border-b bg-muted/40 px-6 py-4 pr-12">
-          <DialogHeader>
-            <DialogTitle className="text-xl">Réservation</DialogTitle>
-            <DialogDescription>
+      <DialogContent className="flex h-[90vh] max-h-[90vh] w-[96vw] max-w-5xl flex-col gap-0 overflow-hidden p-0 max-sm:inset-0 max-sm:h-[100dvh] max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:border-0 max-sm:[&>button]:right-4 max-sm:[&>button]:top-[calc(0.875rem+env(safe-area-inset-top))] max-sm:[&>button]:rounded-full max-sm:[&>button]:bg-white/20 max-sm:[&>button]:p-1.5 max-sm:[&>button]:text-white max-sm:[&>button]:opacity-100">
+        <div className="border-b bg-muted/40 px-6 py-4 pr-12 max-sm:shrink-0 max-sm:border-0 max-sm:bg-gradient-to-br max-sm:from-indigo-700 max-sm:via-indigo-600 max-sm:to-violet-600 max-sm:px-4 max-sm:pb-3.5 max-sm:pt-[calc(0.875rem+env(safe-area-inset-top))] max-sm:text-white">
+          <DialogHeader className="max-sm:text-left">
+            <DialogTitle className="text-xl max-sm:flex max-sm:items-center max-sm:gap-2 max-sm:font-extrabold">
+              <CalendarPlus className="h-6 w-6 sm:hidden" />
+              Réservation</DialogTitle>
+            <DialogDescription className="max-sm:sr-only">
               Date, visiteur, tarif par catégorie, puis un clic pour réserver
               open space, salle ou tout le space.
             </DialogDescription>
@@ -315,40 +350,56 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
           onValueChange={setStep}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <div className="border-b px-4 pt-2">
-            <TabsList className="h-11 w-full justify-start gap-1 rounded-none bg-transparent p-0">
+          <div className="border-b px-4 pt-2 max-sm:px-3 max-sm:pb-2">
+            <TabsList className="h-11 w-full justify-start gap-1 rounded-none bg-transparent p-0 max-sm:grid max-sm:h-auto max-sm:grid-cols-3 max-sm:rounded-2xl max-sm:bg-muted max-sm:p-1">
               <TabsTrigger
                 value="visitor"
-                className="rounded-t-md rounded-b-none border border-b-0 px-4 data-[state=inactive]:bg-muted/50"
+                className={STEP_TAB}
               >
-                1. Date & visiteur
+                {isPhone ? "Visiteur" : "1. Date & visiteur"}
               </TabsTrigger>
               <TabsTrigger
                 value="tarif"
-                className="rounded-t-md rounded-b-none border border-b-0 px-4 data-[state=inactive]:bg-muted/50"
+                className={STEP_TAB}
               >
-                2. Tarif
+                {isPhone ? "Tarif" : "2. Tarif"}
               </TabsTrigger>
               <TabsTrigger
                 value="space"
-                className="rounded-t-md rounded-b-none border border-b-0 px-4 data-[state=inactive]:bg-muted/50"
+                className={STEP_TAB}
               >
-                3. Espace
+                {isPhone ? "Espace" : "3. Espace"}
               </TabsTrigger>
             </TabsList>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-            <TabsContent value="visitor" className="mt-0 space-y-4">
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 max-sm:overscroll-contain max-sm:px-4">
+            <TabsContent value="visitor" className="mt-0 space-y-4 max-sm:data-[state=active]:animate-in max-sm:data-[state=active]:fade-in-0 max-sm:data-[state=active]:duration-200 motion-reduce:animate-none">
               <div className="space-y-2">
                 <Label htmlFor="reservationDate">Date de la réservation</Label>
+                <div className="grid grid-cols-3 gap-2 sm:hidden">
+                  {quickDays.map((d) => (
+                    <button
+                      key={d.iso}
+                      type="button"
+                      aria-pressed={reservationDate === d.iso}
+                      onClick={() => setReservationDate(d.iso)}
+                      className={cn(
+                        "h-11 rounded-xl border text-[13px] font-semibold transition-colors duration-150 motion-reduce:transition-none",
+                        reservationDate === d.iso ? "border-indigo-600 bg-indigo-600 text-white" : "bg-card"
+                      )}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
                 <Input
                   id="reservationDate"
                   type="date"
                   min={minDate}
                   value={reservationDate}
                   onChange={(e) => setReservationDate(e.target.value)}
-                  className="max-w-xs"
+                  className="max-w-xs max-sm:h-11 max-sm:max-w-none max-sm:rounded-xl"
                 />
               </div>
 
@@ -356,7 +407,7 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
                 value={mode}
                 onValueChange={(v) => setMode(v as "existing" | "new")}
               >
-                <TabsList className="grid w-full grid-cols-2">
+                <TabsList className="grid w-full grid-cols-2 max-sm:h-11 max-sm:rounded-xl max-sm:[&>button]:h-9 max-sm:[&>button]:rounded-lg">
                   <TabsTrigger value="existing">Membre existant</TabsTrigger>
                   <TabsTrigger value="new">Nouveau membre</TabsTrigger>
                 </TabsList>
@@ -364,14 +415,22 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
 
               {mode === "existing" ? (
                 <div className="space-y-2">
-                  <Label>Rechercher</Label>
+                  <Label className="max-sm:sr-only">Rechercher</Label>
                   <Input
                     placeholder="Nom, téléphone ou #visiteur"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    autoFocus
+                    // Phones: the keyboard would cover half of the window
+                    autoFocus={!isPhone}
+                    aria-label="Rechercher un membre"
+                    className="max-sm:h-11 max-sm:rounded-xl"
                   />
-                  <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border bg-muted/30 p-1">
+                  <div
+                    className={cn(
+                      "max-h-64 space-y-1 overflow-y-auto rounded-lg border bg-muted/30 p-1 max-sm:max-h-none max-sm:rounded-xl",
+                      search.length < 2 && "max-sm:[&>button:nth-child(n+6)]:hidden"
+                    )}
+                  >
                     {filteredMembers.map((m) => (
                       <button
                         key={m.id}
@@ -384,8 +443,7 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
                         )}
                       >
                         <span className="font-medium">
-                          {m.firstName || "Visiteur"}
-                          {m.visitorNumber ? ` #${m.visitorNumber}` : ""}
+                          {memberDisplayName(m)}
                         </span>
                         <span
                           className={cn(
@@ -414,6 +472,7 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
                       value={newName}
                       onChange={(e) => setNewName(e.target.value)}
                       placeholder="Optionnel"
+                      className="max-sm:h-11 max-sm:rounded-xl"
                     />
                   </div>
                   <div className="space-y-2 sm:col-span-2">
@@ -422,6 +481,7 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
                       value={newPhone}
                       onChange={(e) => setNewPhone(e.target.value)}
                       inputMode="tel"
+                      className="max-sm:h-11 max-sm:rounded-xl"
                       placeholder="ex: 20123456"
                     />
                   </div>
@@ -429,7 +489,7 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
               )}
             </TabsContent>
 
-            <TabsContent value="tarif" className="mt-0">
+            <TabsContent value="tarif" className="mt-0 max-sm:data-[state=active]:animate-in max-sm:data-[state=active]:fade-in-0 max-sm:data-[state=active]:duration-200 motion-reduce:animate-none">
               <VisitTarifSpacePickers
                 prices={prices}
                 spaces={layout?.spaces || []}
@@ -446,7 +506,12 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
               />
             </TabsContent>
 
-            <TabsContent value="space" className="mt-0">
+            <TabsContent value="space" className="mt-0 space-y-3 max-sm:data-[state=active]:animate-in max-sm:data-[state=active]:fade-in-0 max-sm:data-[state=active]:duration-200 motion-reduce:animate-none">
+              {!isToday ? (
+                <p className="rounded-xl bg-amber-50 px-3 py-2 text-[13px] font-medium text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                  Place à bloquer le jour J : elle n&apos;est pas gardée avant.
+                </p>
+              ) : null}
               <CheckInOccupancyStep
                 prices={prices}
                 spaces={layout?.spaces || []}
@@ -473,16 +538,18 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
           </div>
         </Tabs>
 
-        <DialogFooter className="gap-2 border-t px-6 py-4 sm:gap-0">
-          <Button variant="outline" onClick={() => setOpen(false)}>
+        <DialogFooter className="gap-2 border-t px-6 py-4 max-sm:shrink-0 max-sm:px-4 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-sm:pt-2.5 sm:gap-0">
+          <Button variant="outline" className="max-sm:hidden" onClick={() => setOpen(false)}>
             Annuler
           </Button>
           <Button
-            disabled={!canSubmit || reserve.isPending}
-            onClick={() => reserve.mutate()}
+            className="max-sm:h-[52px] max-sm:rounded-2xl max-sm:bg-gradient-to-r max-sm:from-indigo-600 max-sm:to-violet-600 max-sm:text-base max-sm:font-bold max-sm:text-white"
+            disabled={!hasVisitor || reserve.isPending || (step === "tarif" && !selectedPack)}
+            onClick={submit}
           >
-            {reserve.isPending ? "Enregistrement…" : "Réserver"}
+            {reserve.isPending ? "Enregistrement…" : hasVisitor && !selectedPack ? "Choisir le tarif" : "Réserver"}
           </Button>
+          <p className="truncate text-center text-[13px] font-semibold text-muted-foreground sm:hidden">{summary}</p>
         </DialogFooter>
       </DialogContent>
     </Dialog>
