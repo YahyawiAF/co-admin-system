@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { bookedLabelsForSpace } from "@/lib/seat-booking";
 import { FloorPlanCanvas } from "@/components/admin/FloorPlanCanvas";
 import { RelocateSeatDialog } from "@/components/admin/RelocateSeatDialog";
 import {
@@ -169,12 +170,12 @@ export function CheckInOccupancyStep({
     <div className="space-y-4">
       <div>
         <Label className="text-base">Occupation</Label>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground max-sm:hidden">
           Indépendant du tarif : une place bureau, un groupe, ou tout un
           espace.
         </p>
       </div>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2">
         {(
           [
             { id: "bureau", label: "Bureau", hint: "1 place sur le plan" },
@@ -192,14 +193,14 @@ export function CheckInOccupancyStep({
               if (m.id !== "whole") onReserve("none");
             }}
             className={cn(
-              "rounded-xl border px-3 py-3 text-left transition-colors",
+              "rounded-xl border px-3 py-3 text-left transition-colors max-sm:px-1 max-sm:text-center max-sm:text-sm",
               occupyMode === m.id
                 ? "border-primary bg-primary/5 ring-2 ring-primary/30"
                 : "hover:border-primary/50"
             )}
           >
             <div className="font-semibold">{m.label}</div>
-            <div className="text-xs text-muted-foreground">{m.hint}</div>
+            <div className="text-xs text-muted-foreground max-sm:hidden">{m.hint}</div>
           </button>
         ))}
       </div>
@@ -234,14 +235,22 @@ export function CheckInOccupancyStep({
               Cliquez une place libre (open space ou salle).
             </p>
           )}
-          <div className="min-h-[min(52vh,520px)] overflow-hidden rounded-lg border bg-muted/20 p-1">
+          {activeSpace ? (
+            <PhoneSeatList
+              space={activeSpace}
+              booked={bookedLabelsForSpace(bookings, activeSpace.id)}
+              selectedIds={selectedIds}
+              onPick={pickSeat}
+            />
+          ) : null}
+          <div className="min-h-[min(52vh,520px)] overflow-hidden rounded-lg border bg-muted/20 p-1 max-sm:min-h-0">
             {activeSpace ? (
               <FloorPlanCanvas
                 space={activeSpace}
                 bookings={bookings}
                 editMode={false}
                 variant="picker"
-                className="h-full min-h-[min(52vh,520px)]"
+                className="h-full min-h-[min(52vh,520px)] max-sm:min-h-[260px]"
                 selectedSeatIds={selectedIds}
                 onSelectSeat={pickSeat}
               />
@@ -281,6 +290,66 @@ export function CheckInOccupancyStep({
           }}
         />
       ) : null}
+    </div>
+  );
+}
+
+const byName = (a: string, b: string) => a.localeCompare(b, "fr", { numeric: true });
+
+/** Phones: seats on the plan are too small for a finger, so big buttons per table. */
+function PhoneSeatList({
+  space,
+  booked,
+  selectedIds,
+  onPick,
+}: {
+  space: Space;
+  booked: Set<string>;
+  selectedIds: string[];
+  onPick: (seat: SpaceSeat) => void;
+}) {
+  const tables = space.tables || [];
+  const inTables = new Set(tables.flatMap((t) => (t.seats || []).map((s) => s.id)));
+  const groups = [
+    ...tables
+      .map((t) => ({ id: t.id, name: t.name, seats: t.seats || [] }))
+      .sort((x, y) => byName(x.name, y.name)),
+    {
+      id: "loose",
+      name: "Autres places",
+      seats: (space.seats || []).filter((s) => !inTables.has(s.id)),
+    },
+  ]
+    .filter((g) => g.seats.length)
+    .map((g) => ({ ...g, seats: [...g.seats].sort((x, y) => byName(x.label, y.label)) }));
+  return (
+    <div key={space.id} className="animate-in fade-in-0 space-y-3 duration-200 motion-reduce:animate-none sm:hidden">
+      {groups.map((g) => (
+        <div key={g.id}>
+          <p className="mb-1.5 text-[13px] font-bold">{g.name}</p>
+          <div className={cn("grid gap-1.5", g.id === "loose" ? "grid-cols-2" : "grid-cols-6")}>
+            {g.seats.map((seat) => {
+              const on = selectedIds.includes(seat.id);
+              return (
+                <button
+                  key={seat.id}
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={`Place ${seat.label}`}
+                  disabled={booked.has(seat.label)}
+                  onClick={() => onPick(seat)}
+                  className={cn(
+                    "h-11 truncate rounded-xl border px-1 text-sm font-bold tabular-nums transition-colors duration-150 disabled:border-transparent disabled:bg-muted disabled:text-muted-foreground disabled:line-through motion-reduce:transition-none",
+                    on ? "border-indigo-600 bg-indigo-600 text-white" : "border-emerald-300 bg-emerald-50 text-emerald-800"
+                  )}
+                >
+                  {g.id === "loose" ? seat.label : seat.isOverflow ? "X" : seat.label.split("-").pop()}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
