@@ -784,7 +784,7 @@ model Organization {
   adminGateKey     String?                @unique
   /// Pointage from the app: OFF, NOTE (tag in Journal) or BLOCK (only on the space Wi-Fi)
   wifiCheck        String                 @default("NOTE")
-  /// Space's public IP, sent every 2 min by the reception PC (the box IP changes on its own)
+  /// Space's public IP, kept fresh by any admin screen on it; a new one is saved only after someone confirms
   spaceIp          String?
   spaceIpSeenAt    DateTime?
   createdAt      DateTime                 @default(now())
@@ -2017,7 +2017,7 @@ model StaffShift {
   /// Ended by the closing-time rule, not by the owner: to check
   autoEnded      Boolean   @default(false)
   endedById      String?
-  /// Minutes seen off the space Wi-Fi: not paid
+  /// Unused since 26 Dec 2026 (hours run from start to end); kept as history
   offWifiMinutes Int       @default(0)
   lastBeatAt     DateTime  @default(now())
   /// Pay snapshot when the shift ended

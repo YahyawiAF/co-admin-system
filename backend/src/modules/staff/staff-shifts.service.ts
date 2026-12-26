@@ -7,7 +7,6 @@ import { wifiVerdict } from '../mobile/wifi-presence';
 import { StaffAccessGuard } from './staff-access.guard';
 import {
   autoEndAt,
-  BEAT_MAX_GAP_MIN,
   dayOpen,
   PAY_MODES,
   shiftMinutes,
@@ -77,7 +76,7 @@ export class StaffShiftsService {
         autoEnded,
         payMode: mode,
         payRate: rate,
-        amount: shiftPay(mode, rate, shiftMinutes(s.startedAt, endedAt, s.offWifiMinutes)),
+        amount: shiftPay(mode, rate, shiftMinutes(s.startedAt, endedAt)),
       },
     });
   }
@@ -86,7 +85,7 @@ export class StaffShiftsService {
 
   /**
    * Called every 2 min by the staff's admin screen: opens the day's shift on the space Wi-Fi,
-   * counts time off the Wi-Fi as unpaid. Returns hours only, never money.
+   * then hours run from start to end (owner, 26 Dec 2026). Returns hours only, never money.
    */
   async beat(userId: string, organizationId: string, ip: string | null) {
     await this.closeStale(organizationId);
@@ -104,11 +103,7 @@ export class StaffShiftsService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
       const open = await tx.staffShift.findFirst({ where: { userId, organizationId, endedAt: null } });
       if (open) {
-        const gap = Math.min(BEAT_MAX_GAP_MIN, Math.floor((now.getTime() - open.lastBeatAt.getTime()) / 60_000));
-        await tx.staffShift.update({
-          where: { id: open.id },
-          data: { lastBeatAt: now, ...(onWifi ? {} : { offWifiMinutes: { increment: gap } }) },
-        });
+        await tx.staffShift.update({ where: { id: open.id }, data: { lastBeatAt: now } });
         return;
       }
       // shortcut: one shift per calendar day; a second shift the same day needs a split-shift rule if the owner asks
@@ -129,12 +124,12 @@ export class StaffShiftsService {
       where: { userId, organizationId, startedAt: { gte: monthStart < weekStart ? monthStart : weekStart } },
       orderBy: { startedAt: 'desc' },
     });
-    const mins = (s: StaffShift) => shiftMinutes(s.startedAt, s.endedAt ?? now, s.offWifiMinutes);
+    const mins = (s: StaffShift) => shiftMinutes(s.startedAt, s.endedAt ?? now);
     const sum = (from: Date) => rows.filter((s) => s.startedAt >= from).reduce((a, s) => a + mins(s), 0);
     const today = rows.find((s) => s.startedAt >= tunisDayStart(now));
     return {
       today: today
-        ? { startedAt: today.startedAt, endedAt: today.endedAt, minutes: mins(today), offWifiMinutes: today.offWifiMinutes }
+        ? { startedAt: today.startedAt, endedAt: today.endedAt, minutes: mins(today) }
         : null,
       weekMinutes: sum(weekStart),
       monthMinutes: sum(monthStart),
@@ -168,7 +163,7 @@ export class StaffShiftsService {
       }),
       this.prisma.staffShift.findMany({
         where: { organizationId, userId: { in: ids }, endedAt: { not: null }, dailyExpenseId: null },
-        select: { userId: true, startedAt: true, endedAt: true, offWifiMinutes: true, amount: true },
+        select: { userId: true, startedAt: true, endedAt: true, amount: true },
       }),
     ]);
     return {
@@ -176,7 +171,7 @@ export class StaffShiftsService {
       staff: members.map((m) => {
         const override = m.user.staffDayAccess[0]?.open ?? null;
         const s = todayShifts.find((x) => x.userId === m.userId);
-        const minutes = s ? shiftMinutes(s.startedAt, s.endedAt ?? now, s.offWifiMinutes) : 0;
+        const minutes = s ? shiftMinutes(s.startedAt, s.endedAt ?? now) : 0;
         const due = unpaid.filter((x) => x.userId === m.userId);
         return {
           userId: m.userId,
@@ -190,7 +185,6 @@ export class StaffShiftsService {
                 startedAt: s.startedAt,
                 endedAt: s.endedAt,
                 autoEnded: s.autoEnded,
-                offWifiMinutes: s.offWifiMinutes,
                 minutes,
                 ...(money ? { amount: s.amount ?? shiftPay(m.payMode, m.payRate, minutes) } : {}),
               }
@@ -201,7 +195,7 @@ export class StaffShiftsService {
                 payRate: m.payRate,
                 unpaid: {
                   count: due.length,
-                  minutes: due.reduce((a, x) => a + shiftMinutes(x.startedAt, x.endedAt!, x.offWifiMinutes), 0),
+                  minutes: due.reduce((a, x) => a + shiftMinutes(x.startedAt, x.endedAt!), 0),
                   amount: Math.round(due.reduce((a, x) => a + (x.amount ?? 0), 0) * 100) / 100,
                 },
               }
@@ -237,7 +231,7 @@ export class StaffShiftsService {
         startedAt: s.startedAt,
         endedAt: s.endedAt,
         autoEnded: s.autoEnded,
-        minutes: shiftMinutes(s.startedAt, s.endedAt ?? now, s.offWifiMinutes),
+        minutes: shiftMinutes(s.startedAt, s.endedAt ?? now),
         paid: !!s.dailyExpenseId,
         ...(money ? { amount: s.amount } : {}),
       })),

@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Role } from '@prisma/client';
 import * as webpush from 'web-push';
 import { PrismaService } from 'database/prisma.service';
 
@@ -115,14 +116,18 @@ export class PushService implements OnModuleInit {
     );
   }
 
-  /** Every admin/staff browser that turned on alerts for this organization. */
+  /** Every admin/staff browser that turned on alerts for this organization (`ownersNotBy`: owners only, minus that user). */
   async sendToOrgAdmins(
     organizationId: string | null | undefined,
     payload: PushPayload,
+    ownersNotBy?: string,
   ) {
     if (!this.ready || !organizationId) return;
     const rows = await this.prisma.adminPushSubscription.findMany({
-      where: { organizationId },
+      where: {
+        organizationId,
+        ...(ownersNotBy ? { userId: { not: ownersNotBy }, user: { role: { not: Role.STAFF } } } : {}),
+      },
     });
     await this.deliver(
       rows,

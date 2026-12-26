@@ -6,9 +6,6 @@
 export const PAY_MODES = ['HOUR', 'SHIFT'] as const;
 export type PayMode = (typeof PAY_MODES)[number];
 
-/** Staff screen beats every 2 min; a longer gap (laptop asleep) counts as at most this. */
-export const BEAT_MAX_GAP_MIN = 5;
-
 /** Tunisia is UTC+1 all year (no summer time); the live server runs in UTC. */
 const TUNIS_MS = 3_600_000;
 const wall = (d: Date) => new Date(d.getTime() + TUNIS_MS);
@@ -43,10 +40,9 @@ export function dayOpen(workDays: number[], override: boolean | null | undefined
   return workDays.includes(tunisWeekday(date));
 }
 
-/** Paid minutes: start → end, minus time seen off the space Wi-Fi. */
-export function shiftMinutes(startedAt: Date, endedAt: Date, offWifiMinutes = 0) {
-  const total = Math.floor((endedAt.getTime() - startedAt.getTime()) / 60_000);
-  return Math.max(0, total - offWifiMinutes);
+/** Paid minutes: start → end. */
+export function shiftMinutes(startedAt: Date, endedAt: Date) {
+  return Math.max(0, Math.floor((endedAt.getTime() - startedAt.getTime()) / 60_000));
 }
 
 export function shiftPay(mode: string, rate: number, minutes: number) {

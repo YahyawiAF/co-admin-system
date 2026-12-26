@@ -1,3 +1,4 @@
+import { authorize, normalizePermissions } from './permissions';
 import { autoEndAt, dayOpen, shiftMinutes, shiftPay, tunisDbDay, tunisWeekMonthStart } from './shift-rules';
 
 /** A Tunis wall-clock time (UTC+1), whatever the machine's time zone. */
@@ -15,11 +16,10 @@ describe('shift rules', () => {
     expect(dayOpen(monToSat, false, monday)).toBe(false);
   });
 
-  it('hours minus time off the Wi-Fi', () => {
+  it('hours from start to end', () => {
     const start = tn(2026, 11, 21, 9, 2);
     const end = tn(2026, 11, 21, 17, 32);
     expect(shiftMinutes(start, end)).toBe(510);
-    expect(shiftMinutes(start, end, 30)).toBe(480);
     expect(shiftMinutes(end, start)).toBe(0);
   });
 
@@ -48,4 +48,10 @@ describe('shift rules', () => {
     );
     expect(autoEndAt(tn(2026, 11, 21, 9), { closeHour: 22, alwaysOpen: true })).toBeNull();
   });
+});
+
+it('any staff may send the space address, but not change the Wi-Fi mode', () => {
+  const none = normalizePermissions({});
+  expect(authorize(none, 'POST', '/organizations/space-wifi/beat').allowed).toBe(true);
+  expect(authorize(none, 'PATCH', '/organizations/space-wifi').allowed).toBe(false);
 });
