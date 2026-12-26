@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, DoorOpen, X } from "lucide-react";
 import { toast } from "sonner";
+import { useOpenRequest } from "@/lib/use-open-request";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -70,7 +71,9 @@ function memberLabel(req: VisitRequest) {
   return `${name}${num}`;
 }
 
-export function VisitRequestBell() {
+export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  useOpenRequest(openRequest, () => setMenuOpen(true));
   const queryClient = useQueryClient();
   const { socket } = useRealtime();
   const [current, setCurrent] = useState<VisitRequest | null>(null);
@@ -399,7 +402,7 @@ export function VisitRequestBell() {
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" className="relative" title="Demandes d’entrée" aria-label="Demandes d’entrée">
             <DoorOpen className="h-5 w-5" />

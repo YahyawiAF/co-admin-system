@@ -1,36 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
 import {
-  LayoutDashboard,
-  ClipboardList,
-  Users,
-  UsersRound,
-  Tags,
-  CreditCard,
-  Building2,
-  Package,
-  Banknote,
-  Calendar,
-  Coffee,
   LogOut,
   Menu,
-  Globe2,
-  Wallet,
-  Megaphone,
-  Brain,
-  BadgePercent,
-  UserCog,
-  History,
-  GraduationCap,
-  Bell,
-  MoreHorizontal,
 } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
-import { membersApi, outreachApi, staffApi } from "@/lib/api/resources";
 import { StaffShiftClock } from "@/components/admin/StaffShiftClock";
-import { queryKeys } from "@/lib/query-client";
 import { useStaffAccess } from "@/lib/staff-access";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -45,94 +20,20 @@ import { BookingRequestBell } from "@/components/admin/BookingRequestBell";
 import { CheckoutNotify } from "@/components/admin/CheckoutNotify";
 import { AdminAlerts } from "@/components/admin/AdminAlerts";
 import { disableAdminPush } from "@/lib/admin-alerts";
-import { JournalAlertNavBell, useDueBills } from "@/components/admin/JournalAlertCenter";
+import { JournalAlertNavBell } from "@/components/admin/JournalAlertCenter";
 import { SeatOccupancyBoard } from "@/components/admin/SeatOccupancyBoard";
 import { JournalAlertsProvider } from "@/lib/journal-alerts-context";
 import { RefreshButton } from "@/components/RefreshButton";
+import { useNavItems } from "@/components/admin/admin-nav";
+import { PhoneTabBar, PhoneTopBar, type BellRequests } from "@/components/admin/PhoneBars";
 import { useState, type ReactNode } from "react";
 
-const NAV = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/journal", label: "Journal", icon: ClipboardList },
-  { href: "/relances", label: "Relances", icon: Megaphone },
-  { href: "/directeur", label: "Directeur", icon: Brain },
-  { href: "/promotions", label: "Promotions", icon: BadgePercent },
-  { href: "/impayes", label: "Impayés", icon: Wallet },
-  { href: "/reservations", label: "Réservations", icon: Calendar },
-  { href: "/abonnements", label: "Abonnements", icon: CreditCard },
-  { href: "/finance", label: "Finance", icon: Banknote },
-  { href: "/members", label: "Members", icon: Users },
-  { href: "/members?tab=groups", label: "Groupes", icon: UsersRound },
-  { href: "/tarifs", label: "Services", icon: Tags },
-  { href: "/facility", label: "Facility / Map", icon: Building2 },
-  { href: "/events", label: "Événements", icon: Calendar },
-  { href: "/learn-share", label: "Learn & Share", icon: GraduationCap },
-  { href: "/commandes", label: "Commandes", icon: Coffee },
-  { href: "/products", label: "Products", icon: Package },
-];
-
-export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const { isSuperAdmin, organizationId } = useAdminOrg();
-  const { isStaff, canOpen } = useStaffAccess();
-  const groupsTab = searchParams.get("tab") === "groups";
-  const { data: outreach } = useQuery({
-    queryKey: ["outreach"],
-    queryFn: () => outreachApi.list(),
-    staleTime: 5 * 60_000,
-    refetchInterval: 15 * 60_000,
-    enabled: !isStaff,
-  });
-  const { data: staffSummary } = useQuery({
-    queryKey: ["staff-actions-summary", organizationId],
-    queryFn: () => staffApi.summary(),
-    enabled: !isStaff && !!organizationId,
-    refetchInterval: 60_000,
-  });
-  const { data: memberStats } = useQuery({
-    queryKey: queryKeys.membersStats,
-    queryFn: () => membersApi.stats(),
-    enabled: canOpen("/members"),
-    refetchInterval: 5 * 60_000,
-  });
-  const newClients = memberStats?.newToday ?? 0;
-  const billsNow = useDueBills().filter((b) => b.days <= 0).length;
-  const badges: Record<string, number> = {
-    "/journal": billsNow,
-    "/relances": outreach?.todo.length ?? 0,
-    "/activite": staffSummary?.pending ?? 0,
-  };
-  const items = [
-    ...NAV.filter((item) => canOpen(item.href.split("?")[0])),
-    ...(isStaff
-      ? []
-      : [
-          { href: "/equipe", label: "Équipe", icon: UserCog },
-          { href: "/activite", label: "Activité staff", icon: History },
-        ]),
-    ...(isSuperAdmin
-      ? [
-          {
-            href: "/platform/organizations",
-            label: "Organisations",
-            icon: Globe2,
-          },
-        ]
-      : []),
-  ];
+function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const items = useNavItems();
   return (
     <nav className="flex flex-col gap-1 p-3">
       {items.map((item) => {
-        const [path] = item.href.split("?");
-        const isGroupsLink = item.href.includes("tab=groups");
-        const onMembers =
-          pathname === "/members" || pathname.startsWith("/members/");
-        const active = isGroupsLink
-          ? onMembers && groupsTab
-          : item.href === "/members"
-            ? onMembers && !groupsTab
-            : pathname === path || pathname.startsWith(`${path}/`);
+        const { active } = item;
         const Icon = item.icon;
         return (
           <Link
@@ -148,12 +49,12 @@ export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Icon className="h-4 w-4" />
             {item.label}
-            {item.href === "/members" && newClients ? (
+            {item.newClients ? (
               <span className="nc-badge ml-auto rounded-full px-1.5 text-[10px] font-bold text-white">
-                {newClients} nouveau{newClients > 1 ? "x" : ""}
+                {item.newClients} nouveau{item.newClients > 1 ? "x" : ""}
               </span>
             ) : null}
-            {badges[item.href] ? (
+            {item.badge ? (
               <span
                 className={cn(
                   "ml-auto rounded-full px-1.5 text-[11px] font-semibold tabular-nums",
@@ -164,62 +65,9 @@ export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
                       : "bg-amber-100 text-amber-800",
                 )}
               >
-                {badges[item.href]}
+                {item.badge}
               </span>
             ) : null}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
-/** Phone tabs (< sm): Journal, Café, Caisse, Alertes and Plus are views of /journal (?tab=). */
-export const PHONE_TABS = [
-  { id: "journal", label: "Journal", icon: ClipboardList },
-  { id: "cafe", label: "Café", icon: Coffee },
-  { id: "caisse", label: "Caisse", icon: Banknote },
-  { id: "alertes", label: "Alertes", icon: Bell },
-  { id: "plus", label: "Plus", icon: MoreHorizontal },
-] as const;
-export type PhoneTab = (typeof PHONE_TABS)[number]["id"];
-
-function PhoneTabBar() {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const onJournal = pathname === "/journal";
-  const current = onJournal ? searchParams.get("tab") || "journal" : null;
-  const date = onJournal ? searchParams.get("date") : null;
-  const hrefOf = (tab: string) => {
-    const q = new URLSearchParams();
-    if (tab !== "journal") q.set("tab", tab);
-    if (date) q.set("date", date);
-    const qs = q.toString();
-    return qs ? `/journal?${qs}` : "/journal";
-  };
-  return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
-      {PHONE_TABS.map((t) => {
-        const on = current === t.id;
-        const Icon = t.icon;
-        return (
-          <Link
-            key={t.id}
-            href={hrefOf(t.id)}
-            replace={onJournal}
-            scroll
-            className={cn(
-              "flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors duration-200",
-              on ? "text-indigo-600 dark:text-indigo-400" : "text-muted-foreground"
-            )}
-          >
-            <Icon
-              className={cn(
-                "h-6 w-6 transition-transform duration-200 motion-reduce:transition-none",
-                on && "-translate-y-0.5 scale-110"
-              )}
-            />
-            {t.label}
           </Link>
         );
       })}
@@ -234,11 +82,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const { organization, organizations, organizationId, setOrganizationId } =
     useAdminOrg();
   const [open, setOpen] = useState(false);
+  /** Phones: the one bell asks these windows to open (their own buttons are hidden) */
+  const [ask, setAsk] = useState<BellRequests>({ visits: 0, orders: 0, messages: 0, sound: 0 });
   const brand = organization?.name || "Co-Admin";
+
+  const signOut = () => {
+    void disableAdminPush();
+    logout();
+  };
 
   return (
     <JournalAlertsProvider>
-    <div className="flex min-h-screen bg-background">
+    <div className="admin-shell flex min-h-screen bg-background">
       <aside className="hidden w-60 shrink-0 border-r bg-card md:flex md:flex-col">
         <div className="flex h-14 items-center border-b px-4">
           <span className="truncate text-sm font-bold tracking-wide text-primary">
@@ -270,10 +125,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             variant="ghost"
             size="sm"
             className="mt-1 w-full justify-start gap-2"
-            onClick={() => {
-              void disableAdminPush();
-              logout();
-            }}
+            onClick={signOut}
           >
             <LogOut className="h-4 w-4" />
             Déconnexion
@@ -282,10 +134,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-card/95 px-4 backdrop-blur">
+        <PhoneTopBar
+          brand={brand}
+          onAsk={(key) => setAsk((a) => ({ ...a, [key]: a[key] + 1 }))}
+          onLogout={signOut}
+        >
+          {isStaff ? <StaffShiftClock /> : null}
+        </PhoneTopBar>
+        {/* Phones: still mounted (live windows, sounds) but unseen; small menus open under the phone bell */}
+        <header className="z-30 flex items-center max-sm:invisible max-sm:fixed max-sm:right-3 max-sm:top-3 max-sm:h-11 sm:sticky sm:top-0 sm:h-14 sm:gap-3 sm:border-b sm:bg-card/95 sm:px-4 sm:backdrop-blur max-sm:[&>*]:absolute max-sm:[&>*]:right-0">
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className={cn("md:hidden", journalOps && "max-sm:hidden")}>
+              <Button variant="ghost" size="icon" className="max-sm:hidden md:hidden">
                 <Menu className="h-5 w-5" />
               </Button>
             </SheetTrigger>
@@ -299,15 +159,20 @@ export function AdminShell({ children }: { children: ReactNode }) {
           {/* The Journal puts its date here on wide screens (JournalClient, portal) */}
           <div id="admin-header-slot" className="flex min-w-0 items-center gap-2 empty:hidden max-xl:hidden" />
           <div className="flex-1" />
-          {isStaff ? <StaffShiftClock /> : null}
-          {/* Phones with the Journal: refresh is in Plus, the plan in the Journal's top card */}
-          <div className={cn("contents", journalOps && "max-sm:hidden")}>
+          {isStaff ? (
+            <div className="contents max-sm:hidden">
+              <StaffShiftClock />
+            </div>
+          ) : null}
+          {/* Phones: refresh is in the menu, the plan in the Journal's top card */}
+          <div className="contents max-sm:hidden">
             <RefreshButton />
           </div>
           {journalOps || can("reservations", "read") ? (
             <AdminAlerts
               journal={journalOps}
               reservations={can("reservations", "read")}
+              openRequest={ask.sound}
             />
           ) : null}
           {journalOps ? (
@@ -316,20 +181,21 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 <SeatOccupancyBoard variant="icon" />
               </div>
               <JournalAlertNavBell />
-              <StaffInboxBell />
-              <ProductOrderBell />
+              <StaffInboxBell openRequest={ask.messages} />
+              <ProductOrderBell openRequest={ask.orders} />
             </>
           ) : null}
           {can("reservations", "read") ? <BookingRequestBell /> : null}
           {journalOps ? (
             <>
-              <VisitRequestBell />
+              <VisitRequestBell openRequest={ask.visits} />
               <CheckoutNotify />
               <NewClientPopup />
             </>
           ) : null}
         </header>
-        <main className={cn("flex-1 p-4 md:p-6", journalOps && "max-sm:pb-24")}>{children}</main>
+        {/* Phones: the page title is in the top bar */}
+        <main className={cn("flex-1 p-4 md:p-6 max-sm:pt-2 max-sm:[&_h1]:sr-only", journalOps && "max-sm:pb-32")}>{children}</main>
         {journalOps ? <PhoneTabBar /> : null}
       </div>
     </div>

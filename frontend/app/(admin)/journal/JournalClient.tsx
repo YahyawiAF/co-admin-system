@@ -187,7 +187,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { NavLinks, PHONE_TABS, type PhoneTab } from "@/components/admin/AdminShell";
+import { PHONE_TABS, type PhoneTab } from "@/components/admin/admin-nav";
 
 // Windows opened on demand: kept out of the first download so the Journal shows sooner on phones
 const JournalEditSheet = dynamic(() => import("@/components/admin/JournalEditSheet").then((m) => m.JournalEditSheet));
@@ -248,7 +248,7 @@ export default function JournalClient() {
 
   // Phones (< sm): each block belongs to a bottom tab; computers show everything as before
   const tabParam = searchParams.get("tab");
-  const phoneTab: PhoneTab = PHONE_TABS.some((t) => t.id === tabParam) ? (tabParam as PhoneTab) : "journal";
+  const phoneTab: PhoneTab = PHONE_TABS.find((t) => t === tabParam) ?? "journal";
   const tabCls = (...tabs: PhoneTab[]) =>
     tabs.includes(phoneTab)
       ? "max-sm:animate-in max-sm:fade-in-0 max-sm:slide-in-from-bottom-2 max-sm:duration-300 motion-reduce:animate-none"
@@ -260,6 +260,20 @@ export default function JournalClient() {
     const qs = q.toString();
     router.replace(qs ? `/journal?${qs}` : "/journal", { scroll: true });
   };
+  // The phone « + » lands here with ?do=: open that window once and clean the address
+  const [resaRequest, setResaRequest] = useState(0);
+  const [cafeRequest, setCafeRequest] = useState(0);
+  const doParam = searchParams.get("do");
+  useEffect(() => {
+    if (!doParam) return;
+    const q = new URLSearchParams(window.location.search);
+    q.delete("do");
+    router.replace(q.size ? `/journal?${q}` : "/journal", { scroll: false });
+    if (doParam === "arrivee") setCheckInRequest((n) => n + 1);
+    if (doParam === "resa") setResaRequest((n) => n + 1);
+    if (doParam === "cafe") setCafeRequest((n) => n + 1);
+    if (doParam === "depense") setExpensesOpen(true);
+  }, [doParam, router]);
   const isPhone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches;
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -2232,6 +2246,7 @@ export default function JournalClient() {
             <ReservationPanel
               journalDate={selectedDate}
               onDone={() => refetch()}
+              openRequest={resaRequest}
             />
           </div>
           {/* Opened by « Places libres », Plus or a seat: no button of its own */}
@@ -2389,6 +2404,7 @@ export default function JournalClient() {
             people={cafePeople}
             missingItemOf={missingItemOf}
             onBuy={setBuyItemId}
+            openRequest={cafeRequest}
           />
         </div>
         <div className={cn("min-w-0", tabCls("caisse"))}>
@@ -2702,7 +2718,7 @@ export default function JournalClient() {
         </Dialog>
       </div>
 
-      {/* Phones: Plus tab — settings, day actions, every page */}
+      {/* Phones: « Actions du jour » (from the menu) — settings and day actions */}
       <div className={cn("space-y-3 sm:hidden", tabCls("plus"))}>
         <div className="grid grid-cols-2 gap-2 [&>*:last-child:nth-child(odd)]:col-span-2">
           {[
@@ -2723,10 +2739,6 @@ export default function JournalClient() {
               {t.label}
             </button>
           ))}
-        </div>
-        <p className="px-1 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Pages</p>
-        <div className="rounded-3xl bg-card shadow-sm">
-          <NavLinks />
         </div>
       </div>
 
@@ -2929,7 +2941,7 @@ export default function JournalClient() {
       </Card>
 
       {selectedIds.size > 0 ? (
-        <div className="fixed bottom-4 left-1/2 z-40 flex w-[min(920px,calc(100%-2rem))] -translate-x-1/2 flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 shadow-lg">
+        <div className="fixed bottom-4 left-1/2 z-40 max-sm:bottom-28 flex w-[min(920px,calc(100%-2rem))] -translate-x-1/2 flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 shadow-lg">
           <div className="flex items-center gap-2 text-sm font-medium">
             <Badge variant="secondary">{selectedIds.size}</Badge>
             sélectionné{selectedIds.size > 1 ? "s" : ""}

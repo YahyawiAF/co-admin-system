@@ -165,7 +165,7 @@ export function QuestionsTab({ survey, orgName }: { survey: SurveyDetail; orgNam
         </div>
 
         {dirty ? (
-          <div className="ls-enter sticky bottom-3 flex items-center justify-end gap-2 rounded-lg border bg-background/95 p-2 shadow-sm backdrop-blur">
+          <div className="ls-enter sticky bottom-3 flex max-sm:bottom-28 items-center justify-end gap-2 rounded-lg border bg-background/95 p-2 shadow-sm backdrop-blur">
             <span className="mr-auto pl-2 text-sm text-muted-foreground">Modifications non enregistrées</span>
             <Button variant="ghost" size="sm" onClick={() => setList(survey.questions)}>
               <Undo2 className="h-4 w-4" /> Annuler

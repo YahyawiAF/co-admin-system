@@ -351,7 +351,7 @@ const KIND_LABEL: Record<JournalAlertItem["kind"], string> = {
   bill_soon: "Facture bientôt",
 };
 
-function useJournalAlertData() {
+export function useJournalAlertData() {
   const { data, snoozed } = useJournalAlerts();
   const bills = useDueBills();
 

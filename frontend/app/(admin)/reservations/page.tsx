@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
+import { SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DemandesView } from "@/components/admin/reservations/DemandesView";
@@ -12,8 +14,13 @@ import { pickMainFacility, seatSpacesOf } from "@/components/admin/reservations/
 import { bookingRequestsApi, facilityApi } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
 import { useStaffAccess } from "@/lib/staff-access";
+import { cn } from "@/lib/utils";
 
 type Tab = "demandes" | "jour" | "reglages";
+/** Phones: a word with a line under it, not a boxed tab */
+const PHONE_TAB =
+  "max-sm:h-11 max-sm:rounded-none max-sm:border-b-[3px] max-sm:border-transparent max-sm:px-0.5 max-sm:text-[15px] max-sm:shadow-none max-sm:data-[state=active]:border-indigo-600 max-sm:data-[state=active]:bg-transparent max-sm:data-[state=active]:text-indigo-600 max-sm:data-[state=active]:shadow-none";
+const DECIDE = ["booking-decision"];
 const TABS: Tab[] = ["demandes", "jour", "reglages"];
 
 export default function ReservationsAdminPage() {
@@ -35,6 +42,10 @@ export default function ReservationsAdminPage() {
     else url.searchParams.set("tab", t);
     window.history.replaceState(null, "", url.toString());
   };
+
+  // Phones: the settings button lives in the top bar (PhoneTopBar)
+  const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setPhoneSlot(document.getElementById("phone-header-slot")), []);
 
   const { data: pending = [] } = useQuery({
     queryKey: queryKeys.bookingRequestsPending,
@@ -72,7 +83,12 @@ export default function ReservationsAdminPage() {
     queryClient.invalidateQueries({ queryKey: queryKeys.bookingRequestsPending });
     queryClient.invalidateQueries({ queryKey: ["booking-requests"] });
   };
+  // A double tap sends one decision, not two
+  const once = (run: () => void) => {
+    if (!queryClient.isMutating({ mutationKey: DECIDE })) run();
+  };
   const approve = useMutation({
+    mutationKey: DECIDE,
     mutationFn: (id: string) => bookingRequestsApi.approve(id),
     onSuccess: () => {
       toast.success("Réservation acceptée");
@@ -81,6 +97,7 @@ export default function ReservationsAdminPage() {
     onError: (e: Error) => toast.error(e.message),
   });
   const reject = useMutation({
+    mutationKey: DECIDE,
     mutationFn: (id: string) => bookingRequestsApi.reject(id),
     onSuccess: () => {
       toast.success("Réservation refusée");
@@ -90,6 +107,7 @@ export default function ReservationsAdminPage() {
   });
 
   const cancel = useMutation({
+    mutationKey: DECIDE,
     mutationFn: ({ id, keepFee }: { id: string; keepFee: boolean }) => bookingRequestsApi.cancel(id, keepFee),
     onSuccess: (res) => {
       toast.success(
@@ -103,6 +121,7 @@ export default function ReservationsAdminPage() {
   });
 
   const remove = useMutation({
+    mutationKey: DECIDE,
     mutationFn: (id: string) => bookingRequestsApi.remove(id),
     onSuccess: () => {
       toast.success("Réservation supprimée");
@@ -114,8 +133,25 @@ export default function ReservationsAdminPage() {
 
   return (
     <Tabs value={isStaff && tab === "reglages" ? "demandes" : tab} onValueChange={changeTab} className="space-y-4">
+      {phoneSlot && !isStaff
+        ? createPortal(
+            <button
+              type="button"
+              aria-label="Réglages des réservations"
+              aria-pressed={tab === "reglages"}
+              onClick={() => changeTab(tab === "reglages" ? "demandes" : "reglages")}
+              className={cn(
+                "grid h-11 w-11 shrink-0 place-items-center rounded-full shadow-sm transition-[background-color,color,transform] duration-200 active:scale-90 motion-reduce:transition-none",
+                tab === "reglages" ? "bg-indigo-600 text-white" : "bg-card"
+              )}
+            >
+              <SlidersHorizontal className="h-5 w-5" />
+            </button>,
+            phoneSlot
+          )
+        : null}
       <div className="flex flex-wrap items-center gap-4">
-        <div className="flex-1">
+        <div className="flex-1 max-sm:hidden">
           <h1 className="text-2xl font-bold tracking-tight">Réservations</h1>
           <p className="text-sm text-muted-foreground">
             {tab === "demandes"
@@ -125,18 +161,18 @@ export default function ReservationsAdminPage() {
                 : "Frais, règles et photos vues par les visiteurs"}
           </p>
         </div>
-        <TabsList className="h-11 rounded-xl p-1">
-          <TabsTrigger value="demandes" className="h-9 gap-1.5 rounded-lg px-4 font-bold">
+        <TabsList className="h-11 rounded-xl p-1 max-sm:w-full max-sm:justify-start max-sm:gap-6 max-sm:rounded-none max-sm:bg-transparent max-sm:p-0">
+          <TabsTrigger value="demandes" className={cn("h-9 gap-1.5 rounded-lg px-4 font-bold", PHONE_TAB)}>
             Demandes
             {pending.length ? (
-              <span className="rounded-full bg-rose-600 px-1.5 text-[11px] font-extrabold text-white">{pending.length}</span>
+              <span className="rounded-full bg-rose-600 px-1.5 text-[11px] font-extrabold text-white max-sm:hidden">{pending.length}</span>
             ) : null}
           </TabsTrigger>
-          <TabsTrigger value="jour" className="h-9 rounded-lg px-4 font-bold">
+          <TabsTrigger value="jour" className={cn("h-9 rounded-lg px-4 font-bold", PHONE_TAB)}>
             Plan du jour
           </TabsTrigger>
           {!isStaff ? (
-            <TabsTrigger value="reglages" className="h-9 rounded-lg px-4 font-bold">
+            <TabsTrigger value="reglages" className="h-9 rounded-lg px-4 font-bold max-sm:hidden">
               Réglages &amp; photos
             </TabsTrigger>
           ) : null}
@@ -148,10 +184,10 @@ export default function ReservationsAdminPage() {
           lists={{ PENDING: pending, APPROVED: approved, REJECTED: rejected }}
           spaces={allSpaces}
           mayWrite={mayWrite}
-          onApprove={(id) => approve.mutate(id)}
-          onReject={(id) => reject.mutate(id)}
-          onDelete={(id) => remove.mutate(id)}
-          onCancel={(id, keepFee) => cancel.mutate({ id, keepFee })}
+          onApprove={(id) => once(() => approve.mutate(id))}
+          onReject={(id) => once(() => reject.mutate(id))}
+          onDelete={(id) => once(() => remove.mutate(id))}
+          onCancel={(id, keepFee) => once(() => cancel.mutate({ id, keepFee }))}
           busy={approve.isPending || reject.isPending || remove.isPending || cancel.isPending}
         />
       </TabsContent>
