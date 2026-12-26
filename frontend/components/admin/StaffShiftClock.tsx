@@ -15,7 +15,7 @@ export function formatHm(min: number) {
 
 /** Staff header chip: the beat opens the shift on the space Wi-Fi; shows hours, never money. */
 export function StaffShiftClock() {
-  const { data } = useQuery({
+  const { data, fetchStatus } = useQuery({
     queryKey: ["staff-shift-beat"],
     queryFn: () => staffShiftsApi.beat(),
     refetchInterval: BEAT_MS,
@@ -33,19 +33,12 @@ export function StaffShiftClock() {
   const t = data.today;
   const running = !!t && !t.endedAt;
   const live = running
-    ? Math.max(t.minutes, (Date.now() - new Date(t.startedAt).getTime()) / 60_000 - t.offWifiMinutes)
+    ? Math.max(t.minutes, (Date.now() - new Date(t.startedAt).getTime()) / 60_000)
     : t?.minutes ?? 0;
-  const paused = running && !data.onWifi;
+  // Offline, or on another connection. Hours keep running either way
+  const connect = !data.onWifi || fetchStatus === "paused";
 
-  const label = !t
-    ? data.onWifi
-      ? "⏱ —"
-      : "📵 Pas à l'espace"
-    : running
-      ? paused
-        ? `📵 ${formatHm(t.minutes)}`
-        : `⏱ ${formatHm(live)}`
-      : `✓ ${formatHm(live)}`;
+  const label = !t ? "⏱ —" : running ? `⏱ ${formatHm(live)}` : `✓ ${formatHm(live)}`;
 
   return (
     <Popover>
@@ -53,15 +46,21 @@ export function StaffShiftClock() {
         <button
           className={cn(
             "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold transition-colors duration-200",
-            running && !paused && "bg-emerald-50 text-emerald-700",
-            paused && "bg-amber-50 text-amber-800",
-            !running && "bg-muted text-muted-foreground"
+            running && !connect && "bg-emerald-50 text-emerald-700",
+            connect && "bg-amber-50 text-amber-800",
+            !running && !connect && "bg-muted text-muted-foreground"
           )}
         >
-          {running && !paused ? (
+          {running && !connect ? (
             <span className="h-2 w-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
           ) : null}
-          {label}
+          {connect ? (
+            <span className="whitespace-nowrap">
+              📶 Connecte-toi<span className="max-sm:hidden"> au Wi-Fi</span>
+            </span>
+          ) : (
+            label
+          )}
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64 space-y-3">
@@ -74,9 +73,9 @@ export function StaffShiftClock() {
                 : "Pas encore de shift aujourd'hui"}
           </p>
           <p className="text-3xl font-black">{formatHm(live)}</p>
-          {paused || (!t && !data.onWifi) ? (
-            <p className="text-xs text-amber-700">Hors Wi-Fi de l&apos;espace : pas compté.</p>
-          ) : null}
+          <p className={cn("text-xs", connect ? "text-amber-700" : "text-muted-foreground")}>
+            {connect ? "Connecte-toi au Wi-Fi de l'espace." : "Reste connecté au Wi-Fi de l'espace."}
+          </p>
         </div>
         <div className="grid grid-cols-2 gap-2 text-sm">
           <div className="rounded-lg bg-muted p-2">

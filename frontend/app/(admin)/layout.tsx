@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useStaffAccess } from "@/lib/staff-access";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { useSpaceWifiBeat } from "@/components/admin/SpaceWifiSettings";
+import { SpaceAddressPrompt } from "@/components/admin/SpaceWifiSettings";
 
 export default function AdminLayout({
   children,
@@ -17,7 +17,6 @@ export default function AdminLayout({
   const pathname = usePathname();
   const { isStaff, canOpen, homePath } = useStaffAccess();
   const blocked = isAuthenticated && isStaff && !canOpen(pathname);
-  useSpaceWifiBeat(isAuthenticated);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -42,6 +41,7 @@ export default function AdminLayout({
 
   return (
     <AdminShell>
+      <SpaceAddressPrompt />
       {blocked ? (
         <div className="mx-auto mt-20 max-w-md text-center text-sm text-muted-foreground">
           {homePath

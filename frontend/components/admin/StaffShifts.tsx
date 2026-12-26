@@ -290,7 +290,6 @@ function TodayCard({
           <p className="mt-2 text-4xl font-black">{formatHm(s.minutes)}</p>
           <p className="text-sm text-muted-foreground">
             {hhmm(s.startedAt)} → {s.endedAt ? hhmm(s.endedAt) : "…"}
-            {s.offWifiMinutes ? ` · 📵 ${s.offWifiMinutes} min hors Wi-Fi` : ""}
             {money && s.amount != null ? (
               <>
                 {" · "}

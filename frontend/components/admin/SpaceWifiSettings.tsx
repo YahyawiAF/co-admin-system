@@ -1,42 +1,100 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Wifi } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { organizationsApi, type WifiCheck } from "@/lib/api/resources";
 import { cn } from "@/lib/utils";
 
 const QUERY_KEY = ["space-wifi"];
-const RECEPTION_PC_KEY = "cowork-reception-pc";
+const BEAT_KEY = ["space-wifi-beat"];
+/** Address someone said « Non » to on this computer: { ip, at } */
+const NOT_SPACE_KEY = "cowork-not-space-ip";
+const NOT_SPACE_MS = 12 * 60 * 60_000;
 const BEAT_MS = 2 * 60_000;
 /** Same as the server's SPACE_IP_FRESH_MS */
 const FRESH_MS = 10 * 60_000;
 
-function isReceptionPc() {
+function saidNo(ip: string) {
   try {
-    return localStorage.getItem(RECEPTION_PC_KEY) === "1";
+    const no = JSON.parse(localStorage.getItem(NOT_SPACE_KEY) || "null");
+    return no?.ip === ip && Date.now() - no.at < NOT_SPACE_MS;
   } catch {
     return false;
   }
 }
 
-/**
- * Admin layout: the reception PC tells the server the space's public IP every 2 min,
- * so app pointage can check « on the space Wi-Fi » even when the box changes its IP.
- */
-export function useSpaceWifiBeat(enabled: boolean) {
-  useEffect(() => {
-    if (!enabled) return;
-    const beat = () => {
-      if (isReceptionPc()) organizationsApi.spaceWifiBeat().catch(() => {});
-    };
-    beat();
-    const t = setInterval(beat, BEAT_MS);
-    return () => clearInterval(t);
-  }, [enabled]);
+/** A phone can be in the space but on 4G: only computers may name a new address */
+const isPhone = () => /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+
+function useSpaceAddress() {
+  const qc = useQueryClient();
+  const { data } = useQuery({
+    queryKey: BEAT_KEY,
+    queryFn: () => organizationsApi.spaceWifiBeat(),
+    refetchInterval: BEAT_MS,
+    refetchIntervalInBackground: true,
+    retry: false,
+  });
+  const confirm = useMutation({
+    mutationFn: (ip: string) => organizationsApi.spaceWifiBeat({ confirmIp: ip }),
+    onSuccess: (d) => {
+      qc.setQueryData(BEAT_KEY, d);
+      qc.invalidateQueries({ queryKey: QUERY_KEY });
+      qc.invalidateQueries({ queryKey: ["staff-shift-beat"] });
+      if (!d.ask) toast.success("Wi-Fi de l’espace enregistré");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return { ask: data?.ask && !isPhone() ? data.ask : null, confirm };
+}
+
+/** Every admin screen: keeps the space's address fresh, asks before saving a new one. */
+export function SpaceAddressPrompt() {
+  const { ask, confirm } = useSpaceAddress();
+  const [no, setNo] = useState<string | null>(null);
+  const sayNo = () => {
+    if (!ask) return;
+    setNo(ask);
+    organizationsApi.spaceWifiBeat({ refuseIp: ask }).catch(() => {});
+    try {
+      localStorage.setItem(NOT_SPACE_KEY, JSON.stringify({ ip: ask, at: Date.now() }));
+    } catch {
+      /* asked again after a reload */
+    }
+  };
+
+  return (
+    <AlertDialog open={!!ask && ask !== no && !saidNo(ask)}>
+      <AlertDialogContent className="max-w-sm rounded-3xl motion-reduce:animate-none">
+        <AlertDialogHeader>
+          <AlertDialogTitle className="flex items-center justify-center gap-2 sm:justify-start">
+            <Wifi className="h-5 w-5 text-indigo-600" aria-hidden />
+            Ce PC est sur le Wi-Fi de l’espace ?
+          </AlertDialogTitle>
+          <AlertDialogDescription>Ailleurs ou en 4G : réponds Non.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="outline" size="lg" disabled={confirm.isPending} onClick={sayNo}>
+            Non
+          </Button>
+          <Button size="lg" disabled={confirm.isPending} onClick={() => ask && confirm.mutate(ask)}>
+            Oui
+          </Button>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
 }
 
 const MODES: { value: WifiCheck; label: string }[] = [
@@ -54,31 +112,13 @@ export function SpaceWifiSettings() {
     refetchInterval: 60_000,
     retry: false,
   });
-  const [receptionPc, setReceptionPc] = useState(false);
-  useEffect(() => setReceptionPc(isReceptionPc()), []);
+  const { ask, confirm } = useSpaceAddress();
 
   const save = useMutation({
     mutationFn: (mode: WifiCheck) => organizationsApi.updateSpaceWifi(mode),
     onSuccess: (d) => qc.setQueryData(QUERY_KEY, d),
     onError: (e: Error) => toast.error(e.message),
   });
-
-  const toggleReceptionPc = (on: boolean) => {
-    try {
-      if (on) localStorage.setItem(RECEPTION_PC_KEY, "1");
-      else localStorage.removeItem(RECEPTION_PC_KEY);
-    } catch {
-      toast.error("Ce navigateur bloque le réglage");
-      return;
-    }
-    setReceptionPc(on);
-    if (on) {
-      organizationsApi
-        .spaceWifiBeat()
-        .then(() => qc.invalidateQueries({ queryKey: QUERY_KEY }))
-        .catch((e: Error) => toast.error(e.message));
-    }
-  };
 
   const seenAt = data?.seenAt ? new Date(data.seenAt) : null;
   const minutes = seenAt ? Math.max(0, Math.round((Date.now() - seenAt.getTime()) / 60_000)) : null;
@@ -102,13 +142,27 @@ export function SpaceWifiSettings() {
           />
           {fresh
             ? `Internet de l’espace · vu il y a ${minutes} min`
-            : "Pas vu · activez « PC de l’accueil » sur le PC de l’accueil"}
+            : "Pas vu · ouvrez l’admin sur un PC de l’espace"}
         </div>
 
-        <label className="flex items-center justify-between gap-3 rounded-xl border p-3">
-          <span className="font-medium">Ce PC est à l’accueil</span>
-          <Switch checked={receptionPc} onCheckedChange={toggleReceptionPc} />
-        </label>
+        {data?.answer ? (
+          <p className="text-sm text-muted-foreground">
+            {data.answer.yes ? "Nouvelle adresse confirmée par" : "Adresse inchangée · Non de"}{" "}
+            <b className="text-foreground">{data.answer.by || "—"}</b> ·{" "}
+            {new Date(data.answer.at).toLocaleString("fr-FR", {
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </p>
+        ) : null}
+        {/* Someone tapped « Non » by mistake */}
+        {ask ? (
+          <Button variant="outline" className="w-full" disabled={confirm.isPending} onClick={() => confirm.mutate(ask)}>
+            Ce PC est sur le Wi-Fi de l’espace
+          </Button>
+        ) : null}
 
         <div className="grid grid-cols-3 gap-1 rounded-full bg-slate-100 p-1 text-sm font-semibold dark:bg-muted">
           {MODES.map((m) => (

@@ -2524,15 +2524,21 @@ export const organizationsApi = {
   updateSpaceWifi(mode: WifiCheck) {
     return http.patch<SpaceWifi>(withOrgQuery("/organizations/space-wifi"), { mode });
   },
-  /** Reception PC: tells the server the space's current public IP */
-  spaceWifiBeat() {
-    return http.post<{ ok: boolean }>("/organizations/space-wifi/beat", {});
+  /** Keeps the space's address fresh; `ask` = this connection is new, answer with confirmIp / refuseIp */
+  spaceWifiBeat(answer: { confirmIp?: string; refuseIp?: string } = {}) {
+    return http.post<{ ask: string | null }>("/organizations/space-wifi/beat", answer);
   },
 };
 
 /** App pointage: OFF, NOTE (tag « 4G » in Journal) or BLOCK (space Wi-Fi only) */
 export type WifiCheck = "OFF" | "NOTE" | "BLOCK";
-export type SpaceWifi = { mode: WifiCheck; seenAt: string | null; offWifiToday: number };
+export type SpaceWifi = {
+  mode: WifiCheck;
+  seenAt: string | null;
+  offWifiToday: number;
+  /** Last answer to « Ce PC est sur le Wi-Fi de l'espace ? » (yes = new address saved) */
+  answer: { by: string | null; yes: boolean; at: string } | null;
+};
 
 /** Secret admin link: /<key>/admin unlocks a device; enabled = admin hidden for others */
 export type AdminGate = { enabled: boolean; key: string };
@@ -2865,7 +2871,6 @@ export type StaffShiftToday = {
   startedAt: string;
   endedAt: string | null;
   autoEnded: boolean;
-  offWifiMinutes: number;
   minutes: number;
   amount?: number;
 };
@@ -2897,7 +2902,7 @@ export type StaffShiftRow = {
 
 export type MyShiftHours = {
   onWifi: boolean;
-  today: { startedAt: string; endedAt: string | null; minutes: number; offWifiMinutes: number } | null;
+  today: { startedAt: string; endedAt: string | null; minutes: number } | null;
   weekMinutes: number;
   monthMinutes: number;
 };

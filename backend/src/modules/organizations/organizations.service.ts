@@ -7,6 +7,7 @@ import {
 import { createHash, randomInt } from 'crypto';
 import { Role } from '@prisma/client';
 import { PrismaService } from 'database/prisma.service';
+import { PushService } from '../push/push.service';
 import { WIFI_CHECKS } from '../mobile/wifi-presence';
 
 /** No 0/O, 1/l/I: the code is read from a screen and typed on a phone */
@@ -20,9 +21,12 @@ export function adminGateDeviceToken(key: string) {
 
 type GateUser = { id?: string; userId?: string; sub?: string; role?: Role } | undefined;
 
+/** OpsEvent: who answered « Ce PC est sur le Wi-Fi de l'espace ? » (meta.yes) */
+const SPACE_IP_ANSWER = 'SPACE_IP_ANSWER';
+
 @Injectable()
 export class OrganizationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly push: PushService) {}
 
   private toPublic(org: {
     id: string;
@@ -352,7 +356,19 @@ export class OrganizationsService {
         members: { organizationId },
       },
     });
-    return { mode: org.wifiCheck, seenAt: org.spaceIpSeenAt, offWifiToday };
+    const last = await this.prisma.opsEvent.findFirst({
+      where: { type: SPACE_IP_ANSWER, meta: { path: ['organizationId'], equals: organizationId } },
+      orderBy: { occurredAt: 'desc' },
+      select: { occurredAt: true, meta: true },
+    });
+    return {
+      mode: org.wifiCheck,
+      seenAt: org.spaceIpSeenAt,
+      offWifiToday,
+      answer: last
+        ? { ...(last.meta as { by: string | null; yes: boolean }), at: last.occurredAt }
+        : null,
+    };
   }
 
   async updateSpaceWifi(
@@ -371,8 +387,11 @@ export class OrganizationsService {
     return this.spaceWifi(user, organizationId);
   }
 
-  /** Reception PC (any staff login) reports the space's current public IP */
-  async spaceWifiBeat(user: GateUser, ip: string | null) {
+  /**
+   * Any admin login. The known address stays fresh by itself; a new one is saved only
+   * after a tap: a laptop at home used to replace it and members were refused (26 Dec 2026).
+   */
+  async spaceWifiBeat(user: GateUser, ip: string | null, answer?: { confirmIp?: string; refuseIp?: string }) {
     const userId = user?.id ?? user?.userId ?? user?.sub;
     if (!userId || !ip) throw new ForbiddenException('Accès refusé');
     const membership = await this.prisma.organizationMembership.findFirst({
@@ -381,11 +400,55 @@ export class OrganizationsService {
     });
     const organizationId =
       membership?.organizationId ?? (await this.gateOrgId(user));
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { wifiCheck: true, spaceIp: true },
+    });
+    if (!org) throw new NotFoundException('Organisation introuvable');
+    const changed = org.spaceIp !== ip;
+    // The answer must be the address asked about: the laptop may have changed Wi-Fi since
+    if (changed && answer?.confirmIp !== ip) {
+      // The owner's own « Non » (at home) is not news
+      if (answer?.refuseIp === ip && user?.role === Role.STAFF) {
+        await this.recordSpaceIpAnswer(organizationId, userId, false, ip, org.spaceIp);
+      }
+      return { ask: org.wifiCheck === 'OFF' ? null : ip };
+    }
     await this.prisma.organization.update({
       where: { id: organizationId },
       data: { spaceIp: ip, spaceIpSeenAt: new Date() },
     });
-    return { ok: true };
+    if (changed) await this.recordSpaceIpAnswer(organizationId, userId, true, ip, org.spaceIp);
+    return { ask: null };
+  }
+
+  /** Keeps the answer and tells the owners on their phone (not the person who answered) */
+  private async recordSpaceIpAnswer(
+    organizationId: string,
+    userId: string,
+    yes: boolean,
+    ip: string,
+    previousIp: string | null,
+  ) {
+    const who = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { fullname: true },
+    });
+    const by = who?.fullname ?? null;
+    await this.prisma.opsEvent.create({
+      data: { type: SPACE_IP_ANSWER, meta: { organizationId, userId, by, yes, ip, previousIp } },
+    });
+    void this.push.sendToOrgAdmins(
+      organizationId,
+      {
+        title: yes ? '📶 Nouvelle adresse Wi-Fi' : '📶 Adresse Wi-Fi inchangée',
+        body: yes ? `Confirmée par ${by ?? '—'}` : `${by ?? '—'} n’est pas sur le Wi-Fi de l’espace`,
+        tag: 'space-wifi',
+        url: '/facility',
+        requireInteraction: false,
+      },
+      userId,
+    ).catch(() => undefined);
   }
 
   async updateAdminGate(

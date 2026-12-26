@@ -84,7 +84,7 @@ export class OrganizationsController {
     return this.organizationsService.updateSpaceWifi(req.user, organizationId, body?.mode);
   }
 
-  /** Reception PC, every 2 min: the space's public IP (any staff login) */
+  /** Every admin screen, every 2 min. confirmIp / refuseIp: the « Oui » or « Non » for this new address */
   @Post('space-wifi/beat')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
@@ -95,8 +95,9 @@ export class OrganizationsController {
       headers: Record<string, string | string[] | undefined>;
       ip?: string;
     },
+    @Body() body?: { confirmIp?: string; refuseIp?: string },
   ) {
-    return this.organizationsService.spaceWifiBeat(req.user, requestIp(req));
+    return this.organizationsService.spaceWifiBeat(req.user, requestIp(req), body);
   }
 
   @Get('crm')

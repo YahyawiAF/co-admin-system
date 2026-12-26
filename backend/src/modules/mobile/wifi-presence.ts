@@ -1,12 +1,12 @@
 /**
  * App pointage only on the space Wi-Fi (owner, 20 Dec 2026).
  * A phone can't tell a web app its Wi-Fi name, so we compare public IPs: all the
- * space's networks go out through one box, whose IP the reception PC reports.
+ * space's networks go out through one box, whose IP the admin screens in the space report.
  */
 export const WIFI_CHECKS = ['OFF', 'NOTE', 'BLOCK'] as const;
 export type WifiCheck = (typeof WIFI_CHECKS)[number];
 
-/** Reception PC beats every 2 min; an older IP may be stale (box changes it) → never tag or block */
+/** Admin screens beat every 2 min; an older IP may be stale (box changes it) → never tag or block */
 export const SPACE_IP_FRESH_MS = 10 * 60_000;
 
 export type WifiVerdict = 'ok' | 'tag' | 'block';
