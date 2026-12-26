@@ -34,10 +34,10 @@ export function tunisWeekMonthStart(d: Date) {
   };
 }
 
-/** Is the account open on this date? A one-day exception beats the weekly days. */
-export function dayOpen(workDays: number[], override: boolean | null | undefined, date: Date) {
+/** Is the account open on this date? A one-day exception beats freeStart and the weekly days. */
+export function dayOpen(workDays: number[], override: boolean | null | undefined, date: Date, freeStart = false) {
   if (override != null) return override;
-  return workDays.includes(tunisWeekday(date));
+  return freeStart || workDays.includes(tunisWeekday(date));
 }
 
 /** Paid minutes: start → end. */

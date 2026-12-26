@@ -2879,6 +2879,8 @@ export type StaffShiftBoardRow = {
   userId: string;
   fullname: string | null;
   workDays: number[];
+  /** Starts any day without waiting; the owner accepts or closes */
+  freeStart: boolean;
   override: boolean | null;
   openToday: boolean;
   shift: StaffShiftToday | null;
@@ -2924,6 +2926,15 @@ export const staffShiftsApi = {
   },
   schedule(userId: string, workDays: number[]) {
     return http.patch(`/staff-shifts/staff/${userId}/schedule`, { organizationId: getAdminOrganizationId(), workDays });
+  },
+  freeStart(userId: string, on: boolean) {
+    return http.patch(`/staff-shifts/staff/${userId}/free-start`, { organizationId: getAdminOrganizationId(), on });
+  },
+  toReview() {
+    return http.get<{ id: string; startedAt: string; fullname: string | null }[]>(withOrgQuery("/staff-shifts/to-review"));
+  },
+  review(id: string, accept: boolean) {
+    return http.post(`/staff-shifts/${id}/review`, { organizationId: getAdminOrganizationId(), accept });
   },
   today(userId: string, open: boolean | null) {
     return http.patch(`/staff-shifts/staff/${userId}/today`, { organizationId: getAdminOrganizationId(), open });

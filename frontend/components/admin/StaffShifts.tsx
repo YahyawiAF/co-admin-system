@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { Switch } from "@/components/ui/switch";
 import { ListPager } from "@/components/ui/list-pager";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { staffShiftsApi, type StaffShiftBoardRow } from "@/lib/api/resources";
@@ -140,6 +141,17 @@ export function StaffShifts() {
                   );
                 })}
               </div>
+              <label className="mt-3 flex items-center justify-between gap-3 border-t pt-3">
+                <span>
+                  <span className="block text-sm font-semibold">Commence sans attendre</span>
+                  <span className="block text-xs text-muted-foreground">Tous les jours · tu acceptes ou fermes</span>
+                </span>
+                <Switch
+                  checked={r.freeStart}
+                  disabled={run.isPending}
+                  onCheckedChange={(on) => run.mutate(() => staffShiftsApi.freeStart(r.userId, on))}
+                />
+              </label>
             </div>
           ))}
         </div>

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useStaffAccess } from "@/lib/staff-access";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { StaffStartReview } from "@/components/admin/StaffStartReview";
 import { SpaceAddressPrompt } from "@/components/admin/SpaceWifiSettings";
 
 export default function AdminLayout({
@@ -42,6 +43,7 @@ export default function AdminLayout({
   return (
     <AdminShell>
       <SpaceAddressPrompt />
+      {isStaff ? null : <StaffStartReview />}
       {blocked ? (
         <div className="mx-auto mt-20 max-w-md text-center text-sm text-muted-foreground">
           {homePath

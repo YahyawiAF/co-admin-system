@@ -50,6 +50,22 @@ export class StaffShiftsController {
     return this.shifts.list(organizationId, actorOf(req).userId, Number(page) || 1);
   }
 
+  @Get('to-review')
+  async toReview(@Req() req: AuthedRequest, @Query('organizationId') organizationId: string) {
+    await this.staff.assertOrgAdmin(actorOf(req), organizationId);
+    return this.shifts.toReview(organizationId);
+  }
+
+  @Post(':id/review')
+  async review(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { organizationId: string; accept: boolean },
+  ) {
+    await this.staff.assertOrgAdmin(actorOf(req), body.organizationId);
+    return this.shifts.review(id, body.organizationId, actorOf(req).userId, body.accept === true);
+  }
+
   @Post(':id/end')
   async end(
     @Req() req: AuthedRequest,
@@ -68,6 +84,16 @@ export class StaffShiftsController {
   ) {
     await this.staff.assertOrgAdmin(actorOf(req), body.organizationId);
     return this.shifts.setSchedule(userId, body.organizationId, body.workDays);
+  }
+
+  @Patch('staff/:userId/free-start')
+  async freeStart(
+    @Req() req: AuthedRequest,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() body: { organizationId: string; on: boolean },
+  ) {
+    await this.staff.assertOrgAdmin(actorOf(req), body.organizationId);
+    return this.shifts.setFreeStart(userId, body.organizationId, body.on === true);
   }
 
   @Patch('staff/:userId/today')
