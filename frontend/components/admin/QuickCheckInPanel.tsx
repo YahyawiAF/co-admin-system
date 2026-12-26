@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { useIsPhone } from "@/lib/use-is-phone";
 import {
   facilityApi,
   journalApi,
@@ -130,7 +131,10 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
     lastOpenRequest.current = openRequest;
     setOpen(true);
   }, [openRequest]);
-  const [step, setStep] = useState("visitor");
+  const isPhone = useIsPhone();
+  /** "fiche" is a tab on phones only; on computers it is the right column. */
+  const [stepRaw, setStep] = useState("visitor");
+  const step = stepRaw === "fiche" && !isPhone ? "visitor" : stepRaw;
   const [mode, setMode] = useState<Mode>("existing");
   const [closeAfterCheckIn, setCloseAfterCheckIn] = useState(false);
   const [recentCheckIns, setRecentCheckIns] = useState<RecentCheckIn[]>([]);
@@ -720,6 +724,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
     },
     { value: "tarif", label: "Tarif", done: lines.length > 0 && canSubmit },
     { value: "space", label: "Espace", done: false },
+    { value: "fiche", label: "Fiche", done: false, count: lines.length },
   ];
 
   return (
@@ -738,27 +743,27 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
           + Check-in
         </Button>
       </DialogTrigger>
-      <DialogContent className="flex h-[92vh] max-h-[92vh] w-[96vw] max-w-7xl flex-col gap-0 overflow-hidden rounded-2xl border-0 p-0 sm:max-w-7xl [&>button]:right-4 [&>button]:top-4 [&>button]:rounded-full [&>button]:bg-white/20 [&>button]:p-1.5 [&>button]:text-white [&>button]:opacity-100 [&>button]:transition-colors [&>button:hover]:bg-white/30">
+      <DialogContent className="flex h-[92vh] max-h-[92vh] w-[96vw] max-w-7xl flex-col gap-0 overflow-hidden rounded-2xl border-0 p-0 max-sm:inset-0 max-sm:h-[100dvh] max-sm:translate-x-0 max-sm:translate-y-0 max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:rounded-none sm:max-w-7xl max-sm:[&>button]:top-[calc(0.875rem+env(safe-area-inset-top))] [&>button]:right-4 [&>button]:top-4 [&>button]:rounded-full [&>button]:bg-white/20 [&>button]:p-1.5 [&>button]:text-white [&>button]:opacity-100 [&>button]:transition-colors [&>button:hover]:bg-white/30">
         {/* Banner — same "mission" look as the visitor app modals */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 px-6 pb-5 pt-5 text-white">
+        <div className="relative overflow-hidden bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 px-6 pb-5 pt-5 text-white max-sm:shrink-0 max-sm:px-4 max-sm:pb-3 max-sm:pt-[calc(0.875rem+env(safe-area-inset-top))]">
           <div className="pointer-events-none absolute inset-0" aria-hidden>
             <div className="absolute -right-8 -top-10 h-36 w-36 rounded-full bg-white/10" />
             <div className="absolute -bottom-14 left-1/3 h-32 w-32 rounded-full bg-white/10" />
           </div>
           <div className="relative flex flex-wrap items-end justify-between gap-4 pr-10">
             <DialogHeader className="space-y-1 text-left">
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-100">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-100 max-sm:hidden">
                 Accueil · Check-in
               </p>
-              <DialogTitle className="flex items-center gap-2 text-2xl font-extrabold leading-tight text-white">
+              <DialogTitle className="flex items-center gap-2 text-2xl font-extrabold leading-tight text-white max-sm:text-xl">
                 <LogIn className="h-6 w-6" />
                 Nouvelle arrivée
               </DialogTitle>
-              <DialogDescription className="text-[13px] text-indigo-100">
+              <DialogDescription className="text-[13px] text-indigo-100 max-sm:sr-only">
                 Ctrl+S rechercher · Alt+0 auto · Alt+1…9 tarif · Ctrl+Entrée valider
               </DialogDescription>
             </DialogHeader>
-            <div className="flex gap-2">
+            <div className="flex gap-2 max-sm:hidden">
               <BannerChip
                 label={timeMode === "auto" ? "Arrivée · auto" : "Arrivée"}
                 value={hhmm(arrivedAt)}
@@ -771,7 +776,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
             </div>
           </div>
           {recentCheckIns.length > 0 ? (
-            <div className="relative mt-4 flex flex-wrap items-center gap-1.5">
+            <div className="relative mt-4 flex flex-wrap items-center gap-1.5 max-sm:mt-2 max-sm:[&>span:nth-of-type(n+3)]:hidden">
               <History className="h-3.5 w-3.5 text-indigo-100" />
               {recentCheckIns.map((r) => (
                 <span
@@ -785,24 +790,30 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
           ) : null}
         </div>
 
-        <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 max-sm:flex-col">
           <Tabs
             value={step}
             onValueChange={setStep}
-            className="flex min-h-0 min-w-0 flex-1 flex-col"
+            className={cn(
+              "flex min-h-0 min-w-0 flex-1 flex-col",
+              step === "fiche" && "flex-none"
+            )}
           >
-            <div className="border-b bg-muted/30 px-6 py-3">
-              <TabsList className="h-auto gap-2 bg-transparent p-0">
+            <div className="border-b bg-muted/30 px-6 py-3 max-sm:px-3 max-sm:py-2">
+              <TabsList className="h-auto gap-2 bg-transparent p-0 max-sm:grid max-sm:w-full max-sm:grid-cols-4 max-sm:gap-1 max-sm:rounded-2xl max-sm:bg-muted max-sm:p-1">
                 {STEPS.map((s, i) => (
                   <TabsTrigger
                     key={s.value}
                     value={s.value}
-                    disabled={s.value !== "visitor" && allHoursPool}
-                    className="group gap-2 rounded-full border bg-background px-3 py-1.5 text-sm font-semibold text-muted-foreground shadow-none transition-all duration-200 data-[state=active]:border-indigo-600 data-[state=active]:bg-indigo-600 data-[state=active]:text-white data-[state=active]:shadow-md motion-reduce:transition-none"
+                    disabled={(s.value === "tarif" || s.value === "space") && allHoursPool}
+                    className={cn(
+                      s.value === "fiche" && "sm:hidden",
+                      "group gap-2 max-sm:h-11 max-sm:gap-1 max-sm:rounded-xl max-sm:border-0 max-sm:bg-transparent max-sm:px-1 max-sm:text-[13px] rounded-full border bg-background px-3 py-1.5 text-sm font-semibold text-muted-foreground shadow-none transition-all duration-200 data-[state=active]:border-indigo-600 data-[state=active]:bg-indigo-600 data-[state=active]:text-white data-[state=active]:shadow-md motion-reduce:transition-none"
+                    )}
                   >
                     <span
                       className={cn(
-                        "flex h-5 w-5 items-center justify-center rounded-full text-[11px] transition-colors duration-200",
+                        "max-sm:hidden flex h-5 w-5 items-center justify-center rounded-full text-[11px] transition-colors duration-200",
                         s.done
                           ? "bg-emerald-500 text-white"
                           : "bg-muted text-foreground group-data-[state=active]:bg-white/25 group-data-[state=active]:text-white"
@@ -812,7 +823,12 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                     </span>
                     {s.label}
                     {s.count ? (
-                      <span className="rounded-full bg-indigo-100 px-1.5 text-[10px] text-indigo-700">
+                      <span
+                        className={cn(
+                          "rounded-full bg-indigo-100 px-1.5 text-[10px] text-indigo-700",
+                          s.value === "visitor" && "max-sm:hidden"
+                        )}
+                      >
                         {s.count}
                       </span>
                     ) : null}
@@ -821,13 +837,18 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
               </TabsList>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            <div
+              className={cn(
+                "min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:overscroll-contain max-sm:px-4 max-sm:py-4",
+                step === "fiche" && "hidden"
+              )}
+            >
               <TabsContent
                 value="visitor"
                 className="mt-0 space-y-5 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:duration-200 motion-reduce:animate-none"
               >
                 {/* Who */}
-                <div className="grid gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-3 gap-2">
                   {MODES.map((m) => {
                     const Icon = m.icon;
                     const active = mode === m.value;
@@ -837,7 +858,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                         type="button"
                         onClick={() => setMode(m.value)}
                         className={cn(
-                          "flex items-center gap-3 rounded-xl border-2 px-3 py-2.5 text-left transition-all duration-200 motion-reduce:transition-none",
+                          "flex items-center gap-3 rounded-xl border-2 px-3 py-2.5 text-left max-sm:flex-col max-sm:gap-1.5 max-sm:px-1 max-sm:text-center transition-all duration-200 motion-reduce:transition-none",
                           active
                             ? "border-indigo-600 bg-indigo-50 shadow-sm dark:bg-indigo-950/40"
                             : "border-transparent bg-muted/50 hover:border-muted-foreground/20 hover:bg-muted"
@@ -855,7 +876,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                         </span>
                         <span className="min-w-0">
                           <span className="block text-sm font-bold">{m.title}</span>
-                          <span className="block truncate text-xs text-muted-foreground">
+                          <span className="block truncate text-xs text-muted-foreground max-sm:hidden">
                             {m.hint}
                           </span>
                         </span>
@@ -894,7 +915,11 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                       <Input
                         ref={searchRef}
                         className="h-11 rounded-xl"
-                        placeholder="Nom, téléphone ou #visiteur — Entrée pour ajouter, ↑↓ pour choisir"
+                        placeholder={
+                          isPhone
+                            ? "Nom ou téléphone"
+                            : "Nom, téléphone ou #visiteur — Entrée pour ajouter, ↑↓ pour choisir"
+                        }
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         onKeyDown={(e) => {
@@ -912,9 +937,15 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                             removeLine(picked[picked.length - 1].id);
                           }
                         }}
-                        autoFocus
+                        // Phones: the keyboard would cover half of the window
+                        autoFocus={!isPhone}
                       />
-                      <div className="grid max-h-72 gap-1 overflow-y-auto rounded-xl border bg-muted/30 p-1 sm:grid-cols-2">
+                      <div
+                        className={cn(
+                          "grid max-h-72 gap-1 overflow-y-auto rounded-xl border bg-muted/30 p-1 max-sm:max-h-none sm:grid-cols-2",
+                          search.length < 2 && "max-sm:[&>button:nth-child(n+6)]:hidden"
+                        )}
+                      >
                         {filteredMembers.map((m, i) => {
                           const activeAbo = subOf(m);
                           const selected = pickedIds.has(m.id);
@@ -949,8 +980,8 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                                       Abonné
                                     </Badge>
                                   ) : null}
+                                  <UnpaidDebtBadge amount={debtByMember.get(m.id)} />
                                 </span>
-                                <UnpaidDebtBadge amount={debtByMember.get(m.id)} />
                                 <span className="text-xs text-muted-foreground">
                                   {m.phone}
                                   {m.group?.name ? ` · ${m.group.name}` : ""}
@@ -977,7 +1008,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                           value={newName}
                           onChange={(e) => setNewName(e.target.value)}
                           placeholder="Prénom"
-                          autoFocus
+                          autoFocus={!isPhone}
                         />
                       </div>
                       <div className="space-y-1.5">
@@ -1037,7 +1068,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                               <Plus className="h-4 w-4" />
                             </Button>
                           </div>
-                          <div className="flex gap-1">
+                          <div className="flex gap-1 max-sm:hidden">
                             {GUEST_COUNTS.map((n) => (
                               <button
                                 key={n}
@@ -1067,7 +1098,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                               ? "ex. Équipe Atlas → Équipe Atlas 1, 2, 3…"
                               : "Vide = Anonyme 1, 2, 3… automatique"
                           }
-                          autoFocus
+                          autoFocus={!isPhone}
                         />
                         <p className="text-xs text-muted-foreground">
                           {guestCount > 1
@@ -1115,10 +1146,10 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                         aria-hidden={timeMode !== "start"}
                       >
                         <div className="overflow-hidden">
-                          <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                          <div className="flex flex-wrap items-center gap-1.5 pt-2 max-sm:grid max-sm:grid-cols-4">
                             <Input
                               type="time"
-                              className="h-9 w-28 rounded-lg font-semibold tabular-nums"
+                              className="h-9 w-28 rounded-lg font-semibold tabular-nums max-sm:col-span-4 max-sm:h-11 max-sm:w-full"
                               value={arrival || hhmm(now)}
                               onChange={(e) => setArrival(e.target.value)}
                               tabIndex={timeMode === "start" ? 0 : -1}
@@ -1132,7 +1163,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                                   tabIndex={timeMode === "start" ? 0 : -1}
                                   onClick={() => setArrival(value)}
                                   className={cn(
-                                    "h-9 rounded-lg border px-2.5 text-xs font-semibold transition-colors duration-150",
+                                    "h-9 rounded-lg border px-2.5 text-xs font-semibold transition-colors duration-150 max-sm:h-11 max-sm:px-1",
                                     arrival === value
                                       ? "border-indigo-600 bg-indigo-600 text-white"
                                       : "bg-background hover:bg-muted"
@@ -1143,7 +1174,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                               );
                             })}
                             {arrivalInFuture ? (
-                              <span className="text-xs font-medium text-rose-600">
+                              <span className="text-xs font-medium text-rose-600 max-sm:col-span-4">
                                 Dans le futur
                               </span>
                             ) : null}
@@ -1152,8 +1183,8 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                       </div>
                     </section>
 
-                    {/* Tarif */}
-                    <section className="space-y-2 rounded-2xl border bg-card p-4">
+                    {/* Tarif (phones: the Tarif tab has them all) */}
+                    <section className="space-y-2 rounded-2xl border bg-card p-4 max-sm:hidden">
                       <div className="flex items-center justify-between">
                         <h3 className="flex items-center gap-2 text-sm font-bold">
                           <Sparkles className="h-4 w-4 text-indigo-600" /> Tarif
@@ -1311,9 +1342,16 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
             </div>
           </Tabs>
 
-          <aside className="flex w-[360px] shrink-0 flex-col border-l bg-muted/20">
-            <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-              <div className="flex items-center gap-2 font-bold">
+          <aside
+            className={cn(
+              "flex w-[360px] shrink-0 flex-col border-l bg-muted/20 max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:border-l-0",
+              step === "fiche"
+                ? "animate-in fade-in-0 duration-200 motion-reduce:animate-none"
+                : "max-sm:hidden"
+            )}
+          >
+            <div className="flex items-center justify-between gap-2 border-b px-4 py-3 max-sm:justify-end max-sm:border-b-0 max-sm:pb-0">
+              <div className="flex items-center gap-2 font-bold max-sm:hidden">
                 <ClipboardList className="h-4 w-4 text-indigo-600" />
                 Fiche
                 {lines.length ? (
@@ -1411,25 +1449,25 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
           </aside>
         </div>
 
-        <DialogFooter className="gap-2 border-t px-6 py-3 sm:justify-between">
-          <Button variant="ghost" onClick={() => setOpen(false)}>
+        <DialogFooter className="gap-2 border-t px-6 py-3 max-sm:shrink-0 max-sm:px-4 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:justify-between">
+          <Button variant="ghost" className="max-sm:hidden" onClick={() => setOpen(false)}>
             Fermer
           </Button>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 max-sm:flex-nowrap max-sm:flex-row-reverse">
             <Button
               variant="outline"
-              className="rounded-xl"
+              className="rounded-xl max-sm:h-[52px] max-sm:min-w-0 max-sm:flex-1 max-sm:rounded-2xl max-sm:border-0 max-sm:bg-gradient-to-r max-sm:from-indigo-600 max-sm:to-violet-600 max-sm:text-base max-sm:font-bold max-sm:text-white"
               disabled={!canSubmit || checkIn.isPending}
               onClick={() => submit(true)}
             >
-              Ajouter & fermer
+              {isPhone ? addLabel : "Ajouter & fermer"}
             </Button>
             <Button
-              className="rounded-xl bg-indigo-600 px-5 font-bold text-white transition-colors hover:bg-indigo-700"
+              className="rounded-xl bg-indigo-600 px-5 font-bold text-white transition-colors hover:bg-indigo-700 max-sm:h-[52px] max-sm:rounded-2xl max-sm:bg-indigo-50 max-sm:px-4 max-sm:text-indigo-700"
               disabled={!canSubmit || checkIn.isPending}
               onClick={() => submit(false)}
             >
-              {checkIn.isPending ? addLabel : `${addLabel} & suivant`}
+              {isPhone ? "+ Suivant" : checkIn.isPending ? addLabel : `${addLabel} & suivant`}
             </Button>
           </div>
         </DialogFooter>
@@ -1486,7 +1524,7 @@ function ChoiceCard({
       {icon ? (
         <span
           className={cn(
-            "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-200",
+            "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-200 max-sm:hidden",
             active ? "bg-indigo-600 text-white" : "bg-background text-muted-foreground"
           )}
         >
