@@ -812,6 +812,8 @@ model OrganizationMembership {
   permissions    Json?
   /// STAFF only: weekdays the account can log in (0 = Sunday … 6 = Saturday); StaffDayAccess overrides one day
   workDays       Int[]        @default([0, 1, 2, 3, 4, 5, 6])
+  /// STAFF only: can start any day without waiting; the owner is told and accepts or closes
+  freeStart      Boolean      @default(false)
   /// STAFF only: HOUR (payRate DT per hour) | SHIFT (payRate DT per shift). Super admin only.
   payMode        String       @default("HOUR")
   payRate        Float        @default(0)
@@ -2017,6 +2019,8 @@ model StaffShift {
   /// Ended by the closing-time rule, not by the owner: to check
   autoEnded      Boolean   @default(false)
   endedById      String?
+  /// Started by a freeStart account: the owner has not accepted or closed it yet
+  needsReview    Boolean   @default(false)
   /// Unused since 26 Dec 2026 (hours run from start to end); kept as history
   offWifiMinutes Int       @default(0)
   lastBeatAt     DateTime  @default(now())

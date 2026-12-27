@@ -14,6 +14,9 @@ describe('shift rules', () => {
     expect(dayOpen(monToSat, null, sunday)).toBe(false);
     expect(dayOpen(monToSat, true, sunday)).toBe(true);
     expect(dayOpen(monToSat, false, monday)).toBe(false);
+    // freeStart opens any day, but « Fermer » still wins
+    expect(dayOpen(monToSat, null, sunday, true)).toBe(true);
+    expect(dayOpen(monToSat, false, sunday, true)).toBe(false);
   });
 
   it('hours from start to end', () => {

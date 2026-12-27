@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { PrismaService } from 'database/prisma.service';
 import { ExpensesService } from '../expense/expense.service';
 import { wifiVerdict } from '../mobile/wifi-presence';
+import { PushService } from '../push/push.service';
 import { StaffAccessGuard } from './staff-access.guard';
 import {
   autoEndAt,
@@ -24,6 +25,7 @@ export class StaffShiftsService {
     private readonly prisma: PrismaService,
     private readonly expenses: ExpensesService,
     private readonly guard: StaffAccessGuard,
+    private readonly push: PushService,
   ) {}
 
   /** Only the super admin sees rates and DT (owner, 22 Dec 2026). */
@@ -98,22 +100,43 @@ export class StaffShiftsService {
       wifiVerdict({ mode: 'NOTE', spaceIp: org?.spaceIp, seenAt: org?.spaceIpSeenAt, ip }) === 'ok';
     const now = new Date();
 
-    await this.prisma.$transaction(async (tx) => {
+    const toReview = await this.prisma.$transaction(async (tx) => {
       // One beat at a time per staff: two tabs must not open two shifts
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
       const open = await tx.staffShift.findFirst({ where: { userId, organizationId, endedAt: null } });
       if (open) {
         await tx.staffShift.update({ where: { id: open.id }, data: { lastBeatAt: now } });
-        return;
+        return null;
       }
       // shortcut: one shift per calendar day; a second shift the same day needs a split-shift rule if the owner asks
       const today = await tx.staffShift.count({
         where: { userId, organizationId, startedAt: { gte: tunisDayStart(now) } },
       });
-      if (!today && onWifi) {
-        await tx.staffShift.create({ data: { userId, organizationId, startedAt: now, lastBeatAt: now } });
-      }
+      if (today || !onWifi) return null;
+      const m = await tx.organizationMembership.findUnique({
+        where: { userId_organizationId: { userId, organizationId } },
+        select: { freeStart: true, user: { select: { fullname: true } } },
+      });
+      const needsReview = !!m?.freeStart;
+      const s = await tx.staffShift.create({
+        data: { userId, organizationId, startedAt: now, lastBeatAt: now, needsReview },
+      });
+      return needsReview ? { id: s.id, fullname: m.user.fullname } : null;
     });
+    if (toReview) {
+      void this.push
+        .sendToOrgAdmins(
+          organizationId,
+          {
+            title: `👋 ${toReview.fullname || 'Employé'} a commencé`,
+            body: 'Accepter ou fermer',
+            tag: `staff-start-${toReview.id}`,
+            url: '/equipe',
+          },
+          userId,
+        )
+        .catch(() => undefined);
+    }
     return { onWifi, ...(await this.myHours(userId, organizationId)) };
   }
 
@@ -137,6 +160,31 @@ export class StaffShiftsService {
   }
 
   /* ───────────── owner side ───────────── */
+
+  /** Running shifts started without waiting: the owner accepts or closes (shown on every admin page). */
+  async toReview(organizationId: string) {
+    const rows = await this.prisma.staffShift.findMany({
+      where: { organizationId, needsReview: true, endedAt: null },
+      orderBy: { startedAt: 'asc' },
+      select: { id: true, startedAt: true, user: { select: { fullname: true } } },
+    });
+    return rows.map((s) => ({ id: s.id, startedAt: s.startedAt, fullname: s.user.fullname }));
+  }
+
+  /** Close = shift ended now (time already worked stays due) and the account shut for today. */
+  async review(shiftId: string, organizationId: string, actorId: string, accept: boolean) {
+    // One answer wins: two owners, or a double tap
+    const { count } = await this.prisma.staffShift.updateMany({
+      where: { id: shiftId, organizationId, needsReview: true, endedAt: null },
+      data: { needsReview: false },
+    });
+    if (!count) throw new ConflictException('Déjà traité');
+    if (!accept) {
+      const s = await this.end(shiftId, organizationId, actorId);
+      await this.setToday(s.userId, organizationId, false);
+    }
+    return { ok: true };
+  }
 
   async board(organizationId: string, viewerId: string) {
     await this.closeStale(organizationId);
@@ -177,8 +225,9 @@ export class StaffShiftsService {
           userId: m.userId,
           fullname: m.user.fullname,
           workDays: m.workDays,
+          freeStart: m.freeStart,
           override,
-          openToday: dayOpen(m.workDays, override, now),
+          openToday: dayOpen(m.workDays, override, now, m.freeStart),
           shift: s
             ? {
                 id: s.id,
@@ -262,6 +311,16 @@ export class StaffShiftsService {
     });
     this.guard.invalidate(userId);
     return { workDays: days };
+  }
+
+  async setFreeStart(userId: string, organizationId: string, on: boolean) {
+    await this.staffMembership(userId, organizationId);
+    await this.prisma.organizationMembership.update({
+      where: { userId_organizationId: { userId, organizationId } },
+      data: { freeStart: on },
+    });
+    this.guard.invalidate(userId);
+    return { freeStart: on };
   }
 
   /** Open or close today only. `open: null` goes back to the weekly days. */

@@ -12,6 +12,7 @@ import { StaffService } from './staff.service';
 import { StaffShiftsController } from './staff-shifts.controller';
 import { StaffShiftsService } from './staff-shifts.service';
 import { ExpensesModule } from '../expense/expense.module';
+import { PushModule } from '../push/push.module';
 
 /**
  * Staff (employee) accounts: per-module permissions, hide-instead-of-delete,
@@ -19,7 +20,7 @@ import { ExpensesModule } from '../expense/expense.module';
  */
 @Global()
 @Module({
-  imports: [JwtModule.register({ secret: process.env.JWT_ACCESS_SECRET }), ExpensesModule],
+  imports: [JwtModule.register({ secret: process.env.JWT_ACCESS_SECRET }), ExpensesModule, PushModule],
   controllers: [StaffController, StaffShiftsController],
   providers: [
     PrismaService,

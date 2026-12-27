@@ -111,7 +111,7 @@ export class StaffAccessGuard implements CanActivate {
         deletedAt: true,
         accessToken: true,
         organizationMemberships: {
-          select: { organizationId: true, permissions: true, workDays: true },
+          select: { organizationId: true, permissions: true, workDays: true, freeStart: true },
           orderBy: { createdAt: 'asc' },
         },
         staffDayAccess: { where: { day: tunisDbDay() }, select: { organizationId: true, open: true } },
@@ -129,6 +129,7 @@ export class StaffAccessGuard implements CanActivate {
           m.workDays,
           user.staffDayAccess.find((d) => d.organizationId === m.organizationId)?.open,
           now,
+          m.freeStart,
         ),
       })),
     };
