@@ -4,6 +4,7 @@ import {
   houseRulesSettings,
   updateHouseRules,
 } from '../mobile/house-rules';
+import { popupSettings, updatePopupSettings } from '../mobile/popup-settings';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { orderUnitPrice } from '../product/order-price';
 import { PrismaService } from 'database/prisma.service';
@@ -180,6 +181,16 @@ export class PerformanceService {
   ) {
     const f = await this.facility(facilityId);
     return updateHouseRules(this.prisma, f.id, body);
+  }
+
+  async popupSettings(facilityId?: string) {
+    const f = await this.facility(facilityId);
+    return popupSettings(this.prisma, f.id);
+  }
+
+  async updatePopupSettings(facilityId: string | undefined, body: unknown) {
+    const f = await this.facility(facilityId);
+    return updatePopupSettings(this.prisma, f.id, body);
   }
 
   async houseRulesReaders(

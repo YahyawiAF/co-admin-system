@@ -56,6 +56,15 @@ function readOptimisticSession(
   }
 }
 
+/** The saved copy never says "on the space Wi-Fi": the phone may be elsewhere when it is read. */
+function saveStatus(data: MobileStatusResponse, memberId: string | null) {
+  writeLocalCache(
+    "mobile-status",
+    { ...data, onSpaceWifi: undefined, checkedAt: undefined },
+    memberId
+  );
+}
+
 /** Shared mobile status — one network poll for the whole shell. */
 export function useMobileStatus(opts?: {
   /** Override poll ms while visible (default 20s). */
@@ -74,13 +83,14 @@ export function useMobileStatus(opts?: {
   const query = useQuery({
     queryKey: ["mobile-status", memberId],
     queryFn: async (): Promise<MobileStatusResponse> => {
-      const data = await mobileApi.status(memberId!);
+      const checkedAt = Date.now();
+      const data = { ...(await mobileApi.status(memberId!)), checkedAt };
       const opt = readOptimisticSession(memberId!);
 
       // Server caught up — drop optimistic overlay
       if (data.session || (data.pendingRequest && !opt?.session)) {
         clearOptimisticSession();
-        writeLocalCache("mobile-status", data, memberId);
+        saveStatus(data, memberId);
         return data;
       }
 
@@ -94,7 +104,7 @@ export function useMobileStatus(opts?: {
           seat:
             (opt.seat as MobileStatusResponse["seat"]) ?? data.seat,
         };
-        writeLocalCache("mobile-status", merged, memberId);
+        saveStatus(merged, memberId);
         return merged;
       }
 
@@ -105,11 +115,11 @@ export function useMobileStatus(opts?: {
             (opt.pendingRequest as MobileStatusResponse["pendingRequest"]) ??
             null,
         };
-        writeLocalCache("mobile-status", merged, memberId);
+        saveStatus(merged, memberId);
         return merged;
       }
 
-      writeLocalCache("mobile-status", data, memberId);
+      saveStatus(data, memberId);
       return data;
     },
     enabled,

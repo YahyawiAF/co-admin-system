@@ -53,6 +53,22 @@ export class AnalyticsController {
     return this.performance.updateHouseRules(facilityId, body);
   }
 
+  /** Espace › Pop-ups */
+  @Get('popups')
+  @UseGuards(JwtAuthGuard)
+  popupSettings(@Query('facilityId') facilityId?: string) {
+    return this.performance.popupSettings(facilityId);
+  }
+
+  @Patch('popups')
+  @UseGuards(JwtAuthGuard)
+  updatePopupSettings(
+    @Query('facilityId') facilityId: string | undefined,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.performance.updatePopupSettings(facilityId, body);
+  }
+
   @Get('house-rules/readers')
   @UseGuards(JwtAuthGuard)
   houseRulesReaders(

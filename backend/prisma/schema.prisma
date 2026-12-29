@@ -910,6 +910,8 @@ model Facility {
   houseRulesBeforeForfait     Boolean              @default(true)
   /// ONCE (until the rules change), DAILY, or ALWAYS
   houseRulesFrequency         String               @default("ALWAYS")
+  /// Member app pop-ups: { arrival, maxPerVisit, items: [{ id, on }] }; null = defaults in popup-settings.ts
+  popupSettings               Json?
   /// Free text for the AI advisor: neighbourhood, clientele, competitors, goals
   businessContext             String?
   /// Location for weather and neighbourhood lookups (AI advisor)

@@ -32,6 +32,7 @@ import type {
 } from "@/lib/types";
 import { withOrgQuery, getAdminOrganizationId } from "@/lib/admin-org";
 import type { PricingRules, PricingTier } from "@/lib/session-pricing";
+import type { PopupSettings } from "@/lib/popups";
 import type {
   AdaptedSolution,
   AdvisorHealth,
@@ -635,6 +636,14 @@ export const analyticsApi = {
   ) {
     const q = facilityId ? `?facilityId=${facilityId}` : "";
     return http.patch<HouseRulesSettings>(`/analytics/house-rules${q}`, data);
+  },
+  popupSettings(facilityId?: string) {
+    const q = facilityId ? `?facilityId=${facilityId}` : "";
+    return http.get<PopupSettings>(`/analytics/popups${q}`);
+  },
+  updatePopupSettings(facilityId: string | undefined, data: Partial<PopupSettings>) {
+    const q = facilityId ? `?facilityId=${facilityId}` : "";
+    return http.patch<PopupSettings>(`/analytics/popups${q}`, data);
   },
   houseRulesReaders(opts: { page: number; filter: "all" | "read" | "unread"; facilityId?: string }) {
     const q = new URLSearchParams({ page: String(opts.page), filter: opts.filter });
@@ -1714,6 +1723,10 @@ export type MobileStatusResponse = {
   seat?: SeatAssignmentInfo | null;
   seatSettings?: MobileSeatSettings;
   member?: Member | null;
+  /** This phone is on the space Wi-Fi right now (false = elsewhere or unknown) */
+  onSpaceWifi?: boolean;
+  /** Set by useMobileStatus: when the server was asked; never on a saved copy */
+  checkedAt?: number;
 };
 
 export const mobileApi = {
@@ -2321,6 +2334,9 @@ export const mobileApi = {
     return http.post<BookingRequest>("/mobile/booking-request", data, {
       skipAuth: true,
     });
+  },
+  popupSettings(memberId: string) {
+    return http.get<PopupSettings>(`/mobile/popups/${memberId}`, { skipAuth: true });
   },
   houseRules(memberId: string) {
     return http.get<MemberHouseRules>(`/mobile/house-rules/${memberId}`, {
