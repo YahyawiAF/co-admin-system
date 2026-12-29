@@ -40,6 +40,7 @@ import Link from "next/link";
 import { GalleryUpload } from "@/components/admin/GalleryUpload";
 import { VisitorQrCard } from "@/components/admin/VisitorQrCard";
 import { HouseRulesSettings } from "@/components/admin/HouseRulesSettings";
+import { PopupSettings } from "@/components/admin/PopupSettings";
 import { AdminGateSettings } from "@/components/admin/AdminGateSettings";
 import { WifiNetworksTab } from "@/components/admin/WifiNetworksTab";
 import { PriceCategory, type FixtureKind, type Space, type SpaceFixture, type SpaceSeat, type SpaceTable, type SpaceWall } from "@/lib/types";
@@ -828,11 +829,12 @@ export default function FacilityPage() {
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="espaces">Espaces</TabsTrigger>
           <TabsTrigger value="wifi">📶 Wi-Fi</TabsTrigger>
           <TabsTrigger value="profile">Profil & QR</TabsTrigger>
           <TabsTrigger value="regles">Règlement</TabsTrigger>
+          <TabsTrigger value="popups">Pop-ups</TabsTrigger>
         </TabsList>
 
         <TabsContent value="espaces" className="mt-4">
@@ -2700,6 +2702,10 @@ export default function FacilityPage() {
 
         <TabsContent value="regles" className="mt-4">
           <HouseRulesSettings />
+        </TabsContent>
+
+        <TabsContent value="popups" className="mt-4">
+          <PopupSettings facilityId={facility?.id} />
         </TabsContent>
       </Tabs>
 

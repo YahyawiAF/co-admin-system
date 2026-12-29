@@ -252,7 +252,7 @@ export function HouseRulesProvider({ children }: { children: ReactNode }) {
   const [readUpTo, setReadUpTo] = useState(-1);
   const afterAccept = useRef<(() => void) | null>(null);
 
-  const { data, isLoading, isFetched } = useQuery({
+  const { data, isLoading, isFetched, isFetching } = useQuery({
     queryKey: ["house-rules", memberId],
     queryFn: async () => {
       const rules = await mobileApi.houseRules(memberId!);
@@ -349,11 +349,13 @@ export function HouseRulesProvider({ children }: { children: ReactNode }) {
   const close = () => {
     if (viewing) setMoment(null);
   };
+  // A copy saved less than 5 min ago is not fetched again: it counts as checked too.
+  const settled = isFetched || (!!data && !isFetching);
   // Other popups wait while the rules load or are on screen.
   const blocked = showing || (isLoading && !!memberId && onboarded);
 
   return (
-    <HouseRulesContext.Provider value={{ beforeForfait, showRules, hasRules: rules.length > 0, showing, settled: isFetched }}>
+    <HouseRulesContext.Provider value={{ beforeForfait, showRules, hasRules: rules.length > 0, showing, settled }}>
       <ModalGateContext.Provider value={{ blocked }}>{children}</ModalGateContext.Provider>
       {/* The only way out is « J'ai lu » + « C'est compris » (except when opened from the top bar). */}
       <QuestSheet

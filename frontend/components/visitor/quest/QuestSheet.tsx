@@ -88,7 +88,7 @@ export function QuestBanner({
           aria-label="Fermer"
           disabled={closeDisabled}
           onClick={onClose}
-          className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-white/20 transition hover:bg-white/30 disabled:opacity-40"
+          className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/20 transition hover:bg-white/30 disabled:opacity-40"
         >
           <X className="h-4 w-4" />
         </button>
@@ -187,7 +187,7 @@ export function QuestSheet({
     >
       <SheetContent
         side="bottom"
-        className="gap-0 border-0 bg-transparent p-0 shadow-none [&>button]:hidden"
+        className="gap-0 border-0 bg-transparent p-0 shadow-none data-[state=open]:duration-300 motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none [&>button]:hidden"
       >
         <div className="mx-auto flex max-h-[90dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-[28px] bg-white shadow-[0_-8px_32px_rgba(15,23,42,0.22)]">
           <QuestBanner

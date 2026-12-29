@@ -5,6 +5,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -122,11 +123,20 @@ export class MobileController {
     return this.mobileService.getFloorPlanForVisitor(org, memberId);
   }
 
+  /** The answer depends on the caller's network (onSpaceWifi): never reuse a stored copy unchecked */
   @Get('status/:memberId')
-  async status(@Param('memberId', ParseUUIDPipe) memberId: string) {
-    const status = await this.mobileService.getStatus(memberId);
+  @Header('Cache-Control', 'private, no-cache')
+  async status(
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+    @Req() req: { headers: Record<string, string | string[] | undefined>; ip?: string },
+  ) {
+    const [status, onSpaceWifi] = await Promise.all([
+      this.mobileService.getStatus(memberId),
+      this.mobileService.onSpaceWifi(memberId, requestIp(req)),
+    ]);
     return {
       ...status,
+      onSpaceWifi,
       session: await this.mobileService.enrichSessionWithSeat(
         status.session as any,
       ),
@@ -625,6 +635,11 @@ export class MobileController {
   @Get('review/:memberId')
   reviewPrompt(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.reviewPrompt(memberId);
+  }
+
+  @Get('popups/:memberId')
+  popupSettings(@Param('memberId', ParseUUIDPipe) memberId: string) {
+    return this.mobileService.popupSettings(memberId);
   }
 
   @Get('house-rules/:memberId')

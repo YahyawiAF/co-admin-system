@@ -20,6 +20,7 @@ import { AppInstallPromo } from "@/components/visitor/AppInstallPromo";
 import { ReviewPromptCard } from "@/components/visitor/ReviewPromptCard";
 import { WifiCredentialsModal } from "@/components/visitor/WifiCredentialsModal";
 import { WifiGateSheet } from "@/components/visitor/WifiGateSheet";
+import { ArrivalSheet } from "@/components/visitor/ArrivalSheet";
 import { PlayerCard } from "@/components/visitor/PlayerCard";
 import {
   BoostsRow,
@@ -35,6 +36,8 @@ import { EventSpotlight } from "@/components/visitor/EventSpotlight";
 import { OffersStrip } from "@/components/visitor/VisitorSpotlight";
 import { SubscriptionStatusCard } from "@/components/visitor/SubscriptionStatusCard";
 import { useMobileStatus } from "@/lib/hooks/use-mobile-status";
+import { usePageVisible } from "@/lib/hooks/use-page-visible";
+import { statusIsFresh } from "@/lib/popups";
 import { spacesForPrice } from "@/lib/space-occupy";
 import { memberAppPromos } from "@/lib/promo-price";
 import {
@@ -75,7 +78,19 @@ export default function MobileHomePage() {
     data: status,
     refetch,
     isPlaceholderData: statusIsPlaceholder,
+    isError: statusFailed,
   } = useMobileStatus();
+  // Back to the app after a while: ask the server now, not at the next 20 s poll
+  const visible = usePageVisible();
+  const checkedAt = status?.checkedAt;
+  useEffect(() => {
+    if (visible && checkedAt && !statusIsFresh(checkedAt, Date.now())) void refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the app comes back on screen
+  }, [visible]);
+  /** A check-in was asked for on this page (button, bar, scan): the arrival question stays away */
+  const [tried, setTried] = useState(false);
+  /** One check-in at a time: a second tap can land before `isPending` is rendered */
+  const startingRef = useRef(false);
   const qrAutoStartedRef = useRef(false);
   /** QR flag read before anything clears it: a scan while a session runs means "leaving?" */
   const qrAtLoadRef = useRef(
@@ -140,6 +155,9 @@ export default function MobileHomePage() {
     mutationFn: () => mobileApi.startAutoSession(memberId!),
     networkMode: "always",
     onSuccess: (res) => goSession(res),
+    onSettled: () => {
+      startingRef.current = false;
+    },
     onError: (e: Error) => {
       // No auto-retry after a refusal: the QR effect would fire again on every render (21 Dec loop)
       clearTarifPrompt(slug);
@@ -147,9 +165,16 @@ export default function MobileHomePage() {
     },
   });
 
+  const runStart = () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    startAuto.mutate();
+  };
+
   /** One tap: the server covers it with the abonnement when one applies, else AUTO. */
   const startSession = () => {
-    if (!memberId || startAuto.isPending) return;
+    if (!memberId || startAuto.isPending || startingRef.current) return;
+    setTried(true);
     if (status?.session || status?.pendingRequest) {
       toast.message("Votre session est déjà en cours");
       if (status.session) router.push(href("/session"));
@@ -159,7 +184,7 @@ export default function MobileHomePage() {
     // session screen opens the tarif modal right away (auto stays the default).
     beforeForfait(() => {
       markTarifPrompt(slug);
-      startAuto.mutate();
+      runStart();
     });
   };
 
@@ -221,7 +246,7 @@ export default function MobileHomePage() {
       void startFromQrEntry({ org: slug, memberId, force: true })
         .then((session) => {
           if (!session) {
-            startAuto.mutate();
+            runStart();
             return;
           }
           goSession(session);
@@ -362,8 +387,31 @@ export default function MobileHomePage() {
         spaces={layout?.spaces || []}
         memberId={memberId ?? null}
         retrying={startAuto.isPending}
-        onRetry={() => startAuto.mutate()}
+        onRetry={runStart}
       />
+      {memberId ? (
+        <ArrivalSheet
+          slug={slug}
+          memberId={memberId}
+          firstName={member?.firstName}
+          canAsk={
+            !!status &&
+            !statusIsPlaceholder &&
+            !statusFailed &&
+            idle &&
+            !tried &&
+            !startAuto.isPending &&
+            !arriveAsked &&
+            !fromQr &&
+            !qrAtLoadRef.current &&
+            !qrAutoStartedRef.current &&
+            !wantsQrCheckin(slug)
+          }
+          onSpaceWifi={status?.onSpaceWifi === true}
+          checkedAt={checkedAt}
+          onYes={startSession}
+        />
+      ) : null}
 
       {showQrWelcome ? (
         <QrWelcome

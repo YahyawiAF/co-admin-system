@@ -25,6 +25,20 @@ export function wifiVerdict(o: {
   return o.mode === 'BLOCK' ? 'block' : 'tag';
 }
 
+/**
+ * Is this phone on the space Wi-Fi for sure? Unlike wifiVerdict, an unknown or old
+ * address is a no: the member app then asks « Tu es où ? » instead of « Tu es arrivé ? ».
+ */
+export function isOnSpaceWifi(o: {
+  spaceIp?: string | null;
+  seenAt?: Date | null;
+  ip?: string | null;
+  now?: Date;
+}): boolean {
+  if (!o.spaceIp || !o.seenAt || !o.ip || o.ip !== o.spaceIp) return false;
+  return (o.now ?? new Date()).getTime() - o.seenAt.getTime() <= SPACE_IP_FRESH_MS;
+}
+
 /** nginx sets X-Real-IP to the socket address; X-Forwarded-For's first entry can be faked by the client */
 export function requestIp(req: {
   headers: Record<string, string | string[] | undefined>;

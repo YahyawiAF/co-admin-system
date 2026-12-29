@@ -1,4 +1,27 @@
-import { requestIp, wifiVerdict } from './wifi-presence';
+import { isOnSpaceWifi, requestIp, wifiVerdict } from './wifi-presence';
+
+describe('isOnSpaceWifi', () => {
+  const now = new Date('2026-12-20T10:00:00Z');
+  const seenAt = new Date('2026-12-20T09:58:00Z');
+  const base = { spaceIp: '41.225.109.196', seenAt, now };
+
+  it('says yes only for the space address', () => {
+    expect(isOnSpaceWifi({ ...base, ip: '41.225.109.196' })).toBe(true);
+    expect(isOnSpaceWifi({ ...base, ip: '197.22.74.208' })).toBe(false);
+  });
+
+  it('says no when the address is old', () => {
+    const old = new Date('2026-12-20T09:49:59Z');
+    expect(isOnSpaceWifi({ ...base, seenAt: old, ip: '41.225.109.196' })).toBe(false);
+  });
+
+  it('says no when anything is unknown', () => {
+    expect(isOnSpaceWifi({ ...base, ip: null })).toBe(false);
+    expect(isOnSpaceWifi({ ...base, spaceIp: null, ip: '41.225.109.196' })).toBe(false);
+    expect(isOnSpaceWifi({ ...base, seenAt: null, ip: '41.225.109.196' })).toBe(false);
+    expect(isOnSpaceWifi({ now })).toBe(false);
+  });
+});
 
 describe('wifiVerdict', () => {
   const now = new Date('2026-12-20T10:00:00Z');

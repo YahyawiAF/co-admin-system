@@ -46,13 +46,7 @@ import { MemberQrSheet } from "@/components/visitor/MemberQrSheet";
 import { CheckinRewardSheet } from "@/components/visitor/CheckinRewardSheet";
 import { FirstVisitWelcome } from "@/components/visitor/FirstVisitWelcome";
 import { CheckinQuestions } from "@/components/visitor/CheckinQuestions";
-import {
-  clearCheckinReward,
-  clearTarifPrompt,
-  hasCheckinReward,
-  checkinRewardIsFirstVisit,
-  hasTarifPrompt,
-} from "@/lib/visitorCache";
+import { useVisitPopups } from "@/lib/hooks/use-popups";
 import { isStandalonePwa } from "@/lib/visitor-notify";
 import { SeatPickerSheet } from "@/components/visitor/SeatPickerSheet";
 import { BottomSheet } from "@/components/visitor/BottomSheet";
@@ -159,9 +153,6 @@ export function ActiveSessionPanel({
   const [passOpen, setPassOpen] = useState(false);
   const [seatOpen, setSeatOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
-  const [rewardOpen, setRewardOpen] = useState(false);
-  /** Very first check-in: the "Niveau 1" welcome replaces the reward. */
-  const [firstVisit, setFirstVisit] = useState(false);
   const [isPwa, setIsPwa] = useState(false);
   const [leaving, setLeaving] = useState(false);
   /** The session card scrolled out of view: the small « Terminer » bar shows on top. */
@@ -182,23 +173,13 @@ export function ActiveSessionPanel({
     setIsPwa(isStandalonePwa());
   }, []);
 
-  /** Set when the check-in welcome / reward closes: then the check-in questions may show. */
-  const [rewardDone, setRewardDone] = useState(false);
-  const onRewardOpenChange = (open: boolean) => {
-    setRewardOpen(open);
-    if (!open) {
-      clearCheckinReward(slug);
-      setRewardDone(true);
-    }
-  };
-
   useEffect(() => {
     if (!promptCheckout) return;
     setLeaving(true);
     setCheckoutOpen(true);
   }, [promptCheckout]);
 
-  const { data: pricingCtx } = usePricingContext({
+  const { data: pricingCtx, isError: pricingFailed } = usePricingContext({
     orgSlug: slug,
     enabled: !!session.pricing,
   });
@@ -394,33 +375,23 @@ export function ActiveSessionPanel({
     setPassOpen(true);
   };
 
-  // Fresh check-in: reward + quote of the day, once. After a "Pointer mon arrivée"
-  // tap the tarif modal comes first (auto stays the default); a QR scan never asks.
-  const freshRef = useRef<boolean | null>(null);
-  const rewardAfterPass = useRef(false);
-  const pricingReady = !session.pricing || covered || !!pricingCtx;
-  useEffect(() => {
-    if (isOptimisticSession || freshRef.current !== null || !pricingReady) return;
-    freshRef.current = hasCheckinReward(slug);
-    setFirstVisit(checkinRewardIsFirstVisit(slug));
-    const askTarif = hasTarifPrompt(slug);
-    if (askTarif && freshRef.current && canChangeTariff && live?.mode === "AUTO") {
-      rewardAfterPass.current = true;
-      openPassSheet();
-      return;
-    }
-    clearTarifPrompt(slug);
-    if (freshRef.current) setRewardOpen(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, isOptimisticSession, pricingReady, canChangeTariff, live?.mode]);
+  // Fresh check-in: tarif, reward, questions… in the admin's order (Espace › Pop-ups).
+  // Auto stays the default tarif, and a sheet opened by hand is not part of this.
+  const pricingReady = !session.pricing || covered || !!pricingCtx || pricingFailed;
+  const popups = useVisitPopups({
+    slug,
+    memberId,
+    sessionId: isOptimisticSession ? null : session.id,
+    canAskTarif: pricingReady ? canChangeTariff && live?.mode === "AUTO" : undefined,
+  });
+  const onRewardOpenChange = (open: boolean) => {
+    if (!open) popups.close("reward");
+  };
+  const passSheetOpen = passOpen || popups.current === "tarif";
   const onPassOpenChange = (open: boolean) => {
     setPassOpen(open);
-    if (!open && rewardAfterPass.current) {
-      rewardAfterPass.current = false;
-      clearTarifPrompt(slug);
-      // let the tarif sheet slide out first
-      setTimeout(() => setRewardOpen(true), 350);
-    }
+    // Opened by hand: it does not count
+    if (!open && popups.current === "tarif") popups.close("tarif");
   };
 
   const showSubLink =
@@ -852,7 +823,7 @@ export function ActiveSessionPanel({
           sessionStart={sessionStart}
           now={now}
           pending={fixTariff.isPending}
-          error={passOpen ? null : fixError}
+          error={passSheetOpen ? null : fixError}
           onUpgrade={(id) => fixTariff.mutate({ priceId: id, upgrade: true })}
           onOpenAll={openPassSheet}
         />
@@ -928,9 +899,9 @@ export function ActiveSessionPanel({
 
       {live && canChangeTariff ? (
         <PassPickerSheet
-          open={passOpen}
+          open={passSheetOpen}
           onOpenChange={onPassOpenChange}
-          fresh={rewardAfterPass.current}
+          fresh={popups.current === "tarif"}
           live={live}
           currentLabel={passTitle}
           tiers={tiers}
@@ -945,11 +916,20 @@ export function ActiveSessionPanel({
       <MemberQrSheet open={qrOpen} onOpenChange={setQrOpen} memberId={memberId} />
 
       {memberId ? (
-        <CheckinQuestions memberId={memberId} active={rewardDone && !rewardOpen && !passOpen} />
+        <CheckinQuestions
+          memberId={memberId}
+          step={
+            popups.current === "source" || popups.current === "install" || popups.current === "profile"
+              ? popups.current
+              : null
+          }
+          onDone={popups.close}
+          loadGift={popups.installOn}
+        />
       ) : null}
 
       <FirstVisitWelcome
-        open={rewardOpen && firstVisit}
+        open={popups.current === "reward" && popups.firstVisit}
         onOpenChange={onRewardOpenChange}
         memberId={memberId}
         firstName={session.members?.firstName}
@@ -965,7 +945,7 @@ export function ActiveSessionPanel({
         }
       />
       <CheckinRewardSheet
-        open={rewardOpen && !firstVisit}
+        open={popups.current === "reward" && !popups.firstVisit}
         onOpenChange={onRewardOpenChange}
         memberId={memberId}
         firstName={session.members?.firstName}

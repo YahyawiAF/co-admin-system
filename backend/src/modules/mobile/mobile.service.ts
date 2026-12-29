@@ -85,6 +85,7 @@ import {
 import { claimReferral, referralSummary } from './referral';
 import { markReview, reviewPrompt } from './review-prompt';
 import { acceptHouseRules, houseRulesForMember } from './house-rules';
+import { popupSettingsForMember } from './popup-settings';
 import {
   assertPriceCanOccupy,
   linkedSpaceIds,
@@ -122,7 +123,7 @@ import { StockService } from '../stock/stock.service';
 import { counterOrderLine } from './gift-order';
 import { orderUnitPrice } from '../product/order-price';
 import { firstVisitTodayIds } from '../member/first-visit';
-import { wifiVerdict } from './wifi-presence';
+import { isOnSpaceWifi, wifiVerdict } from './wifi-presence';
 
 export const roundsOfHashing = 10;
 /** Re-check-in this soon after a checkout resumes the same visit. */
@@ -1538,6 +1539,16 @@ export class MobileService {
       seenAt: org.spaceIpSeenAt,
       ip,
     });
+  }
+
+  /** For the member app's arrival question; the address itself never leaves the server */
+  async onSpaceWifi(memberId: string, ip: string | null): Promise<boolean> {
+    const member = await this.prisma.member.findUnique({
+      where: { id: memberId },
+      select: { organization: { select: { spaceIp: true, spaceIpSeenAt: true } } },
+    });
+    const org = member?.organization;
+    return isOnSpaceWifi({ spaceIp: org?.spaceIp, seenAt: org?.spaceIpSeenAt, ip });
   }
 
   /** Shows « 4G » on the Journal row of a pointage made outside the space Wi-Fi */
@@ -6631,6 +6642,10 @@ export class MobileService {
 
   acceptHouseRules(memberId: string, version: number) {
     return acceptHouseRules(this.prisma, memberId, version);
+  }
+
+  popupSettings(memberId: string) {
+    return popupSettingsForMember(this.prisma, memberId);
   }
 
   referral(memberId: string) {

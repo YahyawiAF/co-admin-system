@@ -39,26 +39,32 @@ const SOURCES: { value: HeardFrom; title: string; icon: typeof Users }[] = [
 type Step = "profile" | "install" | "source";
 
 /**
- * After a fresh check-in (once the welcome / reward closes):
- * 1st visit — "how did you find us" (1 tap) then install / welcome gift;
- * 2nd visit — profile (étudiant / élève / pro), once missing.
+ * Questions after a fresh check-in, one sheet each. Which one is open, and when,
+ * is decided by useVisitPopups (admin settings Espace › Pop-ups).
  */
-export function CheckinQuestions({ memberId, active }: { memberId: string; active: boolean }) {
+export function CheckinQuestions({
+  memberId,
+  step,
+  onDone,
+  loadGift,
+}: {
+  memberId: string;
+  /** The question on screen */
+  step: Step | null;
+  /** Answered, skipped or closed */
+  onDone: (step: Step) => void;
+  /** The install sheet may come: get the welcome gift it shows */
+  loadGift: boolean;
+}) {
   const { slug } = useOrg();
   const queryClient = useQueryClient();
-  const [queue, setQueue] = useState<Step[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => setPicked(null), [step]);
 
-  const { data: status } = useQuery({
-    queryKey: ["member-onboarding", memberId],
-    queryFn: () => memberOnboardingApi.status(memberId),
-    enabled: active && !!memberId,
-    staleTime: 60_000,
-  });
   const { data: offers = [] } = useQuery({
     queryKey: ["member-offers", slug, memberId],
     queryFn: () => memberOnboardingApi.offers(slug, memberId),
-    enabled: active && !!memberId && !!status?.firstVisit,
+    enabled: !!memberId && (loadGift || step === "install"),
     staleTime: 60_000,
   });
   const welcome = useMemo(
@@ -68,22 +74,8 @@ export function CheckinQuestions({ memberId, active }: { memberId: string; activ
   /** The welcome gift only works once the app is installed */
   const giftNeedsApp = welcome?.status === "NEEDS_APP";
 
-  // Build the queue once, when the questions become relevant
-  useEffect(() => {
-    if (!active || !status || queue) return;
-    const steps: Step[] = [];
-    // Source first on day 1 — short, then install; profile waits for a return visit
-    if (status.askSource) steps.push("source");
-    if (status.firstVisit && !status.hasApp && !isStandalonePwa()) steps.push("install");
-    if (status.askProfile) steps.push("profile");
-    setQueue(steps);
-  }, [active, status, queue]);
-
-  const step = queue?.[0] ?? null;
   const next = () => {
-    setPicked(null);
-    // let the sheet slide out before the next one
-    setTimeout(() => setQueue((q) => (q ? q.slice(1) : q)), 250);
+    if (step) onDone(step);
   };
 
   const save = useMutation({
@@ -92,6 +84,7 @@ export function CheckinQuestions({ memberId, active }: { memberId: string; activ
   });
 
   const choose = (data: Parameters<typeof memberOnboardingApi.save>[0], value: string) => {
+    if (picked) return;
     setPicked(value);
     save.mutate(data);
     setTimeout(next, 280);

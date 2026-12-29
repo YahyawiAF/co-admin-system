@@ -124,7 +124,7 @@ export function ScanQrPresence({
       )}
 
       {open ? (
-        <div className="fixed inset-0 z-50 flex flex-col bg-black">
+        <div role="dialog" aria-modal="true" aria-label="Scanner le QR" className="fixed inset-0 z-50 flex flex-col bg-black">
           <div className="flex items-center justify-between px-3 py-3 text-white">
             <p className="text-sm font-medium">Scannez le QR de l’accueil</p>
             <button

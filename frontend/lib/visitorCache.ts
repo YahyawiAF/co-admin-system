@@ -1,3 +1,5 @@
+import type { ExploreAnswer, PopupId } from "@/lib/popups";
+
 const ORG_KEY = "visitor_org";
 
 export type VisitorCache = {
@@ -370,4 +372,48 @@ export function clearTarifPrompt(org: string) {
   } catch {
     /* ignore */
   }
+}
+
+/** Pop-ups already seen in one visit (= one session): one entry per space, the last visit only. */
+const visitPopupsKey = (org: string) => `visitor-visit-popups:${org}`;
+
+export function readVisitPopups(org: string, sessionId: string): PopupId[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(visitPopupsKey(org)) || "null");
+    return saved?.session === sessionId && Array.isArray(saved.shown) ? saved.shown : [];
+  } catch {
+    return [];
+  }
+}
+export function writeVisitPopups(org: string, sessionId: string, shown: PopupId[]) {
+  try {
+    localStorage.setItem(visitPopupsKey(org), JSON.stringify({ session: sessionId, shown }));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** « J'explore » to the arrival question; also kept in memory for when storage is blocked. */
+const exploreKey = (org: string, memberId: string) => `visitor-explore:${org}:${memberId}`;
+const exploreMemory = new Map<string, ExploreAnswer>();
+
+export function markExplore(org: string, memberId: string, answer: ExploreAnswer) {
+  exploreMemory.set(exploreKey(org, memberId), answer);
+  try {
+    localStorage.setItem(exploreKey(org, memberId), JSON.stringify(answer));
+  } catch {
+    /* ignore */
+  }
+}
+export function readExplore(org: string, memberId: string): ExploreAnswer | null {
+  if (typeof window === "undefined") return null;
+  const key = exploreKey(org, memberId);
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "null");
+    if (saved && typeof saved.at === "number") return { at: saved.at, away: !!saved.away };
+  } catch {
+    /* storage blocked */
+  }
+  return exploreMemory.get(key) ?? null;
 }
