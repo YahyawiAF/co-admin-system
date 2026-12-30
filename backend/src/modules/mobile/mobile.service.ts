@@ -94,6 +94,7 @@ import {
   spaceAllowsWhole,
 } from './space-occupy';
 import { bookingLabels, seatClashes, takenSeats, type TakenSeat } from './booking-seats';
+import { isOnTime, isRoomRow, pickExpected } from './booking-arrival';
 import { assertSeatAllowed, nextSeatFee, reservedSeatContext } from '../abonnement/reserved-seat-rules';
 import { saleSnapshotFromPrice } from './sale-snapshot';
 import { guestSeatEvent, releaseGuestSeat } from './guest-seat';
@@ -133,10 +134,13 @@ const ADMIN_ORDER_PRODUCT = { select: { name: true, sellingPrice: true, stock: t
 
 /** MemberLedger source of a fee kept when an accepted booking is cancelled. */
 export const BOOKING_CANCEL_SOURCE = 'reservation-cancel';
+/** MemberLedger source of the fee owed once the booker has arrived. */
+export const BOOKING_ARRIVAL_SOURCE = 'reservation-fee';
 
 @Injectable()
 export class MobileService {
   private readonly sessionEndWarned = new Set<string>();
+  private readonly bookingReminded = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -159,6 +163,7 @@ export class MobileService {
   @Cron(CronExpression.EVERY_MINUTE)
   async notifySessionsEndingSoon() {
     const now = new Date();
+    await this.remindWaitingBookings(now).catch(() => null);
     const sessions = await this.prisma.journal.findMany({
       where: {
         leaveTime: null,
@@ -1484,28 +1489,268 @@ export class MobileService {
   }
 
   /**
-   * First seat of the member's approved reservation covering now
-   * (from 30 min before its start until its end), so check-in gives it to them.
+   * Today's reservation this member has not arrived for: the app booking and / or
+   * the Journal line waiting for them (reception books without an app booking).
    */
-  private async reservedSeatForNow(
-    memberId: string,
-  ): Promise<{ label: string; spaceId: string } | null> {
+  private async expectedToday(memberId: string, journalId?: string) {
     const now = new Date();
-    const booking = await this.prisma.bookingRequest.findFirst({
+    const day = { gte: startOfDay(now), lte: endOfDay(now) };
+    const [bookings, rows] = await Promise.all([
+      this.prisma.bookingRequest.findMany({
+        where: { memberId, status: VisitRequestStatus.APPROVED, startAt: day },
+      }),
+      this.prisma.journal.findMany({
+        where: { memberID: memberId, isReservation: true, hiddenAt: null, registredTime: day },
+        include: { prices: true },
+      }),
+    ]);
+    const slots = rows.map((row) => ({
+      row,
+      booking: bookings.find((b) => b.journalId === row.id) ?? null,
+      journalId: row.id,
+      startAt: row.registredTime,
+      // Reception's reservations have no end: valid all day
+      endAt: row.leaveTime ?? day.lte,
+    }));
+    if (journalId) return slots.find((s) => s.journalId === journalId) ?? null;
+    // A desk room / seat of the slot comes before rooms booked for later
+    const seats = slots.filter((s) => !isRoomRow(s.row));
+    const roomsNow = slots.filter((s) => isRoomRow(s.row) && isOnTime(s, now) && s.endAt > now);
+    return pickExpected(roomsNow, now) ?? pickExpected(seats, now);
+  }
+
+  /** Today's app booking shown on the member's home until they arrive. */
+  private async homeBooking(memberId: string) {
+    const now = new Date();
+    const bookings = await this.prisma.bookingRequest.findMany({
       where: {
         memberId,
         status: VisitRequestStatus.APPROVED,
-        kind: BookingRequestKind.SEAT,
-        startAt: { lte: new Date(now.getTime() + 30 * 60_000) },
+        startAt: { gte: startOfDay(now), lte: endOfDay(now) },
         endAt: { gt: now },
       },
-      orderBy: { startAt: 'asc' },
-      select: { seatLabels: true, seatLabel: true, seatSpaceId: true, spaceId: true },
     });
-    if (!booking) return null;
-    const label = booking.seatLabels?.[0] || booking.seatLabel;
+    if (!bookings.length) return null;
+    const waiting = await this.prisma.journal.findMany({
+      where: { id: { in: bookings.map((b) => b.journalId).filter((v): v is string => !!v) }, isReservation: true },
+      select: { id: true },
+    });
+    const open = new Set(waiting.map((j) => j.id));
+    const b = pickExpected(bookings.filter((x) => x.journalId && open.has(x.journalId)), now);
+    if (!b) return null;
+    return {
+      id: b.id,
+      kind: b.kind,
+      spaceName: b.spaceName,
+      seatLabels: bookingLabels(b),
+      startAt: b.startAt,
+      endAt: b.endAt,
+      waitingSince: b.waitingSince,
+    };
+  }
+
+  /** The visit row of a check-in: the reservation's own line when there is one, else a new line. */
+  private async openVisit(
+    memberId: string,
+    expected: Awaited<ReturnType<MobileService['expectedToday']>>,
+    data: Prisma.JournalUncheckedCreateInput,
+  ) {
+    const include = { prices: true, members: { include: { group: true } } } as const;
+    const line = expected && !isRoomRow(expected.row) ? expected.row : null;
+    if (!line) {
+      const journal = await this.prisma.journal.create({ data, include });
+      return { journal, undo: () => this.prisma.journal.delete({ where: { id: journal.id } }) };
+    }
+    const fresh = {
+      fixedPriceId: null,
+      fixedServiceName: null,
+      fixedDurationHours: null,
+      fixedAmount: null,
+      fixedAt: null,
+      pricingMode: 'FIXED' as const,
+      ...data,
+      groupVisitId: data.groupVisitId ?? line.groupVisitId,
+    };
+    // Two check-ins at the same moment: one wins
+    const { count } = await this.prisma.journal.updateMany({
+      where: { id: line.id, isReservation: true },
+      data: fresh,
+    });
+    if (!count) throw new ConflictException('Session déjà en cours');
+    const journal = await this.prisma.journal.findUniqueOrThrow({ where: { id: line.id }, include });
+    const before = Object.fromEntries(Object.keys(fresh).map((k) => [k, line[k as keyof typeof line]]));
+    return {
+      journal,
+      undo: () => this.prisma.journal.update({ where: { id: line.id }, data: before as Prisma.JournalUncheckedUpdateInput }),
+    };
+  }
+
+  /** The booker is here: the reservation fee becomes due (once), collected with the visit in « Régler ». */
+  private async chargeBookingFee(booking: { id: string; memberId: string; fee: number; startAt: Date } | null | undefined) {
+    if (!booking || !(booking.fee > 0.009)) return;
+    const at = booking.startAt.toLocaleString('fr-FR', {
+      timeZone: 'Africa/Tunis',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    await this.prisma.$transaction(async (tx) => {
+      const id = randomUUID();
+      const { count } = await tx.bookingRequest.updateMany({
+        where: { id: booking.id, feeLedgerId: null },
+        data: { feeLedgerId: id },
+      });
+      if (!count) return;
+      await tx.memberLedger.create({
+        data: {
+          id,
+          memberId: booking.memberId,
+          kind: LedgerKind.CREDIT,
+          amount: booking.fee,
+          note: `Frais de réservation · ${at}`,
+          source: BOOKING_ARRIVAL_SOURCE,
+        },
+      });
+    });
+  }
+
+  /** Booked seat, unless someone sits there or booked it until this slot (early arrival). */
+  private async bookedSeatIfFree(
+    booking: Prisma.BookingRequestGetPayload<object> | null | undefined,
+    organizationId?: string,
+  ): Promise<{ label: string; spaceId: string } | null> {
+    if (!booking || booking.kind !== BookingRequestKind.SEAT) return null;
+    const label = bookingLabels(booking)[0];
     const spaceId = booking.seatSpaceId || booking.spaceId;
-    return label && spaceId ? { label, spaceId } : null;
+    if (!label || !spaceId) return null;
+    const taken = await this.prisma.seatBooking.findFirst({
+      where: { eventKey: 'collabora-hub', isBooked: true, spaceId, seatId: label },
+      select: { memberId: true },
+    });
+    if (taken && taken.memberId !== booking.memberId) return null;
+    const now = new Date();
+    if (booking.startAt > now) {
+      const { seats } = await this.slotOccupancy(organizationId, now, booking.startAt, {
+        bookingId: booking.id,
+        memberId: booking.memberId,
+      });
+      if (seatClashes(seats, spaceId, [label]).length) return null;
+    }
+    return { label, spaceId };
+  }
+
+  /** Seats the arriving booker; the other places of the booking follow when they are free. */
+  private async takeBookedSeats(
+    memberId: string,
+    first: { label: string; spaceId: string },
+    booking: { seatLabel: string | null; seatLabels: string[] } | null | undefined,
+  ) {
+    const labels = [...new Set([first.label, ...(booking ? bookingLabels(booking) : [])])];
+    for (const [i, label] of labels.entries()) {
+      try {
+        await this.bookSeatForMember(memberId, label, { spaceId: first.spaceId, keepExisting: i > 0 });
+      } catch {
+        /* seat taken meanwhile — reception assigns one */
+      }
+    }
+  }
+
+  /** Already here when the reservation starts: its line folds into the running visit. */
+  private async foldReservation(
+    expected: NonNullable<Awaited<ReturnType<MobileService['expectedToday']>>>,
+    visitId: string,
+  ) {
+    const { row, booking } = expected;
+    if (!booking || isRoomRow(row)) return false;
+    const done = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.journal.deleteMany({ where: { id: row.id, isReservation: true, isPayed: false } });
+      if (!count) return false;
+      await tx.bookingRequest.update({ where: { id: booking.id }, data: { journalId: visitId, waitingSince: null } });
+      return true;
+    });
+    if (!done) return false;
+    const seat = await this.bookedSeatIfFree(booking);
+    if (seat) await this.takeBookedSeats(booking.memberId, seat, booking);
+    await this.chargeBookingFee(booking);
+    this.eventsGateway.sendTableUpdates({ type: 'booking_arrived', journalId: visitId, memberId: booking.memberId });
+    return true;
+  }
+
+  /** Line that keeps its own price (meeting room, reservation typed by reception): it just starts now. */
+  private async startReservedLine(
+    row: { id: string; memberID: string | null },
+    booking: Prisma.BookingRequestGetPayload<object> | null,
+  ) {
+    const { count } = await this.prisma.journal.updateMany({
+      where: { id: row.id, isReservation: true },
+      data: { isReservation: false, registredTime: new Date(), leaveTime: null },
+    });
+    if (!count) throw new ConflictException('Déjà arrivé');
+    if (booking?.kind === BookingRequestKind.ROOM && booking.spaceId) {
+      await this.bookSeatsForMemberByKind(booking.memberId, { spaceId: booking.spaceId }).catch(() => null);
+    }
+    await this.chargeBookingFee(booking);
+    this.eventsGateway.sendTableUpdates({ type: 'booking_arrived', journalId: row.id, memberId: row.memberID });
+    return this.prisma.journal.findUniqueOrThrow({
+      where: { id: row.id },
+      include: { prices: true, members: { include: { group: true } } },
+    });
+  }
+
+  /** Reception: « Est arrivé » on a reservation line. */
+  async arriveReservation(journalId: string) {
+    const row = await this.prisma.journal.findUnique({ where: { id: journalId } });
+    if (!row) throw new NotFoundException('Réservation introuvable');
+    if (!row.isReservation) throw new ConflictException('Déjà arrivé');
+    const expected = row.memberID ? await this.expectedToday(row.memberID, journalId) : null;
+    if (row.memberID && expected?.booking && !isRoomRow(expected.row)) {
+      return this.startAutoSession(row.memberID, journalId);
+    }
+    return this.startReservedLine(row, expected?.booking ?? null);
+  }
+
+  /** Came early, keeps the slot: nothing starts, reception sees « En attente ». */
+  async waitForBooking(where: { id: string; memberId: string } | { journalId: string }) {
+    const row = await this.prisma.bookingRequest.findFirst({ where: { ...where, status: VisitRequestStatus.APPROVED } });
+    const line = row?.journalId
+      ? await this.prisma.journal.findFirst({ where: { id: row.journalId, isReservation: true }, select: { id: true } })
+      : null;
+    if (!row || !line) throw new NotFoundException('Réservation introuvable');
+    await this.prisma.bookingRequest.updateMany({
+      where: { id: row.id, waitingSince: null },
+      data: { waitingSince: new Date() },
+    });
+    // Accepted days ago, the seat may not be held yet
+    await this.holdBookingSeats(row.id).catch(() => null);
+    this.eventsGateway.sendTableUpdates({ type: 'booking_waiting', journalId: line.id, memberId: row.memberId });
+    return { ok: true };
+  }
+
+  /** Slot reached while waiting on site: remind them, never start the visit alone. */
+  private async remindWaitingBookings(now: Date) {
+    const due = await this.prisma.bookingRequest.findMany({
+      where: {
+        status: VisitRequestStatus.APPROVED,
+        waitingSince: { not: null },
+        startAt: { gt: new Date(now.getTime() - 5 * 60_000), lte: now },
+      },
+      include: { member: { select: { organization: { select: { slug: true } } } } },
+    });
+    for (const b of due) {
+      if (!b.journalId || this.bookingReminded.has(b.id)) continue;
+      this.bookingReminded.add(b.id);
+      const line = await this.prisma.journal.findFirst({ where: { id: b.journalId, isReservation: true }, select: { id: true } });
+      if (!line) continue;
+      const slug = b.member.organization?.slug;
+      await this.pushService.sendToMember(b.memberId, {
+        title: 'Ta place est prête !',
+        body: 'Ouvre l’app pour commencer.',
+        tag: `booking-ready-${b.id}`,
+        url: slug ? `/m/${slug}` : '/m',
+      });
+    }
+    if (this.bookingReminded.size > 400) this.bookingReminded.clear();
   }
 
   /** Signed, short-lived profile QR + today's session code as a typed fallback. */
@@ -1568,6 +1813,7 @@ export class MobileService {
       where: {
         memberID: memberId,
         leaveTime: null,
+        isReservation: false,
         registredTime: {
           gte: startOfDay(now),
           lt: endOfDay(now),
@@ -1715,6 +1961,7 @@ export class MobileService {
       dailyCreditRemainingHours,
       pendingRequest,
       hasOpenSession: !!session,
+      booking: session ? null : await this.homeBooking(memberId),
       seat,
       seatSettings: await this.getSeatSettings(member?.organization?.slug),
       member: member ? this.sanitizeMember(member as any) : null,
@@ -2180,34 +2427,34 @@ export class MobileService {
       snap.spaceName = sp?.name || null;
     }
 
-    const journal = await this.prisma.journal.create({
-      data: {
-        memberID: dto.memberId,
-        priceId: dto.priceId,
-        registredTime: now,
-        leaveTime: null,
-        isPayed: false,
-        isReservation: false,
-        payedAmount,
-        ...promoSnapshot,
-        groupVisitId: dto.groupVisitId || null,
-        pricingMode: 'FIXED',
-        ...(!isHourly && durationHours
-          ? {
-              fixedPriceId: price.id,
-              fixedServiceName: price.name,
-              fixedDurationHours: durationHours,
-              fixedAmount: payedAmount,
-              fixedAt: now,
-            }
-          : {}),
-        serviceName: snap.serviceName,
-        listPrice: snap.listPrice,
-        spaceId: snap.spaceId,
-        spaceName: snap.spaceName,
-      },
-      include: { prices: true, members: { include: { group: true } } },
+    const expected = await this.expectedToday(dto.memberId);
+    const { journal, undo } = await this.openVisit(dto.memberId, expected, {
+      memberID: dto.memberId,
+      priceId: dto.priceId,
+      registredTime: now,
+      leaveTime: null,
+      isPayed: false,
+      isReservation: false,
+      payedAmount,
+      ...promoSnapshot,
+      groupVisitId: dto.groupVisitId || null,
+      pricingMode: 'FIXED',
+      ...(!isHourly && durationHours
+        ? {
+            fixedPriceId: price.id,
+            fixedServiceName: price.name,
+            fixedDurationHours: durationHours,
+            fixedAmount: payedAmount,
+            fixedAt: now,
+          }
+        : {}),
+      serviceName: snap.serviceName,
+      listPrice: snap.listPrice,
+      spaceId: snap.spaceId,
+      spaceName: snap.spaceName,
     });
+    // This visit answers the reservation (a room keeps its own line)
+    const booking = expected && !isRoomRow(expected.row) ? expected.booking : null;
 
     try {
       await this.applyVisitSpaceBooking(dto.memberId, price, {
@@ -2218,9 +2465,13 @@ export class MobileService {
         seatLabels: dto.seatLabels,
       });
     } catch (err) {
-      await this.prisma.journal.delete({ where: { id: journal.id } });
+      await undo();
       throw err;
     }
+    const choseSpace = !!(dto.seatLabel || dto.seatLabels?.length || dto.spaceId || dto.tableId || dto.reserveKind);
+    const bookedSeat = choseSpace ? null : await this.bookedSeatIfFree(booking, member.organizationId);
+    if (bookedSeat) await this.takeBookedSeats(dto.memberId, bookedSeat, booking);
+    await this.chargeBookingFee(booking);
     await this.linkVisitPromos(journal.id, dto.memberId, dto.priceId, promoUseId, dto.bundleIds);
 
     const firstVisit = await this.announceFirstVisit(dto.memberId, journal.id);
@@ -2572,15 +2823,23 @@ export class MobileService {
    * QR scan without tariff choice: the session starts now in AUTO mode and
    * the price follows the day pack tiers (2h → 4h → …).
    */
-  async startAutoSession(memberId: string) {
+  async startAutoSession(memberId: string, reservationId?: string) {
     const member = await this.prisma.member.findUnique({
       where: { id: memberId },
       include: { group: true, organization: { select: { slug: true } } },
     });
     if (!member) throw new NotFoundException('Member not found');
 
+    const expected = await this.expectedToday(memberId, reservationId);
     const alreadyOpen = await this.openSessionForRescan(memberId);
-    if (alreadyOpen) return alreadyOpen;
+    if (alreadyOpen) {
+      if (expected && (reservationId || isOnTime(expected, new Date()))) {
+        await this.foldReservation(expected, alreadyOpen.id);
+      }
+      return alreadyOpen;
+    }
+    // A room of this slot, booked and priced on its own
+    if (expected && isRoomRow(expected.row)) return this.arrivedOnLine(expected);
 
     const activeSub = await this.getActiveSubscription(memberId);
     const subKind = activeSub?.price
@@ -2604,6 +2863,9 @@ export class MobileService {
       );
       if (used < quota - 0.01) return this.startSubscriptionSession(memberId);
     }
+
+    // Tarif chosen by reception when it typed the reservation
+    if (expected && !expected.booking) return this.arrivedOnLine(expected);
 
     await this.releaseStaleBookings();
     if (await this.getOpenSession(memberId)) {
@@ -2635,7 +2897,7 @@ export class MobileService {
       member.organization?.slug || undefined,
     );
     // Approved reservation for now: the member gets their reserved seat
-    const reserved = await this.reservedSeatForNow(memberId);
+    const reserved = await this.bookedSeatIfFree(expected?.booking, member.organizationId);
     const seat = reserved
       ? reserved
       : settings.mobileSeatMode === MobileSeatMode.AUTO_ASSIGN &&
@@ -2657,33 +2919,23 @@ export class MobileService {
     }
 
     const now = new Date();
-    const journal = await this.prisma.journal.create({
-      data: {
-        memberID: memberId,
-        priceId: price.id,
-        registredTime: now,
-        leaveTime: null,
-        isPayed: false,
-        isReservation: false,
-        payedAmount,
-        pricingMode: 'AUTO',
-        serviceName: snap.serviceName,
-        listPrice: snap.listPrice,
-        spaceId: snap.spaceId,
-        spaceName: snap.spaceName,
-      },
-      include: { prices: true, members: { include: { group: true } } },
+    const { journal } = await this.openVisit(memberId, expected, {
+      memberID: memberId,
+      priceId: price.id,
+      registredTime: now,
+      leaveTime: null,
+      isPayed: false,
+      isReservation: false,
+      payedAmount,
+      pricingMode: 'AUTO',
+      serviceName: snap.serviceName,
+      listPrice: snap.listPrice,
+      spaceId: snap.spaceId,
+      spaceName: snap.spaceName,
     });
 
-    if (seat) {
-      try {
-        await this.bookSeatForMember(memberId, seat.label, {
-          spaceId: seat.spaceId,
-        });
-      } catch {
-        /* seat taken meanwhile — reception assigns one */
-      }
-    }
+    if (seat) await this.takeBookedSeats(memberId, seat, reserved ? expected?.booking : null);
+    await this.chargeBookingFee(expected?.booking);
 
     // Shows up in reception's "arrivals" panel (seat assignment / ack)
     const arrival = await this.prisma.visitRequest.create({
@@ -2727,6 +2979,13 @@ export class MobileService {
     return session ? { ...session, firstVisit } : session;
   }
 
+  private async arrivedOnLine(expected: NonNullable<Awaited<ReturnType<MobileService['expectedToday']>>>) {
+    const journal = await this.startReservedLine(expected.row, expected.booking);
+    const firstVisit = await this.announceFirstVisit(journal.memberID!, journal.id);
+    const session = await this.enrichSessionWithSeat(journal as any);
+    return session ? { ...session, firstVisit } : session;
+  }
+
   /**
    * Very first journal row of this member: tell reception (live "Nouveau
    * client" pop-up) and let the app play its welcome. False on any later visit.
@@ -2752,7 +3011,7 @@ export class MobileService {
   private async announceFirstVisit(memberId: string, journalId: string) {
     try {
       const visits = await this.prisma.journal.count({
-        where: { memberID: memberId },
+        where: { memberID: memberId, isReservation: false },
       });
       if (visits !== 1) return false;
       const member = await this.prisma.member.findUnique({
@@ -4003,24 +4262,27 @@ export class MobileService {
       snap.spaceName = sp?.name || null;
     }
 
-    const journal = await this.prisma.journal.create({
-      data: {
-        memberID: memberId,
-        priceId: sub.priceId,
-        registredTime: now,
-        leaveTime: null,
-        isPayed: true,
-        isReservation: false,
-        payedAmount: 0,
-        serviceName: snap.serviceName,
-        listPrice: snap.listPrice,
-        spaceId: snap.spaceId,
-        spaceName: snap.spaceName,
-      },
-      include: { prices: true, members: true },
+    const expected = await this.expectedToday(memberId);
+    const { journal } = await this.openVisit(memberId, expected, {
+      memberID: memberId,
+      priceId: sub.priceId,
+      registredTime: now,
+      leaveTime: null,
+      isPayed: true,
+      isReservation: false,
+      payedAmount: 0,
+      serviceName: snap.serviceName,
+      listPrice: snap.listPrice,
+      spaceId: snap.spaceId,
+      spaceName: snap.spaceName,
     });
+    const booking = expected && !isRoomRow(expected.row) ? expected.booking : null;
+    const bookedSeat = await this.bookedSeatIfFree(booking);
+    if (bookedSeat) await this.takeBookedSeats(memberId, bookedSeat, booking);
+    await this.chargeBookingFee(booking);
 
     if (
+      !bookedSeat &&
       sub.reservedSeatLabel &&
       this.seatPrivilegeActiveNow(sub.price as any)
     ) {
@@ -4819,6 +5081,8 @@ export class MobileService {
     const journals = await this.prisma.journal.findMany({
       where: {
         memberID: memberId,
+        // A reservation not arrived yet is not a visit to pay
+        isReservation: false,
         ...(from && !Number.isNaN(from.getTime()) ? { registredTime: { gte: from } } : {}),
       },
       include: { prices: true },
@@ -5303,6 +5567,7 @@ export class MobileService {
     const present = await this.prisma.journal.findFirst({
       where: {
         memberID: memberId,
+        isReservation: false,
         leaveTime: null,
         registredTime: { gte: startOfDay(now), lt: endOfDay(now) },
       },
@@ -6582,6 +6847,7 @@ export class MobileService {
     cancelledBy?: string | null;
     cancelFee?: number | null;
     feePaid?: boolean;
+    waitingSince?: Date | null;
     member?: {
       firstName: string | null;
       lastName: string | null;
@@ -6621,6 +6887,7 @@ export class MobileService {
       cancelledBy: row.cancelledBy ?? null,
       cancelFee: row.cancelFee ?? null,
       feePaid: row.feePaid ?? false,
+      waitingSince: row.waitingSince ?? null,
       memberName,
       visitorNumber: row.member?.visitorNumber ?? null,
       phone: row.member?.phone ?? null,
@@ -6937,6 +7204,11 @@ export class MobileService {
     });
     if (!day) return rows.map((r) => this.serializeBooking(withFee(r)));
     const held = await this.heldSeatLabels(rows.filter((r) => r.status === VisitRequestStatus.APPROVED));
+    const visits = await this.prisma.journal.findMany({
+      where: { id: { in: rows.map((r) => r.journalId).filter((v): v is string => !!v) }, isReservation: false },
+      select: { id: true },
+    });
+    const arrived = new Set(visits.map((j) => j.id));
     return rows.map((raw) => {
       const r = withFee(raw);
       const labels = r.seatLabels?.length ? r.seatLabels : r.seatLabel ? [r.seatLabel] : [];
@@ -6946,7 +7218,7 @@ export class MobileService {
         r.kind === BookingRequestKind.SEAT &&
         labels.length > 0 &&
         labels.every((l) => mine?.has(l));
-      return { ...this.serializeBooking(r), seatsHeld };
+      return { ...this.serializeBooking(r), seatsHeld, arrived: !!r.journalId && arrived.has(r.journalId) };
     });
   }
 
@@ -7011,6 +7283,11 @@ export class MobileService {
     keepFee: boolean,
   ) {
     const wasApproved = row.status === VisitRequestStatus.APPROVED;
+    const arrived =
+      wasApproved && row.journalId
+        ? await this.prisma.journal.findFirst({ where: { id: row.journalId, isReservation: false }, select: { id: true } })
+        : null;
+    if (arrived) throw new ConflictException('Déjà arrivé : la visite a commencé');
     if (wasApproved) await this.releaseBookingHold(row);
     const fee =
       wasApproved && keepFee && (row.fee || 0) > 0.009 ? row.fee : 0;
@@ -7081,10 +7358,10 @@ export class MobileService {
         kind: LedgerKind.CREDIT,
         settled: false,
         hiddenAt: null,
-        source: BOOKING_CANCEL_SOURCE,
+        source: { in: [BOOKING_CANCEL_SOURCE, BOOKING_ARRIVAL_SOURCE] },
       },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, amount: true, note: true, createdAt: true },
+      select: { id: true, amount: true, note: true, createdAt: true, source: true },
     });
     const total = Math.round(rows.reduce((s, r) => s + r.amount, 0) * 1000) / 1000;
     return { total, items: rows };

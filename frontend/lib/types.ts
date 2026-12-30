@@ -296,6 +296,8 @@ export interface Journal {
   updatedAt?: string;
   createdbyUserID?: string | null;
   hasOpenDebt?: boolean;
+  /** App reservation behind this line: slot, waiting on site since, fee still owed */
+  booking?: { startAt: string; waitingSince: string | null; feeOwed: number } | null;
   openDebtAmount?: number;
   serviceName?: string | null;
   listPrice?: number | null;
@@ -1612,6 +1614,10 @@ export interface BookingRequest {
   avatarUrl?: string | null;
   /** Day list only: accepted seats already marked as taken on the plan */
   seatsHeld?: boolean;
+  /** Came early and kept the slot: on site, nothing billed */
+  waitingSince?: string | null;
+  /** Day list only: the visit has started */
+  arrived?: boolean;
   /** Cancelled by the visitor or reception (status stays REJECTED) */
   cancelledAt?: string | null;
   cancelledBy?: "member" | "staff" | null;
@@ -1621,10 +1627,22 @@ export interface BookingRequest {
   feePaid?: boolean;
 }
 
-/** Cancellation fees a member still owes (visitor app). */
+/** Today's reservation, on the member's home until they check in. */
+export interface TodayBooking {
+  id: string;
+  kind: BookingRequestKind;
+  spaceName: string | null;
+  seatLabels: string[];
+  startAt: string;
+  endAt: string;
+  /** Came early and kept the slot */
+  waitingSince: string | null;
+}
+
+/** Reservation fees a member still owes (visitor app). */
 export interface OpenBookingFees {
   total: number;
-  items: { id: string; amount: number; note: string | null; createdAt: string }[];
+  items: { id: string; amount: number; note: string | null; createdAt: string; source?: string | null }[];
 }
 
 // ---- Conseiller IA ----

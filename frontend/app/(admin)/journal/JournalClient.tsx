@@ -148,6 +148,7 @@ import {
   rowPricing,
   setJournalPricingLadder,
   isLeftUnpaid,
+  isUnpaidVisit,
   amountIfPaidNow,
   type JournalListRow,
 } from "@/lib/journal-utils";
@@ -178,6 +179,8 @@ import {
   paymentRemindDaysLeft,
 } from "@/lib/subscription-utils";
 import { useJournalAlertsDataEffect, useJournalAlerts } from "@/lib/journal-alerts-context";
+import { useArriveReservation } from "@/components/admin/reservations/ArriveReservation";
+import { slotTime } from "@/lib/booking-arrival";
 import { JournalReservationReminder } from "@/components/admin/reservations/JournalReservationReminder";
 import {
   Dialog,
@@ -818,7 +821,7 @@ export default function JournalClient() {
     if (personFilter === "visitor")
       list = list.filter((r) => !isAbonnementVisit(r, subByMember));
     if (payFilter === "paid") list = list.filter((r) => r.isPayed);
-    if (payFilter === "unpaid") list = list.filter((r) => !r.isPayed);
+    if (payFilter === "unpaid") list = list.filter(isUnpaidVisit);
     if (tarifFilter === "abonnements") {
       list = list.filter((r) => isAbonnementVisit(r, subByMember));
     } else if (tarifFilter !== "all") {
@@ -924,7 +927,7 @@ export default function JournalClient() {
       return a + due;
     }, 0);
   const ifAllPay = ifAllPayVisits + revenueCafe + revenueAbo;
-  const unpaid = rows.filter((r) => !r.isPayed).length;
+  const unpaid = rows.filter(isUnpaidVisit).length;
   const capacity = occupancy?.normalCapacity || facilities[0]?.nbrPlaces || 0;
   const free = Math.max(
     0,
@@ -1115,19 +1118,14 @@ export default function JournalClient() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const confirmArrival = useMutation({
-    mutationFn: (row: Journal) =>
-      journalApi.update(row.id, {
-        isReservation: false,
-        leaveTime: null,
-        registredTime: new Date().toISOString(),
-      }),
-    onSuccess: () => {
-      toast.success("Client enregistré — session en cours");
-      invalidateJournal();
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
+  const arrival = useArriveReservation();
+  const confirmArrival = (row: Journal) =>
+    arrival.arrive({
+      journalId: row.id,
+      name: visitorLabel(row),
+      startAt: row.booking?.startAt,
+      waiting: !!row.booking?.waitingSince,
+    });
 
   const linkMember = useMutation({
     mutationFn: () =>
@@ -1403,6 +1401,7 @@ export default function JournalClient() {
     );
     const badges = (
       <>
+        <BookingChip row={row} />
         {row.offWifi ? (
           <span
             title="Pointé depuis l’app hors du Wi-Fi de l’espace"
@@ -1682,7 +1681,9 @@ export default function JournalClient() {
         <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
           <span>
             {status === "reservation"
-              ? "Réservation"
+              ? row.booking?.waitingSince
+                ? `En attente depuis ${slotTime(row.booking.waitingSince)}`
+                : "Attendu"
               : durationLabel(row)}
           </span>
           {status === "present" &&
@@ -1886,6 +1887,11 @@ export default function JournalClient() {
             ) : null}
           </>
         )}
+        {(row.booking?.feeOwed ?? 0) > 0 ? (
+          <div className="text-[11px] font-semibold tabular-nums text-violet-800">
+            + réservation {row.booking!.feeOwed.toFixed(1)} DT
+          </div>
+        ) : null}
         <div className="mt-1.5">
           {row.visitCount > 1 && row.passages?.length ? (
             <span className="text-[11px] text-muted-foreground">
@@ -1907,12 +1913,13 @@ export default function JournalClient() {
         <div className="flex justify-end gap-1">
           {status === "reservation" ? (
             <Button
-              size="icon"
-              variant="ghost"
-              title="Confirmer l'arrivée"
-              onClick={() => confirmArrival.mutate(row)}
+              size="sm"
+              className="gap-1.5 bg-gradient-to-r from-indigo-600 to-violet-600 text-white hover:opacity-90"
+              disabled={arrival.busy}
+              onClick={() => confirmArrival(row)}
             >
-              <LogIn className="h-4 w-4 text-violet-700" />
+              <LogIn className="h-4 w-4" />
+              {row.booking?.waitingSince ? "Commencer" : "Est arrivé"}
             </Button>
           ) : null}
           {status === "present" ? (
@@ -2132,6 +2139,7 @@ export default function JournalClient() {
 
   return (
     <div className="pb-24 max-sm:space-y-6 sm:flex sm:flex-col sm:gap-2.5">
+      {arrival.dialog}
       {/* Late bills / late payments first, before anything else */}
       <div className={cn("sm:empty:hidden", tabCls("journal", "alertes"))}>
         <JournalUrgentBlock onMore={() => setRappelsOpen(true)} />
@@ -2595,6 +2603,30 @@ export default function JournalClient() {
           </Button>
         </div>
 
+        {/* Computers: one tap to see who has not paid (phones have « Impayés » in the bar above) */}
+        <button
+          type="button"
+          aria-pressed={payFilter === "unpaid"}
+          onClick={() => setPayFilter(payFilter === "unpaid" ? "all" : "unpaid")}
+          className={cn(
+            "inline-flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-[background-color,color,border-color,transform] duration-200 active:scale-95 motion-reduce:transition-none sm:order-2 max-sm:hidden",
+            payFilter === "unpaid"
+              ? "border-transparent bg-rose-600 text-white hover:bg-rose-700"
+              : "border-rose-200 bg-card text-rose-700 hover:bg-rose-50"
+          )}
+        >
+          <Wallet className="h-4 w-4" />
+          Non payé
+          <span
+            className={cn(
+              "rounded-full px-1.5 text-xs font-bold tabular-nums",
+              payFilter === "unpaid" ? "bg-white/25" : "bg-rose-100"
+            )}
+          >
+            {unpaid}
+          </span>
+        </button>
+
         {activeFilters.length ? (
           <div className={cn("flex flex-wrap items-center gap-1.5 sm:order-3", tabCls("journal"))}>
             {activeFilters.map(({ group, label }) => (
@@ -2838,6 +2870,7 @@ export default function JournalClient() {
                               {visitorLabel(row)}
                             </p>
                             <PeopleChip row={row} />
+                            <BookingChip row={row} />
                             {chip ? (
                               <span
                                 className={cn(
@@ -2851,7 +2884,9 @@ export default function JournalClient() {
                           </div>
                           <p className="truncate text-xs tabular-nums text-slate-500">
                             {v.status === "reservation"
-                              ? "Réservation"
+                              ? row.booking?.waitingSince
+                                ? `En attente depuis ${slotTime(row.booking.waitingSince)}`
+                                : "Réservation"
                               : `${format(new Date(row.registredTime), "HH:mm")}${
                                   v.status === "left" && row.leaveTime
                                     ? ` → ${format(new Date(row.leaveTime), "HH:mm")}`
@@ -3043,7 +3078,7 @@ export default function JournalClient() {
           "flex flex-col items-center justify-center gap-1 rounded-2xl bg-slate-50 py-2 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:bg-muted dark:text-foreground";
         const main =
           v.status === "reservation"
-            ? { label: "Confirmer l’arrivée", run: () => confirmArrival.mutate(row) }
+            ? { label: row.booking?.waitingSince ? "Commencer" : "Est arrivé", run: () => confirmArrival(row) }
             : !allPaid
               ? {
                   label: `Régler ${total.toFixed(1)} DT`,
@@ -3421,6 +3456,16 @@ function LeftUnpaidAmount({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** « Réservé 14:00 » stays on the line once the person is here: one line, not two. */
+function BookingChip({ row }: { row: Journal }) {
+  if (!row.booking) return null;
+  return (
+    <span className="shrink-0 rounded-md bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-violet-800">
+      Réservé {slotTime(row.booking.startAt)}
+    </span>
   );
 }
 

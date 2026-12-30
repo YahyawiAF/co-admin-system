@@ -97,6 +97,11 @@ export function isActiveVisit(row: Journal) {
   return !row.isReservation && !row.leaveTime;
 }
 
+/** Someone who came and has not paid; a reservation not arrived yet owes nothing. */
+export function isUnpaidVisit(row: Journal) {
+  return !row.isReservation && !row.isPayed;
+}
+
 /** Checked out while still owing money (a later payment is billed up to the payment time). */
 export function isLeftUnpaid(row: Journal) {
   return (

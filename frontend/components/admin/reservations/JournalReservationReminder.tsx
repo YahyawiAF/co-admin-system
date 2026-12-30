@@ -10,6 +10,7 @@ import { bookingRequestsApi } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
 import type { BookingRequest } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useArriveReservation } from "./ArriveReservation";
 import { dt, initialsOf, labelsOf } from "./shared";
 
 /** The day's booking requests: accepted, still waiting, and accepted ones whose places are not marked yet. */
@@ -22,7 +23,8 @@ export function useDayBookings(date: Date) {
     enabled: !past,
     refetchInterval: 30_000,
   });
-  const accepted = rows.filter((r) => r.status === "APPROVED");
+  // Arrived and seated: nothing left to do
+  const accepted = rows.filter((r) => r.status === "APPROVED" && !(r.arrived && (r.seatsHeld || r.kind === "ROOM")));
   return {
     dayIso,
     past,
@@ -48,6 +50,8 @@ export function JournalReservationReminder({
 }) {
   const queryClient = useQueryClient();
   const { dayIso, past, accepted, waiting, todo } = useDayBookings(date);
+
+  const { arrive, busy: arriving, dialog } = useArriveReservation();
 
   const hold = useMutation({
     mutationFn: (id: string) => bookingRequestsApi.holdSeats(id),
@@ -110,11 +114,24 @@ export function JournalReservationReminder({
               index={i}
               busy={hold.isPending && hold.variables === r.id}
               onHold={() => hold.mutate(r.id)}
+              arriving={arriving}
+              onArrive={
+                r.journalId && !r.arrived
+                  ? () =>
+                      arrive({
+                        journalId: r.journalId!,
+                        name: r.memberName || "Visiteur",
+                        startAt: r.kind === "SEAT" ? r.startAt : null,
+                        waiting: !!r.waitingSince,
+                      })
+                  : undefined
+              }
               onShowSeat={onShowSeat}
             />
           ))}
         </div>
       ) : null}
+      {dialog}
     </section>
   );
 }
@@ -124,12 +141,16 @@ function ReminderRow({
   index,
   busy,
   onHold,
+  arriving,
+  onArrive,
   onShowSeat,
 }: {
   r: BookingRequest;
   index: number;
   busy: boolean;
   onHold: () => void;
+  arriving: boolean;
+  onArrive?: () => void;
   onShowSeat?: (label: string, spaceId: string | null) => void;
 }) {
   const labels = labelsOf(r);
@@ -137,7 +158,7 @@ function ReminderRow({
   return (
     <div
       className={cn(
-        "v-rise flex items-center gap-2.5 rounded-xl bg-card p-2 ring-1 transition-[box-shadow] duration-300 motion-reduce:transition-none",
+        "v-rise flex flex-wrap items-center gap-2.5 rounded-xl bg-card p-2 ring-1 transition-[box-shadow] duration-300 motion-reduce:transition-none",
         held ? "ring-emerald-200" : "ring-amber-200"
       )}
       style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
@@ -145,7 +166,7 @@ function ReminderRow({
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-xs font-black text-indigo-800">
         {initialsOf(r.memberName)}
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[8rem] flex-1">
         <p className="truncate text-sm font-bold">
           {r.memberName || "Visiteur"}
           <span className="ml-1.5 text-xs font-semibold text-muted-foreground">
@@ -179,12 +200,17 @@ function ReminderRow({
           <Check className="h-3.5 w-3.5" />
           Réservée
         </span>
-      ) : (
+      ) : r.arrived ? null : (
         <Button size="sm" className="shrink-0" disabled={busy} onClick={onHold}>
           <Armchair className="mr-1 h-3.5 w-3.5" />
           {r.kind === "ROOM" ? "Réserver la salle" : labels.length > 1 ? "Réserver les places" : "Réserver la place"}
         </Button>
       )}
+      {onArrive ? (
+        <Button size="sm" variant="outline" className="shrink-0 max-sm:w-full" disabled={arriving} onClick={onArrive}>
+          {r.waitingSince ? "Commencer" : "Est arrivé"}
+        </Button>
+      ) : null}
     </div>
   );
 }
