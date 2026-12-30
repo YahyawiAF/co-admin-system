@@ -54,6 +54,12 @@ import {
   startFromQrEntry,
   wantsQrCheckin,
 } from "@/lib/visitor-qr-checkin";
+import {
+  BookingArrivalSheet,
+  BookingTodayCard,
+  useMinuteClock,
+} from "@/components/visitor/BookingToday";
+import { isEarly } from "@/lib/booking-arrival";
 import { BookingFeeNotice } from "@/components/visitor/BookingFeeNotice";
 import { TodayVisits } from "@/components/visitor/TodayVisits";
 import { useHouseRules } from "@/components/visitor/HouseRules";
@@ -97,6 +103,21 @@ export default function MobileHomePage() {
     typeof window !== "undefined" && wantsQrCheckin(slug)
   );
   const [leavePrompt, setLeavePrompt] = useState(false);
+  /** Today's reservation: « maintenant ou plus tard ? » asked before an early start */
+  const booking = status?.booking ?? null;
+  const clock = useMinuteClock(!!booking);
+  const [askEarly, setAskEarly] = useState(false);
+  const [readyClosed, setReadyClosed] = useState(false);
+  const bookingReady =
+    !!booking?.waitingSince && new Date(booking.startAt).getTime() <= clock && !readyClosed;
+  const wait = useMutation({
+    mutationFn: () => mobileApi.waitForBooking(booking!.id, memberId!),
+    onSuccess: () => {
+      setAskEarly(false);
+      void refetch();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const { data: layout } = useQuery({
     queryKey: ["mobile-floor-plan", slug, memberId],
     queryFn: async () => {
@@ -172,7 +193,7 @@ export default function MobileHomePage() {
   };
 
   /** One tap: the server covers it with the abonnement when one applies, else AUTO. */
-  const startSession = () => {
+  const startSession = (chosen = false) => {
     if (!memberId || startAuto.isPending || startingRef.current) return;
     setTried(true);
     if (status?.session || status?.pendingRequest) {
@@ -180,6 +201,12 @@ export default function MobileHomePage() {
       if (status.session) router.push(href("/session"));
       return;
     }
+    // A room booked for later is a visit of its own: only a seat asks
+    if (!chosen && booking?.kind === "SEAT" && isEarly(booking.startAt)) {
+      setAskEarly(true);
+      return;
+    }
+    setAskEarly(false);
     // Rules first when the admin asks for them before a forfait; then the
     // session screen opens the tarif modal right away (auto stays the default).
     beforeForfait(() => {
@@ -242,7 +269,15 @@ export default function MobileHomePage() {
 
     qrAutoStartedRef.current = true;
     setFromQr(false);
-    beforeForfait(() => {
+    beforeForfait(async () => {
+      // The saved status can be old: ask the server before an early start
+      const fresh = (await refetch().catch(() => null))?.data?.booking;
+      if (fresh?.kind === "SEAT" && isEarly(fresh.startAt)) {
+        clearQrEntry(slug);
+        setTried(true);
+        setAskEarly(true);
+        return;
+      }
       void startFromQrEntry({ org: slug, memberId, force: true })
         .then((session) => {
           if (!session) {
@@ -400,6 +435,7 @@ export default function MobileHomePage() {
             !statusFailed &&
             idle &&
             !tried &&
+            !booking?.waitingSince &&
             !startAuto.isPending &&
             !arriveAsked &&
             !fromQr &&
@@ -409,7 +445,21 @@ export default function MobileHomePage() {
           }
           onSpaceWifi={status?.onSpaceWifi === true}
           checkedAt={checkedAt}
-          onYes={startSession}
+          onYes={() => startSession()}
+        />
+      ) : null}
+
+      {booking && !session ? (
+        <BookingArrivalSheet
+          booking={booking}
+          mode={askEarly ? "early" : bookingReady && !startAuto.isPending ? "ready" : null}
+          busy={startAuto.isPending || wait.isPending}
+          onStart={() => startSession(true)}
+          onWait={() => wait.mutate()}
+          onClose={() => {
+            if (askEarly) setAskEarly(false);
+            else setReadyClosed(true);
+          }}
         />
       ) : null}
 
@@ -423,7 +473,15 @@ export default function MobileHomePage() {
       {idle && !showQrWelcome ? <HomeStories /> : null}
 
       {/* Check-in first: above the level card, the strongest block of the screen */}
-      {idle ? (
+      {idle && booking ? (
+        <BookingTodayCard
+          booking={booking}
+          now={clock}
+          pending={startAuto.isPending}
+          error={scanError}
+          onStart={() => startSession(!!booking.waitingSince)}
+        />
+      ) : idle ? (
         <StartSessionCard
           hasActiveSubscription={!!status?.hasActiveSubscription}
           subscriptionName={status?.subscription?.price?.name}
@@ -431,7 +489,7 @@ export default function MobileHomePage() {
           dailyRemainingHours={periodSub ? dailyRem : null}
           pending={startAuto.isPending}
           error={scanError}
-          onStart={startSession}
+          onStart={() => startSession()}
         />
       ) : null}
 

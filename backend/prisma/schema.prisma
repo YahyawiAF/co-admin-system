@@ -1359,8 +1359,10 @@ model BookingRequest {
   cancelledBy String?            @db.VarChar(16)
   /// Fee kept as a member debt when an accepted booking is cancelled
   cancelFee   Float?
-  /// MemberLedger CREDIT row holding that debt
+  /// MemberLedger CREDIT row holding the fee (cancelled, or owed since the arrival)
   feeLedgerId String?
+  /// Came early and chose to keep the slot: on site, nothing billed yet
+  waitingSince DateTime?
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 

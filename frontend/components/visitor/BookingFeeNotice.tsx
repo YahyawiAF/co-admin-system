@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 export const bookingFeesKey = (memberId?: string | null) => ["booking-fees", memberId] as const;
 
 /**
- * Fee kept on a cancelled reservation, asked at the next visit.
+ * Reservation fee owed: today's one, or kept on a cancelled reservation.
  * `arrived`: the visitor is on site → "pay it now at reception".
  */
 export function BookingFeeNotice({
@@ -29,6 +29,8 @@ export function BookingFeeNotice({
   });
   if (!data || data.total <= 0.0005) return null;
   const n = data.items.length;
+  // Fee of today's reservation, not of a cancelled one
+  const honoured = data.items.every((i) => i.source === "reservation-fee");
   return (
     <div
       role="status"
@@ -45,7 +47,9 @@ export function BookingFeeNotice({
           {arrived ? "À régler à l’accueil" : "À régler à votre prochaine visite"}
         </p>
         <p className="text-xs text-rose-900/80">
-          {n > 1 ? `${n} réservations annulées` : "Réservation annulée"} · frais gardés
+          {honoured
+            ? "Frais de réservation"
+            : `${n > 1 ? `${n} réservations` : "Réservation annulée"} · frais`}
         </p>
       </div>
       <span className="shrink-0 text-lg font-black tabular-nums text-rose-700">{formatDt(data.total)}</span>

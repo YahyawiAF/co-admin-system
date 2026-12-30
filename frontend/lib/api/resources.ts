@@ -112,6 +112,7 @@ import type {
   LedgerKind,
   BookingRequest,
   OpenBookingFees,
+  TodayBooking,
   DebtorMember,
   AwayArrivalsResponse,
   SeatHistoryDay,
@@ -1725,6 +1726,7 @@ export type MobileStatusResponse = {
   member?: Member | null;
   /** This phone is on the space Wi-Fi right now (false = elsewhere or unknown) */
   onSpaceWifi?: boolean;
+  booking?: TodayBooking | null;
   /** Set by useMobileStatus: when the server was asked; never on a saved copy */
   checkedAt?: number;
 };
@@ -2420,7 +2422,11 @@ export const mobileApi = {
       { skipAuth: true },
     );
   },
-  /** Cancellation fees still owed (asked at the next visit) */
+  /** Early: keep the slot, nothing starts */
+  waitForBooking(id: string, memberId: string) {
+    return http.patch<{ ok: true }>(`/mobile/booking-request/${id}/wait`, { memberId }, { skipAuth: true });
+  },
+  /** Reservation fees still owed */
   myBookingFees(memberId: string) {
     return http.get<OpenBookingFees>(`/mobile/member/${memberId}/booking-fees`, {
       skipAuth: true,
@@ -2429,6 +2435,14 @@ export const mobileApi = {
 };
 
 export const bookingRequestsApi = {
+  /** Journal: this reservation line becomes the person's visit */
+  arrive(journalId: string) {
+    return http.post<Journal>(`/mobile/admin/journal/${journalId}/arrive`, {});
+  },
+  /** Journal: here early, the slot is kept */
+  waitOnSite(journalId: string) {
+    return http.post<{ ok: true }>(`/mobile/admin/journal/${journalId}/wait`, {});
+  },
   list(status?: "PENDING" | "APPROVED" | "REJECTED", date?: string) {
     const params = new URLSearchParams();
     if (status) params.set("status", status);

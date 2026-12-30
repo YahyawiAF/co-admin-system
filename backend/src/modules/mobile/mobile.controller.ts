@@ -14,6 +14,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../common/guards/accessToken.guard';
 import { VisitRequestStatus } from '@prisma/client';
@@ -714,6 +715,26 @@ export class MobileController {
     @Body() body: { memberId: string },
   ) {
     return this.mobileService.cancelBookingRequest(id, body.memberId);
+  }
+
+  /** Came early, keeps the slot: nothing billed until they start */
+  @Patch('booking-request/:id/wait')
+  waitForBooking(@Param('id', ParseUUIDPipe) id: string, @Body() body: { memberId: string }) {
+    if (!isUUID(body?.memberId)) throw new BadRequestException('Membre requis');
+    return this.mobileService.waitForBooking({ id, memberId: body.memberId });
+  }
+
+  /** Journal: the person of a reservation line is here, the line becomes their visit */
+  @Post('admin/journal/:id/arrive')
+  @UseGuards(JwtAuthGuard)
+  arriveReservation(@Param('id', ParseUUIDPipe) id: string) {
+    return this.mobileService.arriveReservation(id);
+  }
+
+  @Post('admin/journal/:id/wait')
+  @UseGuards(JwtAuthGuard)
+  waitReservation(@Param('id', ParseUUIDPipe) id: string) {
+    return this.mobileService.waitForBooking({ journalId: id });
   }
 
   @Get('admin/booking-requests')

@@ -39,6 +39,8 @@ type SearchCriteria = {
   // Add other fields as needed
 };
 
+type JournalBooking = { startAt: Date; waitingSince: Date | null; feeOwed: number };
+
 @Injectable()
 export class JournalService {
   constructor(
@@ -216,10 +218,11 @@ export class JournalService {
         rows.map((row) => row.memberID).filter((id): id is string => !!id),
       ),
     ];
-    const [debt, firsts, visitDays] = await Promise.all([
+    const [debt, firsts, visitDays, bookings] = await Promise.all([
       this.debtFlagsForMembers(memberIds),
       firstVisitTimes(this.prisma, memberIds),
       visitDaysByMember(this.prisma, memberIds),
+      this.bookingsOf((rows as unknown as { id: string }[]).map((row) => row.id)),
     ]);
 
     const ctxByOrg = new Map<string, PricingContext>();
@@ -269,6 +272,7 @@ export class JournalService {
             : undefined,
           pricing,
           latePayment,
+          booking: bookings.get((row as unknown as { id: string }).id) ?? null,
         } as any) as unknown as Journal,
       );
     }
@@ -277,6 +281,30 @@ export class JournalService {
       data,
       meta: paginatedResult.meta,
     };
+  }
+
+  /** App reservation behind each line: slot, « en attente », fee still owed. */
+  private async bookingsOf(journalIds: string[]) {
+    if (!journalIds.length) return new Map<string, JournalBooking>();
+    const rows = await this.prisma.bookingRequest.findMany({
+      where: { journalId: { in: journalIds }, status: 'APPROVED' },
+      select: { journalId: true, startAt: true, waitingSince: true, fee: true, feeLedgerId: true },
+    });
+    const ledgerIds = rows.map((r) => r.feeLedgerId).filter((v): v is string => !!v);
+    const owed = ledgerIds.length
+      ? await this.prisma.memberLedger.findMany({ where: { id: { in: ledgerIds }, settled: false }, select: { id: true } })
+      : [];
+    const owedIds = new Set(owed.map((l) => l.id));
+    return new Map<string, JournalBooking>(
+      rows.map((r) => [
+        r.journalId!,
+        {
+          startAt: r.startAt,
+          waitingSince: r.waitingSince,
+          feeOwed: r.feeLedgerId && owedIds.has(r.feeLedgerId) ? r.fee : 0,
+        },
+      ]),
+    );
   }
 
   private async debtFlagsForMembers(memberIds: string[]) {
@@ -685,6 +713,14 @@ export class JournalService {
         await releaseGuestSeat(tx, id);
       }
       await tx.journal.delete({ where: { id } });
+      // The visit never happened: its reservation fee is not owed
+      const booking = journal.memberID
+        ? await tx.bookingRequest.findFirst({ where: { journalId: id, feeLedgerId: { not: null } } })
+        : null;
+      if (booking) {
+        const { count } = await tx.memberLedger.deleteMany({ where: { id: booking.feeLedgerId!, settled: false } });
+        if (count) await tx.bookingRequest.update({ where: { id: booking.id }, data: { feeLedgerId: null } });
+      }
     });
 
     this.eventsGateway.sendMemberStatusChanged({

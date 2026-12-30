@@ -79,6 +79,8 @@ type PrevItem = {
   label: string;
   sub: string;
   amount: number;
+  /** In the bill unless staff takes it out (fee of the reservation) */
+  auto?: boolean;
 };
 
 /**
@@ -115,7 +117,7 @@ export function JournalReglerDialog({
   const [custom, setCustom] = useState("");
   const [tierId, setTierId] = useState<string | null>(null);
   const [lateMode, setLateMode] = useState<LateBillingMode>("now");
-  /** Previous unpaid items the staff chose to collect now (none by default) */
+  /** Previous unpaid items whose default staff flipped (out by default, reservation fee in) */
   const [includePrev, setIncludePrev] = useState<Set<string>>(new Set());
   /** "Offert": staff gives part of the visit away — collected less, no debt */
   const [offerOn, setOfferOn] = useState(false);
@@ -195,6 +197,7 @@ export function JournalReglerDialog({
       label: d.note || "Dette",
       sub: `Crédit · ${format(new Date(d.createdAt), "dd/MM/yyyy")}`,
       amount: round3(d.amount),
+      auto: d.source === "reservation-fee",
     }));
     // A visit already carried by an open debt is not listed twice
     const linked = new Set(debts.map((d) => d.journalId).filter(Boolean));
@@ -229,7 +232,7 @@ export function JournalReglerDialog({
     return items;
   }, [row, debts, ledger, visitIdSet, memberId, personOrders, dayFrom, dayTo]);
   const prevAll = round3(prevItems.reduce((s, i) => s + i.amount, 0));
-  const prevPicked = prevItems.filter((i) => includePrev.has(i.key));
+  const prevPicked = prevItems.filter((i) => includePrev.has(i.key) !== !!i.auto);
   const prevTotal = round3(prevPicked.reduce((s, i) => s + i.amount, 0));
   const allPrevIn = prevItems.length > 0 && prevPicked.length === prevItems.length;
   const togglePrev = (key: string) =>
@@ -653,7 +656,7 @@ export function JournalReglerDialog({
                           !allPrevIn && "bg-rose-600 text-white hover:bg-rose-700"
                         )}
                         onClick={() =>
-                          setIncludePrev(allPrevIn ? new Set() : new Set(prevItems.map((i) => i.key)))
+                          setIncludePrev(new Set(prevItems.filter((i) => !!i.auto === allPrevIn).map((i) => i.key)))
                         }
                       >
                         {allPrevIn ? "Retirer" : `Inclure · ${formatDt(prevAll)}`}
@@ -661,7 +664,7 @@ export function JournalReglerDialog({
                     </div>
                     <div className="mt-2.5 space-y-1.5">
                       {prevItems.map((it) => {
-                        const on = includePrev.has(it.key);
+                        const on = includePrev.has(it.key) !== !!it.auto;
                         return (
                           <label
                             key={it.key}
