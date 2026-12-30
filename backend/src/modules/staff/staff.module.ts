@@ -11,6 +11,8 @@ import { StaffController } from './staff.controller';
 import { StaffService } from './staff.service';
 import { StaffShiftsController } from './staff-shifts.controller';
 import { StaffShiftsService } from './staff-shifts.service';
+import { CaisseHandoverService } from './caisse-handover.service';
+import { CaisseModule } from '../caisse/caisse.module';
 import { ExpensesModule } from '../expense/expense.module';
 import { PushModule } from '../push/push.module';
 
@@ -20,7 +22,7 @@ import { PushModule } from '../push/push.module';
  */
 @Global()
 @Module({
-  imports: [JwtModule.register({ secret: process.env.JWT_ACCESS_SECRET }), ExpensesModule, PushModule],
+  imports: [JwtModule.register({ secret: process.env.JWT_ACCESS_SECRET }), ExpensesModule, PushModule, CaisseModule],
   controllers: [StaffController, StaffShiftsController],
   providers: [
     PrismaService,
@@ -29,6 +31,7 @@ import { PushModule } from '../push/push.module';
     StaffAuditService,
     StaffService,
     StaffShiftsService,
+    CaisseHandoverService,
     { provide: APP_GUARD, useExisting: StaffAccessGuard },
     { provide: APP_INTERCEPTOR, useClass: StaffAuditInterceptor },
   ],

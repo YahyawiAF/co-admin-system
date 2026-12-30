@@ -186,9 +186,11 @@ export function MovementDialog({
 }
 
 const DENOMS = [50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1];
+export const cashCounted = (c: Record<number, number>) =>
+  Math.round(DENOMS.reduce((a, d) => a + d * (c[d] ?? 0), 0) * 100) / 100;
 
 /** Count the drawer with bill / coin buttons: tap « 20 » three times = 60 DT. */
-function CashCounter({ counts, onChange, disabled }: { counts: Record<number, number>; onChange: (c: Record<number, number>) => void; disabled?: boolean }) {
+export function CashCounter({ counts, onChange, disabled }: { counts: Record<number, number>; onChange: (c: Record<number, number>) => void; disabled?: boolean }) {
   const add = (d: number, by: number) => onChange({ ...counts, [d]: Math.max(0, (counts[d] ?? 0) + by) });
   return (
     <div className="grid grid-cols-3 gap-2">
@@ -339,7 +341,7 @@ export function CloseDialog({
               disabled={blind && revealed}
               onChange={(c) => {
                 setCounts(c);
-                const total = Math.round(DENOMS.reduce((a, d) => a + d * (c[d] ?? 0), 0) * 100) / 100;
+                const total = cashCounted(c);
                 setCounted(total ? String(total) : "");
               }}
             />

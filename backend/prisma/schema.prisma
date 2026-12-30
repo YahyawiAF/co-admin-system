@@ -28,6 +28,7 @@ model User {
   staffActions            StaffAction[]            @relation("StaffActionActor")
   staffShifts             StaffShift[]             @relation("StaffShiftWorker")
   staffDayAccess          StaffDayAccess[]
+  caisseHandovers         CaisseHandover[]
   reviewedStaffActions    StaffAction[]            @relation("StaffActionReviewer")
 
   @@map("users")
@@ -2039,6 +2040,31 @@ model StaffShift {
   @@index([userId, endedAt])
   @@index([dailyExpenseId])
   @@map("staff_shifts")
+}
+
+/// The drawer given to one worker, counted again when the owner takes it back (Équipe, 30 Dec 2026)
+model CaisseHandover {
+  id             String    @id @default(uuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  startedAt      DateTime  @default(now())
+  /// Cash counted when given
+  startAmount    Float
+  /// Cash total of the start day (and later) at that moment: the worker owes what came after
+  baseTotal      Float
+  /// Café orders of earlier days still unpaid at the start: money if they get paid during the shift
+  openOrderIds   String[]
+  endedAt        DateTime?
+  endedById      String?
+  /// Snapshot when taken back
+  dueAmount      Float?
+  countedAmount  Float?
+  /// Left in the drawer; the rest went to the coffre
+  keptAmount     Float?
+
+  @@index([organizationId, startedAt])
+  @@map("caisse_handovers")
 }
 
 enum SurveyStatus {

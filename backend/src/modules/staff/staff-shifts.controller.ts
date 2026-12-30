@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from 'common/guards/accessToken.guard';
 import { requestIp } from '../mobile/wifi-presence';
+import { CaisseHandoverService } from './caisse-handover.service';
 import { StaffService } from './staff.service';
 import { StaffShiftsService } from './staff-shifts.service';
 
@@ -25,6 +26,7 @@ export class StaffShiftsController {
   constructor(
     private readonly shifts: StaffShiftsService,
     private readonly staff: StaffService,
+    private readonly handovers: CaisseHandoverService,
   ) {}
 
   /** Staff screen heartbeat: starts the shift on the space Wi-Fi, returns hours (no money). */
@@ -48,6 +50,37 @@ export class StaffShiftsController {
   ) {
     await this.staff.assertOrgAdmin(actorOf(req), organizationId);
     return this.shifts.list(organizationId, actorOf(req).userId, Number(page) || 1);
+  }
+
+  /** Caisses given back, newest first */
+  @Get('caisse')
+  async caisseList(
+    @Req() req: AuthedRequest,
+    @Query('organizationId') organizationId: string,
+    @Query('page') page?: string,
+  ) {
+    await this.staff.assertOrgAdmin(actorOf(req), organizationId);
+    return this.handovers.list(organizationId, Number(page) || 1);
+  }
+
+  @Post('staff/:userId/caisse')
+  async giveCaisse(
+    @Req() req: AuthedRequest,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() body: { organizationId: string; amount: number },
+  ) {
+    await this.staff.assertOrgAdmin(actorOf(req), body.organizationId);
+    return this.handovers.give(userId, body.organizationId, body.amount);
+  }
+
+  @Post('caisse/:id/collect')
+  async collectCaisse(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { organizationId: string; counted: number; kept: number },
+  ) {
+    await this.staff.assertOrgAdmin(actorOf(req), body.organizationId);
+    return this.handovers.collect(id, body.organizationId, actorOf(req).userId, body.counted, body.kept);
   }
 
   @Get('to-review')
