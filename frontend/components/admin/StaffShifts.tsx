@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { ListPager } from "@/components/ui/list-pager";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { staffShiftsApi, type StaffShiftBoardRow } from "@/lib/api/resources";
+import { CaisseHistory, CaisseTill } from "@/components/admin/CaisseHandover";
 import { formatHm } from "@/components/admin/StaffShiftClock";
 import { cn } from "@/lib/utils";
 
@@ -96,6 +97,7 @@ export function StaffShifts() {
       </div>
 
       {tab === "today" ? (
+        <>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {staff.map((r, i) => (
             <TodayCard
@@ -106,9 +108,12 @@ export function StaffShifts() {
               busy={run.isPending}
               onEnd={() => setEnding(r)}
               onToday={(open) => run.mutate(() => staffShiftsApi.today(r.userId, open))}
+              caisseTaken={data.caisseTaken}
             />
           ))}
         </div>
+        <CaisseHistory />
+        </>
       ) : null}
 
       {tab === "week" ? (
@@ -270,6 +275,7 @@ function TodayCard({
   busy,
   onEnd,
   onToday,
+  caisseTaken,
 }: {
   r: StaffShiftBoardRow;
   i: number;
@@ -277,6 +283,7 @@ function TodayCard({
   busy: boolean;
   onEnd: () => void;
   onToday: (open: boolean | null) => void;
+  caisseTaken: boolean;
 }) {
   const s = r.shift;
   const running = !!s && !s.endedAt;
@@ -311,6 +318,7 @@ function TodayCard({
           </p>
         </>
       ) : null}
+      <CaisseTill r={r} taken={caisseTaken} />
       {running ? (
         <button
           onClick={onEnd}

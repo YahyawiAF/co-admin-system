@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Role, StaffShift } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from 'database/prisma.service';
+import { CaisseHandoverService } from './caisse-handover.service';
 import { ExpensesService } from '../expense/expense.service';
 import { wifiVerdict } from '../mobile/wifi-presence';
 import { PushService } from '../push/push.service';
@@ -26,6 +27,7 @@ export class StaffShiftsService {
     private readonly expenses: ExpensesService,
     private readonly guard: StaffAccessGuard,
     private readonly push: PushService,
+    private readonly handovers: CaisseHandoverService,
   ) {}
 
   /** Only the super admin sees rates and DT (owner, 22 Dec 2026). */
@@ -137,7 +139,11 @@ export class StaffShiftsService {
         )
         .catch(() => undefined);
     }
-    return { onWifi, ...(await this.myHours(userId, organizationId)) };
+    const [hours, caisse] = await Promise.all([
+      this.myHours(userId, organizationId),
+      this.handovers.mine(userId, organizationId),
+    ]);
+    return { onWifi, ...hours, caisse };
   }
 
   private async myHours(userId: string, organizationId: string) {
@@ -190,8 +196,14 @@ export class StaffShiftsService {
     await this.closeStale(organizationId);
     const money = await this.isSuperAdmin(viewerId);
     const now = new Date();
+    const caisse = await this.handovers.current(organizationId);
     const members = await this.prisma.organizationMembership.findMany({
-      where: { organizationId, role: Role.STAFF, user: { isActive: true } },
+      where: {
+        organizationId,
+        role: Role.STAFF,
+        // A deactivated worker who still has the drawer stays visible until it is taken back
+        OR: [{ user: { isActive: true } }, ...(caisse ? [{ userId: caisse.userId }] : [])],
+      },
       orderBy: { createdAt: 'asc' },
       include: {
         user: {
@@ -216,6 +228,7 @@ export class StaffShiftsService {
     ]);
     return {
       money,
+      caisseTaken: !!caisse,
       staff: members.map((m) => {
         const override = m.user.staffDayAccess[0]?.open ?? null;
         const s = todayShifts.find((x) => x.userId === m.userId);
@@ -228,6 +241,7 @@ export class StaffShiftsService {
           freeStart: m.freeStart,
           override,
           openToday: dayOpen(m.workDays, override, now, m.freeStart),
+          caisse: caisse?.userId === m.userId ? caisse : null,
           shift: s
             ? {
                 id: s.id,

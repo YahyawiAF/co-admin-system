@@ -2914,6 +2914,15 @@ export type StaffShiftBoardRow = {
   override: boolean | null;
   openToday: boolean;
   shift: StaffShiftToday | null;
+  /** The drawer this worker has now */
+  caisse: {
+    id: string;
+    startedAt: string;
+    startAmount: number;
+    due: number;
+    unpaidCafe: number;
+    dayClosed: boolean;
+  } | null;
   /** Super admin only */
   payMode?: "HOUR" | "SHIFT";
   payRate?: number;
@@ -2937,6 +2946,17 @@ export type MyShiftHours = {
   today: { startedAt: string; endedAt: string | null; minutes: number } | null;
   weekMinutes: number;
   monthMinutes: number;
+  /** Drawer in my hands: starting amount only */
+  caisse?: { startedAt: string; startAmount: number } | null;
+};
+
+export type CaisseHandoverRow = {
+  id: string;
+  fullname: string | null;
+  startedAt: string;
+  endedAt: string;
+  counted: number;
+  gap: number;
 };
 
 export const staffShiftsApi = {
@@ -2944,7 +2964,7 @@ export const staffShiftsApi = {
     return http.post<MyShiftHours>("/staff-shifts/beat", {});
   },
   board() {
-    return http.get<{ money: boolean; staff: StaffShiftBoardRow[] }>(withOrgQuery("/staff-shifts/board"));
+    return http.get<{ money: boolean; caisseTaken: boolean; staff: StaffShiftBoardRow[] }>(withOrgQuery("/staff-shifts/board"));
   },
   list(page: number) {
     return http.get<{ total: number; page: number; perPage: number; data: StaffShiftRow[] }>(
@@ -2975,6 +2995,20 @@ export const staffShiftsApi = {
       payMode,
       payRate,
     });
+  },
+  giveCaisse(userId: string, amount: number) {
+    return http.post(`/staff-shifts/staff/${userId}/caisse`, { organizationId: getAdminOrganizationId(), amount });
+  },
+  collectCaisse(id: string, counted: number, kept: number) {
+    return http.post<{ due: number; counted: number; gap: number; toCoffre: number }>(
+      `/staff-shifts/caisse/${id}/collect`,
+      { organizationId: getAdminOrganizationId(), counted, kept }
+    );
+  },
+  caisses(page: number) {
+    return http.get<{ total: number; page: number; perPage: number; data: CaisseHandoverRow[] }>(
+      withOrgQuery(`/staff-shifts/caisse?page=${page}`)
+    );
   },
   pay(userId: string, source: string) {
     return http.post<{ amount: number; shifts: number }>(`/staff-shifts/staff/${userId}/pay`, {

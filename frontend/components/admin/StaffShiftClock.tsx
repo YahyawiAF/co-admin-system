@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { staffShiftsApi } from "@/lib/api/resources";
+import { dt } from "@/lib/finance-queries";
 import { cn } from "@/lib/utils";
 
 const BEAT_MS = 2 * 60_000;
@@ -77,6 +78,14 @@ export function StaffShiftClock() {
             {connect ? "Connecte-toi au Wi-Fi de l'espace." : "Reste connecté au Wi-Fi de l'espace."}
           </p>
         </div>
+        {data.caisse ? (
+          <div className="rounded-lg bg-teal-50 p-2 dark:bg-teal-950/40">
+            <p className="text-xs text-muted-foreground">
+              Caisse à toi · depuis {new Date(data.caisse.startedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+            </p>
+            <p className="text-lg font-bold">{dt(data.caisse.startAmount, 2)} reçus</p>
+          </div>
+        ) : null}
         <div className="grid grid-cols-2 gap-2 text-sm">
           <div className="rounded-lg bg-muted p-2">
             <p className="text-xs text-muted-foreground">Semaine</p>
