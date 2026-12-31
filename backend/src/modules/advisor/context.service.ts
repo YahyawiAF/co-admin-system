@@ -4,6 +4,8 @@ import { Prisma } from '@prisma/client';
 import { addDays, endOfDay, getDay, min as minDate, startOfDay } from 'date-fns';
 import { PrismaService } from 'database/prisma.service';
 import { fromDbDay, localDayKey, parseLocalDay } from '../../../common/parse-local-day';
+import { NOTE_TAGS } from '../analytics/calendar';
+import { DayLabelsService } from '../analytics/day-labels.service';
 import { PerformanceService } from '../analytics/performance.service';
 import { round1 } from '../analytics/traffic';
 import { nearbyPlaces, parseLocation, weatherDays, weatherLabel } from './external-data';
@@ -56,6 +58,7 @@ export class ContextService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly performance: PerformanceService,
+    private readonly dayLabels: DayLabelsService,
   ) {}
 
   async resolve(facilityId?: string) {
@@ -186,9 +189,11 @@ export class ContextService {
       throw new BadRequestException('Date de début requise');
     }
     try {
-      const row = await this.prisma.advisorFact.create({
-        data: { ...(data as Prisma.AdvisorFactUncheckedCreateInput), facilityId: id },
-      });
+      const row = await this.writeFact(id, body.kind!, () =>
+        this.prisma.advisorFact.create({
+          data: { ...(data as Prisma.AdvisorFactUncheckedCreateInput), facilityId: id },
+        }),
+      );
       return this.serialize(row);
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -200,26 +205,32 @@ export class ContextService {
 
   async updateFact(id: string, body: FactBody) {
     const { kind: _kind, ...rest } = body;
-    const row = await this.prisma.advisorFact
-      .update({ where: { id }, data: { ...this.factData(rest, false) } })
-      .catch(() => {
-        throw new NotFoundException('Élément introuvable');
-      });
+    const old = await this.prisma.advisorFact.findUnique({ where: { id } });
+    if (!old) throw new NotFoundException('Élément introuvable');
+    const row = await this.writeFact(old.facilityId, old.kind, () =>
+      this.prisma.advisorFact.update({ where: { id }, data: { ...this.factData(rest, false) } }),
+    );
     return this.serialize(row);
   }
 
   async deleteFact(id: string) {
-    await this.prisma.advisorFact.delete({ where: { id } }).catch(() => {
-      throw new NotFoundException('Élément introuvable');
-    });
+    const old = await this.prisma.advisorFact.findUnique({ where: { id } });
+    if (!old) throw new NotFoundException('Élément introuvable');
+    await this.writeFact(old.facilityId, old.kind, () => this.prisma.advisorFact.delete({ where: { id } }));
+    if (DATED.includes(old.kind as FactKind)) await this.dayLabels.forgetAnswers(old.facilityId, old);
     return { ok: true };
+  }
+
+  /** A dated entry is part of the forecast's calendar: the fixed prévu of the month must not move. */
+  private writeFact<T>(facilityId: string, kind: string, write: () => Promise<T>) {
+    return DATED.includes(kind as FactKind) ? this.dayLabels.change(facilityId, write) : write();
   }
 
   /** Adds Tunisian holidays and Ramadan for every preset year (idempotent). */
   async seedHolidays(facilityId?: string) {
     const id = await this.resolve(facilityId);
     const presets = presetYears().flatMap((y) => tunisiaCalendar(y));
-    const res = await this.prisma.advisorFact.createMany({
+    const res = await this.dayLabels.change(id, () => this.prisma.advisorFact.createMany({
       data: presets.map((p) => ({
         facilityId: id,
         kind: p.kind,
@@ -232,7 +243,7 @@ export class ContextService {
         externalId: p.key,
       })),
       skipDuplicates: true,
-    });
+    }));
     return { added: res.count };
   }
 
@@ -316,7 +327,7 @@ export class ContextService {
       },
     ]);
     checks.push([
-      of('PERIOD').some((f) => f.tag !== 'ramadan' && inNextYear(f)),
+      of('PERIOD').some((f) => !['ramadan', 'closed', ...NOTE_TAGS].includes(f.tag ?? '') && inNextYear(f)),
       {
         key: 'academic',
         section: 'calendar',
@@ -452,7 +463,7 @@ export class ContextService {
       return out;
     };
     const special = new Set(
-      dated.filter((f) => f.kind !== 'LOCAL_EVENT').flatMap((f) => daysOf(f)),
+      dated.filter((f) => f.kind !== 'LOCAL_EVENT' && !NOTE_TAGS.includes(f.tag ?? '')).flatMap((f) => daysOf(f)),
     );
     const dayKeyWeekday = (k: string) => getDay(parseLocalDay(k));
 

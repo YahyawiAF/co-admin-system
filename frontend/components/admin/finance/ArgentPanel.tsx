@@ -15,12 +15,13 @@ import { cn } from "@/lib/utils";
 import { caisseApi } from "@/lib/api/resources";
 import { dt, managerApi, type MoneyPlan } from "@/lib/api/manager";
 import { InfoButton } from "./InfoModal";
+import { Answer, Fold } from "./finance-ui";
 import { MONEY_KEY, QUESTIONS_KEY } from "./MoneyQuestions";
 
 type Line = MoneyPlan["lines"][number];
 type EditKey = "bank" | "taxes" | "promised" | "payroll" | "reserve" | "safe";
 
-const pill = "inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold";
+const pill = "inline-block rounded-full px-2 py-0.5 text-xs font-semibold";
 
 /** Where a number comes from, in the words of the page. */
 function sourceOf(l: Line | undefined) {
@@ -37,7 +38,7 @@ function sourceOf(l: Line | undefined) {
         ? { text: `votre réponse · ${at}`, cls: "bg-amber-100 text-amber-800", stale: true }
         : { text: at ? `votre réponse · ${at}` : "votre réponse", cls: "bg-sky-100 text-sky-800", stale: false };
     case "DEFAULT":
-      return { text: "par défaut · à confirmer", cls: "bg-amber-100 text-amber-800", stale: true };
+      return { text: "à confirmer", cls: "bg-amber-100 text-amber-800", stale: true };
     case "UNKNOWN":
       return { text: "à vérifier", cls: "bg-amber-100 text-amber-800", stale: true };
     case "CALC":
@@ -60,13 +61,13 @@ function Term({ label, value, line, onClick, plus }: { label: string; value: str
   const s = sourceOf(line);
   return (
     <>
-      {plus ? <span className="self-center text-xl font-semibold text-muted-foreground">+</span> : null}
+      {plus ? <span className="self-center text-xl font-semibold text-muted-foreground max-sm:hidden">+</span> : null}
       <button
         type="button"
         onClick={onClick}
         disabled={!onClick}
         className={cn(
-          "flex min-w-[140px] flex-col items-start gap-1 rounded-xl border bg-background px-3.5 py-3 text-left transition-[border-color,box-shadow,transform] duration-200 motion-reduce:transition-none",
+          "flex min-w-0 flex-[1_1_120px] flex-col items-start sm:min-w-[140px] sm:flex-none gap-1 rounded-xl border bg-background px-3.5 py-3 text-left transition-[border-color,box-shadow,transform] duration-200 motion-reduce:transition-none",
           onClick && "hover:-translate-y-px hover:border-foreground hover:shadow-sm",
           s.stale && "border-amber-300 bg-amber-50/60 dark:bg-amber-950/20",
         )}
@@ -150,17 +151,21 @@ export function ArgentPanel({ plan, onGoTab }: { plan: MoneyPlan; onGoTab?: (tab
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-        <span>Chaque chiffre dit d’où il vient :</span>
-        <span className={cn(pill, "bg-emerald-50 text-emerald-800")}>app</span> calculé par l’app
-        <span className={cn(pill, "bg-sky-100 text-sky-800")}>votre réponse</span> modifiable
-        <span className={cn(pill, "bg-amber-100 text-amber-800")}>à revoir</span> trop ancien
-      </div>
+      <Answer>
+        {plan.liquid == null ? (
+          <>L’argent disponible ne peut pas être calculé : il manque un chiffre.</>
+        ) : (
+          <>
+            Vous avez <b>{show(plan.liquid)}</b>. {plan.keep != null ? <>Il faut en garder <b>{show(plan.keep)}</b>. </> : null}
+            {plan.invest != null ? (plan.invest > 0 ? <><b>{show(plan.invest)}</b> sont libres pour investir.</> : <>Rien n’est libre pour investir{plan.verdict.kind === "NO" ? <> : il manque <b>{dt(plan.verdict.shortfall)}</b></> : null}.</>) : null}
+          </>
+        )}
+      </Answer>
 
       <Card className="shadow-none">
         <CardContent className="p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold">Argent disponible</h2>
+            <h2 className="text-base font-semibold">Ce que vous avez</h2>
             <InfoButton title="Comment l’argent est calculé">
               <p><b>Argent disponible</b> = caisse + coffre + banque.</p>
               <p><b>À garder</b> = charges du mois + salaires + impôts + déjà promis + réserve (mois × charges du mois).</p>
@@ -174,11 +179,11 @@ export function ArgentPanel({ plan, onGoTab }: { plan: MoneyPlan; onGoTab?: (tab
             </InfoButton>
           </div>
           <div className="mt-3 flex flex-wrap items-stretch gap-3">
-            <div className="flex min-w-[150px] flex-col justify-center">
-              <div className="text-3xl font-bold tabular-nums">{show(plan.liquid)}</div>
+            <div className="flex min-w-[150px] flex-col justify-center max-sm:w-full">
+              <div className="text-2xl font-bold tabular-nums">{show(plan.liquid)}</div>
               <div className="text-xs text-muted-foreground">aujourd’hui</div>
             </div>
-            <span className="self-center text-xl font-semibold text-muted-foreground">=</span>
+            <span className="self-center text-xl font-semibold text-muted-foreground max-sm:hidden">=</span>
             <Term label="Caisse" value={show(amt("cash"))} line={line("cash")} onClick={() => onGoTab?.("caisse")} />
             <Term plus label="Coffre" value={show(amt("safe"))} line={line("safe")} onClick={() => setMoves(true)} />
             <Term plus label="Banque" value={show(amt("bank"))} line={line("bank")} onClick={() => open("bank")} />
@@ -196,13 +201,13 @@ export function ArgentPanel({ plan, onGoTab }: { plan: MoneyPlan; onGoTab?: (tab
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="grid gap-4">
         <Card className="shadow-none">
           <CardContent className="p-5">
-            <h2 className="text-base font-semibold">À garder avant d’investir</h2>
+            <h2 className="text-base font-semibold">Ce qu’il faut garder</h2>
             <div className="mt-3 flex flex-wrap items-stretch gap-3">
-              <div className="flex min-w-[110px] flex-col justify-center text-2xl font-bold tabular-nums">{show(plan.keep)}</div>
-              <span className="self-center text-xl font-semibold text-muted-foreground">=</span>
+              <div className="flex min-w-[110px] flex-col justify-center text-2xl font-bold tabular-nums max-sm:w-full">{show(plan.keep)}</div>
+              <span className="self-center text-xl font-semibold text-muted-foreground max-sm:hidden">=</span>
               <Term label="Charges + salaires" value={show(amt("bills"))} line={line("bills")} onClick={() => onGoTab?.("depenses")} />
               <Term plus label="Impôts" value={show(amt("taxes"))} line={line("taxes")} onClick={() => open("taxes")} />
               <Term plus label="Déjà promis" value={show(amt("promised"))} line={line("promised")} onClick={() => open("promised")} />
@@ -210,23 +215,19 @@ export function ArgentPanel({ plan, onGoTab }: { plan: MoneyPlan; onGoTab?: (tab
             </div>
           </CardContent>
         </Card>
-        <Card className="border-foreground bg-foreground text-background shadow-none">
-          <CardContent className="flex h-full flex-col justify-center gap-1 p-5">
-            <div className="text-xs font-medium opacity-75">Libre pour investir</div>
-            <div className="text-3xl font-bold tabular-nums">{show(plan.invest)}</div>
-            <div className="text-sm opacity-75">
-              {show(plan.liquid)} disponible − {show(plan.keep)} à garder
-              {plan.verdict.kind === "NO" ? ` · il manque ${dt(plan.verdict.shortfall)}` : ""}
-            </div>
-          </CardContent>
-        </Card>
       </div>
 
-      <Card className="shadow-none">
-        <CardContent className="p-5">
-          <h2 className="text-base font-semibold">Les chiffres de cette page</h2>
+      <Fold title="Corriger un chiffre" hint="d’où vient chaque chiffre, et comment le changer">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted-foreground">
+        <span>Chaque chiffre dit d’où il vient :</span>
+        <span className={cn(pill, "bg-emerald-50 text-emerald-800")}>app</span> calculé par l’app
+        <span className={cn(pill, "bg-sky-100 text-sky-800")}>votre réponse</span> modifiable
+        <span className={cn(pill, "bg-amber-100 text-amber-800")}>à revoir</span> trop ancien
+      </div>
+
+        <div>
           <p className="mb-2 text-sm text-muted-foreground">Tout ce que la page utilise. Changez un chiffre et toute la page se recalcule.</p>
-          <div className="hidden grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.8fr)_auto] gap-3 border-b px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground md:grid">
+          <div className="hidden grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.8fr)_auto] gap-3 border-b px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid">
             <span>Chiffre</span>
             <span>Valeur</span>
             <span>D’où il vient</span>
@@ -248,11 +249,11 @@ export function ArgentPanel({ plan, onGoTab }: { plan: MoneyPlan; onGoTab?: (tab
               </div>
             );
           })}
-        </CardContent>
-      </Card>
+        </div>
+      </Fold>
 
       <Dialog open={!!edit} onOpenChange={(o) => !o && setEdit(null)}>
-        <DialogContent className="sm:max-w-2xl">
+        <DialogContent phoneSheet className="fin sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{edit ? (edit === "safe" ? EDIT.safe.title : `Modifier : ${EDIT[edit].title}`) : ""}</DialogTitle>
           </DialogHeader>
@@ -302,7 +303,7 @@ function CoffreMoves({ open, onOpenChange, onCorrect }: { open: boolean; onOpenC
   const paged = usePaged(rows, 20);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+      <DialogContent phoneSheet className="fin max-h-[90vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Mouvements du coffre</DialogTitle>
         </DialogHeader>
@@ -314,16 +315,16 @@ function CoffreMoves({ open, onOpenChange, onCorrect }: { open: boolean; onOpenC
           <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
         ) : (
           <div className="text-sm">
-            <div className="grid grid-cols-[70px_70px_90px_100px_minmax(0,1fr)] gap-2 border-b pb-2 text-[11px] font-semibold uppercase text-muted-foreground sm:grid-cols-[80px_80px_100px_110px_110px_minmax(0,1fr)]">
+            <div className="grid grid-cols-[44px_46px_minmax(0,1fr)_minmax(0,1fr)] gap-2 sm:grid-cols-[70px_70px_90px_100px_minmax(0,1fr)] border-b pb-2 text-xs font-semibold uppercase text-muted-foreground sm:grid-cols-[80px_80px_100px_110px_110px_minmax(0,1fr)]">
               <span>Date</span>
               <span>Sens</span>
               <span className="hidden sm:block">Sorte</span>
               <span>Montant</span>
               <span>Solde après</span>
-              <span>Libellé</span>
+              <span className="max-sm:hidden">Libellé</span>
             </div>
             {paged.pageItems.map((e) => (
-              <div key={e.id} className="grid grid-cols-[70px_70px_90px_100px_minmax(0,1fr)] items-center gap-2 border-b py-2 tabular-nums animate-in fade-in-0 duration-200 motion-reduce:animate-none sm:grid-cols-[80px_80px_100px_110px_110px_minmax(0,1fr)]">
+              <div key={e.id} className="grid grid-cols-[44px_46px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[70px_70px_90px_100px_minmax(0,1fr)] border-b py-2 tabular-nums animate-in fade-in-0 duration-200 motion-reduce:animate-none sm:grid-cols-[80px_80px_100px_110px_110px_minmax(0,1fr)]">
                 <span>{format(new Date(`${e.dateKey}T12:00:00`), "dd/MM", { locale: fr })}</span>
                 <span className={cn(pill, "justify-self-start", e.type === "IN" ? "bg-emerald-50 text-emerald-800" : "bg-rose-100 text-rose-700")}>{e.type === "IN" ? "entre" : "sort"}</span>
                 <span className="hidden text-muted-foreground sm:block">{KIND[e.kind] ?? e.kind}</span>
@@ -332,7 +333,7 @@ function CoffreMoves({ open, onOpenChange, onCorrect }: { open: boolean; onOpenC
                   {dt(e.amount)}
                 </span>
                 <span>{dt(e.run)}</span>
-                <span className="truncate">{e.label || "—"}</span>
+                <span className="truncate max-sm:col-span-4 max-sm:text-muted-foreground">{e.label || "—"}</span>
               </div>
             ))}
             <ListPager page={paged.page} lastPage={paged.lastPage} total={paged.total} onPage={paged.setPage} className="px-0" />

@@ -152,9 +152,9 @@ export function FinanceNewcomers() {
                 {scale === "week" ? (
                   <ComposedChart data={weekChart} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
-                    <YAxis yAxisId="n" allowDecimals={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
-                    <YAxis yAxisId="c" orientation="right" allowDecimals={false} tick={{ fontSize: 11, fill: LINE }} />
+                    <XAxis dataKey="label" tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                    <YAxis yAxisId="n" allowDecimals={false} tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                    <YAxis yAxisId="c" orientation="right" allowDecimals={false} tick={{ fontSize: 12, fill: LINE }} />
                     <Tooltip
                       contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8 }}
                     />
@@ -165,8 +165,8 @@ export function FinanceNewcomers() {
                 ) : (
                   <ComposedChart data={dayChart} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                    <XAxis dataKey="label" interval={6} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+                    <XAxis dataKey="label" interval={6} tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
                     <Tooltip
                       contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8 }}
                     />
@@ -237,32 +237,33 @@ export function FinanceNewcomers() {
             <ArrowRight className="h-4 w-4" />
           </Button>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
+        <CardContent>
+          <table className="fin-cards w-full text-sm">
             <thead>
               <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <th className="py-2 pr-2 font-semibold">Semaine du</th>
                 <th className="py-2 pr-2 text-right font-semibold">Nouveaux</th>
                 <th className="py-2 pr-2 text-right font-semibold">Revenus en 14 j</th>
                 <th className="py-2 pr-2 text-right font-semibold">%</th>
-                <th className="py-2 pr-2 text-right font-semibold">Jours de visite (moy.)</th>
+                <th className="py-2 pr-2 text-right font-semibold">Jours de visite, en moyenne</th>
                 <th className="py-2 text-right font-semibold">App 1ᵉʳ jour</th>
               </tr>
             </thead>
             <tbody>
               {cohortPage.pageItems.map((c) => (
                 <tr key={c.weekStart} className="border-b last:border-0 transition-colors hover:bg-muted/50">
-                  <td className="py-2 pr-2">
+                  <td data-title className="py-2 pr-2">
+                    <span className="md:hidden">Semaine du </span>
                     {format(parseISO(c.weekStart), "d MMM", { locale: fr })}
                     {c.early && c.count ? (
-                      <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                      <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                         trop tôt
                       </span>
                     ) : null}
                   </td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{c.count}</td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{c.back}</td>
-                  <td className="py-2 pr-2 text-right">
+                  <td data-label="Nouveaux" className="py-2 pr-2 text-right tabular-nums">{c.count}</td>
+                  <td data-label="Revenus en 14 jours" className="py-2 pr-2 text-right tabular-nums">{c.back}</td>
+                  <td data-label="Sur 100 nouveaux" className="py-2 pr-2 text-right">
                     {c.count ? (
                       <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums", pctTone(c.pct))}>
                         {c.pct} %
@@ -271,8 +272,8 @@ export function FinanceNewcomers() {
                       "—"
                     )}
                   </td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{c.avgVisitDays ?? "—"}</td>
-                  <td className="py-2 text-right tabular-nums">{c.count ? c.appDay1 : "—"}</td>
+                  <td data-label="Jours de visite" className="py-2 pr-2 text-right tabular-nums">{c.avgVisitDays ?? "—"}</td>
+                  <td data-label="App le 1er jour" className="py-2 text-right tabular-nums">{c.count ? c.appDay1 : "—"}</td>
                 </tr>
               ))}
             </tbody>

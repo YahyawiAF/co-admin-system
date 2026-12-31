@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
+import { invalidateCalendar } from "@/lib/finance-queries";
 import { toast } from "sonner";
 import {
   CalendarDays,
@@ -64,12 +65,19 @@ const DATED_KINDS: Partial<Record<AdvisorFactKind, string>> = {
   LOCAL_EVENT: "Événement local",
 };
 
+/** Same labels as on a day in Finance › Prévision: it is the same calendar. */
 const PERIOD_TAGS: Record<string, string> = {
-  exams: "Examens / révisions",
-  vacation: "Vacances",
+  revision: "Révisions",
+  exams: "Examens",
+  break: "Vacances",
   ramadan: "Ramadan",
-  other: "Autre",
+  closed: "Fermé",
+  weather: "Météo",
+  note: "Autre (simple note)",
+  other: "Autre période",
 };
+/** Old shared tag (busy revisions and calm holidays): shown until the owner picks one from the day, never offered again. */
+const OLD_TAGS: Record<string, string> = { vacation: "Vacances ou révisions ? À préciser dans Finance › Prévision" };
 
 const select = "h-9 w-full rounded-md border bg-background px-2 text-sm";
 const today = () => format(new Date(), "yyyy-MM-dd");
@@ -84,7 +92,13 @@ function useRefresh() {
 }
 
 function useFactMutations() {
-  const refresh = useRefresh();
+  const refreshAdvisor = useRefresh();
+  const qc = useQueryClient();
+  // The calendar feeds the forecast: Finance must not keep an old label
+  const refresh = (...keys: string[]) => {
+    refreshAdvisor(...keys);
+    invalidateCalendar(qc);
+  };
   const onError = (e: Error) => toast.error(e.message);
   return {
     create: useMutation({
@@ -596,7 +610,7 @@ function CalendarTab({ facts }: { facts: AdvisorFact[] }) {
                 {f.endDate && f.endDate !== f.startDate ? ` → ${day(f.endDate)}` : ""}
               </span>
               <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
-                {f.kind === "PERIOD" ? (PERIOD_TAGS[f.tag ?? "other"] ?? f.tag) : DATED_KINDS[f.kind]}
+                {f.kind === "PERIOD" ? (PERIOD_TAGS[f.tag ?? "other"] ?? OLD_TAGS[f.tag ?? ""] ?? f.tag) : DATED_KINDS[f.kind]}
               </span>
               <span className="min-w-0 flex-1 font-medium">
                 {f.title}

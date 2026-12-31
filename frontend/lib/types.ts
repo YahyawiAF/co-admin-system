@@ -901,6 +901,8 @@ export interface PerformanceSettings {
 export interface PerformanceWeekday {
   weekday: number;
   occurrences: number;
+  /** Closed days, left out of the averages */
+  closedDays?: number;
   /** Passes + café per day (abonnements are never counted by day) */
   avgRevenue: number;
   avgPasses: number;
@@ -2419,6 +2421,25 @@ export interface ForecastDay {
   actualCum: number | null;
   complete: boolean;
   period: { label: string; type: string; factor: number; known: boolean } | null;
+  /** A normal same weekday, without any special day */
+  usual: number;
+  visitsExpected: number;
+  visits: number | null;
+  /** With today's label and its measured effect. Shown beside the prévu, never inside it. */
+  withLabel: number | null;
+}
+/** A label on a day (or a period): the same entry as in Directeur › Mon contexte. */
+export interface DayLabel {
+  id: string;
+  code: string;
+  label: string;
+  title: string;
+  start: string;
+  end: string;
+  days: number;
+  learns: boolean;
+  /** 0.6 = 40 % less than a normal day; null = not measured yet */
+  effect: number | null;
 }
 export interface ForecastPeriod {
   type: string;
@@ -2458,6 +2479,7 @@ export interface MonthForecast {
   baseDays: number;
   perWeekday: Array<{ weekday: number; samples: number; revenueVisits: number; visits: number; newVisitors: number; products: number }>;
   days: ForecastDay[];
+  labels: DayLabel[];
   expected: {
     total: number;
     low: number;

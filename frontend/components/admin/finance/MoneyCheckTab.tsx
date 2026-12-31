@@ -22,6 +22,7 @@ import {
 } from "@/lib/api/resources";
 import { dt, invalidateMoney } from "@/lib/finance-queries";
 import { InfoButton } from "./InfoModal";
+import { Fold } from "./finance-ui";
 
 export const MONEY_CHECK_KEY = ["money-check"] as const;
 
@@ -34,7 +35,7 @@ const KINDS: { id: MoneyGapKind; label: string; tag: string }[] = [
   { id: "PERTE", label: "Perte / inconnu", tag: "bg-muted text-muted-foreground" },
 ];
 const kindOf = (k: MoneyGapKind) => KINDS.find((x) => x.id === k)!;
-const pill = "inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold";
+const pill = "inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold";
 
 /** How a month stands: running, everything explained, or money left without a record. */
 function status(m: MoneyCheckMonth) {
@@ -174,7 +175,7 @@ export function MoneyCheckTab({ onGoTab }: { onGoTab?: (tab: string) => void }) 
 
           <div className="grid gap-5 lg:grid-cols-2">
             <div className="flex flex-col">
-              <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.07em] text-muted-foreground">Argent sorti, expliqué</p>
+              <p className="mb-1.5 text-xs font-bold uppercase tracking-[0.07em] text-muted-foreground">Argent sorti, expliqué</p>
               {rows.map((r) => (
                 <div key={r.label} className="flex min-h-[42px] items-center justify-between gap-3 border-b text-sm">
                   <span className="min-w-0">
@@ -248,7 +249,7 @@ export function MoneyCheckTab({ onGoTab }: { onGoTab?: (tab: string) => void }) 
 
               {m.lines.length ? (
                 <div>
-                  <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.07em] text-muted-foreground">Expliqué ici</p>
+                  <p className="mb-1 text-xs font-bold uppercase tracking-[0.07em] text-muted-foreground">Expliqué ici</p>
                   {m.lines.map((l) => (
                     <div key={l.id} className="flex min-h-11 items-center gap-2.5 border-b text-sm last:border-b-0 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
                       <span className={cn(pill, kindOf(l.kind).tag)}>{kindOf(l.kind).label}</span>
@@ -276,11 +277,9 @@ export function MoneyCheckTab({ onGoTab }: { onGoTab?: (tab: string) => void }) 
         </div>
       </Card>
 
-      <Card className="p-5 shadow-none">
-        <h2 className="mb-2 text-[15px] font-bold">Les chiffres de cette page</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+      <Fold title="Corriger un chiffre" hint="d’où vient chaque chiffre de cette page">
+          <table className="fin-cards w-full text-sm">
+            <thead className="text-left text-[13px] text-muted-foreground">
               <tr>
                 <th className="py-1.5">Chiffre</th>
                 <th>D’où il vient</th>
@@ -290,7 +289,7 @@ export function MoneyCheckTab({ onGoTab }: { onGoTab?: (tab: string) => void }) 
             <tbody>
               {(
                 [
-                  ["Revenu brut", "passes + café + abonnements encaissés ce mois", "caisse", "Caisse"],
+                  ["Encaissé", "passes + café + abonnements encaissés ce mois", "caisse", "Caisse"],
                   ["Argent gardé", "coffre + caisse (gardée à la clôture), fin − début du mois", "coffre", "Coffre"],
                   ["Dépenses", "dépenses payées par la caisse ou le coffre ce mois", "depenses", "Dépenses"],
                   ["Sorties notées", "sorties de caisse et du coffre (hors « Correction »)", "coffre", "Coffre"],
@@ -298,9 +297,9 @@ export function MoneyCheckTab({ onGoTab }: { onGoTab?: (tab: string) => void }) 
                 ] as const
               ).map(([a, b, tab, link]) => (
                 <tr key={a} className="border-t">
-                  <td className="py-2.5 font-medium">{a}</td>
-                  <td className="text-muted-foreground">{b}</td>
-                  <td>
+                  <td data-title className="py-2.5 font-medium">{a}</td>
+                  <td data-wide className="text-muted-foreground">{b}</td>
+                  <td data-label="Pour le changer">
                     {tab && onGoTab ? (
                       <button type="button" className="font-medium text-indigo-700 hover:underline dark:text-indigo-300" onClick={() => onGoTab(tab)}>
                         {link}
@@ -313,8 +312,7 @@ export function MoneyCheckTab({ onGoTab }: { onGoTab?: (tab: string) => void }) 
               ))}
             </tbody>
           </table>
-        </div>
-      </Card>
+      </Fold>
 
       <ExplainDialog month={explain ? m : null} onClose={() => setExplain(false)} />
     </div>
@@ -467,7 +465,7 @@ function ExplainDialog({ month, onClose }: { month: MoneyCheckMonth | null; onCl
 
           {sugg.length ? (
             <div>
-              <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.07em] text-muted-foreground">Écarts notés aux clôtures</p>
+              <p className="mb-1.5 text-xs font-bold uppercase tracking-[0.07em] text-muted-foreground">Écarts notés aux clôtures</p>
               <div className="space-y-1.5">
                 {sugg.map((g) => (
                   <div

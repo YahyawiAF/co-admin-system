@@ -2,6 +2,7 @@
  * Export of the month forecast and every number behind it (JSON + CSV), to
  * study the method outside the app. Read only.
  */
+import { loadForecastCalendar } from './calendar';
 import { endOfMonth, startOfMonth, subMonths } from 'date-fns';
 import type { PrismaService } from 'database/prisma.service';
 import { localDayKey } from '../../../common/parse-local-day';
@@ -11,7 +12,6 @@ import {
   byMember,
   computeMonthForecast,
   loadAbonnements,
-  loadCalendar,
   loadDayFacts,
   renewalOf,
 } from './month-data';
@@ -50,7 +50,7 @@ export async function buildForecastExport(prisma: PrismaService, facilityId: str
   const monthKey = localDayKey(start);
   const [facts, calendar, abos, visits, clientInfo] = await Promise.all([
     loadDayFacts(prisma, histFrom, end < now ? end : now),
-    loadCalendar(prisma, facilityId),
+    loadForecastCalendar(prisma, facilityId, year, month, now),
     loadAbonnements(prisma),
     prisma.journal.findMany({
       where: { memberID: { not: null }, isReservation: false, hiddenAt: null, registredTime: { lte: now } },

@@ -48,6 +48,12 @@ export type CalendarEntry = {
   priority?: number;
 };
 
+/**
+ * Type of a day the space was closed. It is not a weak day: it is left out of
+ * the usual days, no effect is learned from it, and the days around it stay usual.
+ */
+export const CLOSED_TYPE = 'closed';
+
 /** Measured effect of a type of calendar entry on passes + café. */
 export type CalendarEffect = {
   type: string;
@@ -142,6 +148,8 @@ export type ForecastDay = {
   weekday: number;
   /** Passes + café expected */
   expected: number;
+  /** Passes + café of a normal same weekday (no calendar effect) */
+  usual: number;
   expectedCum: number;
   lowCum: number;
   highCum: number;
@@ -293,6 +301,7 @@ export function calendarKeys(entries: CalendarEntry[]) {
   const edges = new Set<string>();
   for (const e of entries) {
     for (const k of keysBetween(e.start, e.end)) inside.add(k);
+    if (e.type === CLOSED_TYPE) continue;
     edges.add(shiftKey(e.start, -1));
     edges.add(shiftKey(e.end, 1));
   }
@@ -347,8 +356,11 @@ export function calendarEffects(history: DayFact[], entries: CalendarEntry[]): R
     a.occ.add(entry);
     acc.set(type, a);
   };
+  // A day both closed and in a period (holiday…) says nothing about that period
+  const closed = new Set(entries.filter((e) => e.type === CLOSED_TYPE).flatMap((e) => keysBetween(e.start, e.end)));
   entries.forEach((e, i) => {
-    for (const k of keysBetween(e.start, e.end)) add(e.type, k, i);
+    if (e.type === CLOSED_TYPE) return;
+    for (const k of keysBetween(e.start, e.end)) if (!closed.has(k)) add(e.type, k, i);
     const before = shiftKey(e.start, -1);
     const after = shiftKey(e.end, 1);
     if (!inside.has(before)) add(`${e.type}:before`, before, i);
@@ -380,6 +392,10 @@ export function dayFactorsFor(
   for (const m of month) {
     const n = dayNumber(m.key);
     const e = sorted.find((x) => dayNumber(x.start) <= n && n <= dayNumber(x.end));
+    if (e?.type === CLOSED_TYPE) {
+      out[m.key] = { type: e.type, label: e.label, factor: 0, known: true };
+      continue;
+    }
     if (e) {
       const eff = effects[e.type];
       out[m.key] = { type: e.type, label: e.label, factor: eff ? eff.factor : 1, known: !!eff };
@@ -479,7 +495,8 @@ export function buildForecast(input: ForecastInput): Forecast {
   const days: ForecastDay[] = input.month.map((m) => {
     const a = avg[m.weekday];
     const f = factors[m.key];
-    const expected = (a.revenueVisits + productsOn(m)) * mult(m.key);
+    const usual = a.revenueVisits + productsOn(m);
+    const expected = usual * mult(m.key);
     const unknown = f && !f.known;
     expCum += expected;
     lowCum += expected * band.low * (unknown ? 0.6 : 1);
@@ -492,6 +509,7 @@ export function buildForecast(input: ForecastInput): Forecast {
       key: m.key,
       weekday: m.weekday,
       expected: r1(expected),
+      usual: r1(usual),
       expectedCum: r1(expCum),
       lowCum: r1(lowCum),
       highCum: r1(highCum),
@@ -524,7 +542,7 @@ export function buildForecast(input: ForecastInput): Forecast {
   const periods: ForecastPeriod[] = [];
   for (const d of days) {
     if (!d.period) continue;
-    const usual = d.expected / (d.period.factor || 1);
+    const usual = d.period.factor ? d.expected / d.period.factor : d.usual;
     const last = periods[periods.length - 1];
     if (last && last.label === d.period.label && dayNumber(last.to) + 1 === dayNumber(d.key)) {
       last.to = d.key;

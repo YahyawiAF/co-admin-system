@@ -24,6 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { dt } from "@/lib/finance-queries";
 import { analyticsApi } from "@/lib/api/resources";
 import { cn } from "@/lib/utils";
 
@@ -35,9 +36,9 @@ type Props = {
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="rounded-lg border bg-muted/30 px-3 py-2">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
       <p className="text-lg font-semibold tabular-nums">{value}</p>
-      {hint ? <p className="text-[11px] text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }
@@ -72,23 +73,23 @@ export function FinanceProductsInsight({ year, month }: Props) {
   const top = data.products.slice(0, 10);
 
   return (
-    <Card>
+    <Card className="shadow-none">
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="flex items-center gap-2 text-base">
           <Coffee className="h-4 w-4 text-primary" />
-          Café &amp; produits : marge
+          Café et produits
         </CardTitle>
-        <Link href="/products" className="text-xs text-primary hover:underline">
+        <Link href="/products" className="inline-flex min-h-11 items-center text-sm text-primary hover:underline">
           Gérer les produits
         </Link>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          <Stat label="Ventes" value={`${t.revenue.toFixed(1)} DT`} hint={`${t.quantity} articles`} />
+          <Stat label="Ventes" value={dt(t.revenue)} hint={`${t.quantity} articles`} />
           <Stat
-            label="Marge brute"
-            value={`${t.margin.toFixed(1)} DT`}
-            hint={t.marginPct != null ? `${t.marginPct} % des ventes` : undefined}
+            label="Gagné après achat"
+            value={dt(t.margin)}
+            hint={t.marginPct != null ? `${t.marginPct} DT sur 100 vendus` : undefined}
           />
           <Stat
             label="Visites avec achat"
@@ -97,15 +98,15 @@ export function FinanceProductsInsight({ year, month }: Props) {
           />
           <Stat
             label="Panier moyen"
-            value={t.avgBasket != null ? `${t.avgBasket.toFixed(1)} DT` : "—"}
+            value={t.avgBasket != null ? dt(t.avgBasket) : "—"}
             hint="par visite avec achat"
           />
         </div>
 
         {data.tips.length ? (
-          <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
             {data.tips.map((tip) => (
-              <p key={tip} className="flex gap-2 text-sm text-amber-900">
+              <p key={tip} className="flex gap-2 text-sm text-amber-900 dark:text-amber-200">
                 <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" />
                 {tip}
               </p>
@@ -114,29 +115,29 @@ export function FinanceProductsInsight({ year, month }: Props) {
         ) : null}
 
         <div className="grid gap-4 lg:grid-cols-[1fr_minmax(0,320px)]">
-          <Table>
+          <Table className="fin-cards">
             <TableHeader>
               <TableRow>
                 <TableHead>Produit</TableHead>
-                <TableHead className="text-right">Qté</TableHead>
+                <TableHead className="text-right">Vendus</TableHead>
                 <TableHead className="text-right">Ventes</TableHead>
-                <TableHead className="text-right">Marge</TableHead>
+                <TableHead className="text-right">Gagné</TableHead>
                 <TableHead className="text-right">Stock</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {top.map((p) => (
                 <TableRow key={p.productId}>
-                  <TableCell className="max-w-[160px] truncate font-medium">{p.name}</TableCell>
-                  <TableCell className="text-right tabular-nums">{p.quantity}</TableCell>
-                  <TableCell className="text-right tabular-nums">{p.revenue.toFixed(1)} DT</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {p.margin.toFixed(1)} DT
+                  <TableCell data-title className="max-w-[160px] font-medium md:truncate">{p.name}</TableCell>
+                  <TableCell data-label="Vendus" className="text-right tabular-nums">{p.quantity}</TableCell>
+                  <TableCell data-label="Ventes" className="text-right tabular-nums">{dt(p.revenue)}</TableCell>
+                  <TableCell data-label="Gagné" className="text-right tabular-nums">
+                    {dt(p.margin)}
                     {p.marginPct != null ? (
                       <Badge
                         variant="secondary"
                         className={cn(
-                          "ml-1.5 text-[10px]",
+                          "ml-1.5 text-xs",
                           p.marginPct < 30
                             ? "bg-red-100 text-red-700"
                             : p.marginPct >= 60
@@ -149,6 +150,7 @@ export function FinanceProductsInsight({ year, month }: Props) {
                     ) : null}
                   </TableCell>
                   <TableCell
+                    data-label="Stock"
                     className={cn(
                       "text-right tabular-nums",
                       p.stock != null && p.stock <= 5 && "font-medium text-red-600"
@@ -160,7 +162,7 @@ export function FinanceProductsInsight({ year, month }: Props) {
               ))}
               {!top.length ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-muted-foreground">
+                  <TableCell colSpan={5} data-wide className="text-muted-foreground">
                     Aucune vente ce mois
                   </TableCell>
                 </TableRow>
@@ -175,8 +177,8 @@ export function FinanceProductsInsight({ year, month }: Props) {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={hourChart}>
                     <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis dataKey="name" tick={{ fontSize: 10 }} />
-                    <YAxis tick={{ fontSize: 10 }} width={32} />
+                    <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                    <YAxis tick={{ fontSize: 12 }} width={32} />
                     <Tooltip formatter={(v: number) => `${v} DT`} />
                     <Bar dataKey="revenue" name="Ventes" fill="hsl(28 80% 52%)" radius={3} />
                   </BarChart>
@@ -186,7 +188,7 @@ export function FinanceProductsInsight({ year, month }: Props) {
               )}
             </div>
             {data.dormant.length ? (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Sans vente ce mois :{" "}
                 {data.dormant
                   .slice(0, 5)

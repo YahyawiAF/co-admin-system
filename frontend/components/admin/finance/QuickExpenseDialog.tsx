@@ -216,7 +216,7 @@ export function QuickExpenseDialog({
             {recents.length ? (
               <div className="space-y-2">
                 <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Récents</div>
-                <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+                <div className="flex flex-wrap gap-2">
                   {recents.map((s) => {
                     const c = categoryOf(cats, s.category);
                     return (
@@ -224,7 +224,7 @@ export function QuickExpenseDialog({
                         key={s.label}
                         type="button"
                         onClick={() => fill({ category: s.category, label: s.label, amount: s.lastAmount }, cats)}
-                        className="flex shrink-0 items-center gap-2 rounded-2xl bg-muted/60 px-3.5 py-2.5 text-sm font-semibold transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-95 motion-reduce:transition-none"
+                        className="flex items-center gap-2 rounded-2xl bg-muted/60 px-3.5 py-2.5 text-sm font-semibold transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-95 motion-reduce:transition-none"
                       >
                         <span aria-hidden>{c.emoji}</span>
                         {s.label}

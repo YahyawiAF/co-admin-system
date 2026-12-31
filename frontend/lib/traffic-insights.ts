@@ -56,7 +56,7 @@ export function dayInsights(
   if (avg.visits < MIN_AVG_VISITS) {
     push(out, {
       tone: "info",
-      text: "Pas assez d'historique pour comparer ce jour — les écarts en % sont peu fiables.",
+      text: "Pas assez d'historique pour comparer ce jour : les écarts sont peu sûrs.",
     });
     return out;
   }
@@ -93,7 +93,7 @@ export function dayInsights(
     ) {
       push(out, {
         tone: revDelta > 0 ? "good" : "bad",
-        text: `Revenu ${sign}${revDelta} % surtout parce qu'il y a ${visitDelta > 0 ? "plus" : "moins"} de visites (${visitDelta > 0 ? "+" : ""}${visitDelta} %). Le panier moyen est stable.`,
+        text: `Revenu ${sign}${revDelta} % surtout parce qu'il y a ${visitDelta > 0 ? "plus" : "moins"} de visites (${visitDelta > 0 ? "+" : ""}${visitDelta} %). Chaque visite paie autant que d'habitude.`,
       });
     } else if (
       basketDelta != null &&
@@ -102,12 +102,12 @@ export function dayInsights(
     ) {
       push(out, {
         tone: revDelta > 0 ? "good" : "bad",
-        text: `Autant de visites, mais panier moyen ${basketDelta > 0 ? "plus haut" : "plus bas"} (${basketDelta > 0 ? "+" : ""}${basketDelta} %). ${basketDelta < 0 ? "Plus de passes courts ou de promos." : "Meilleurs passes ou moins de promos."}`,
+        text: `Autant de visites, mais chaque visite paie ${basketDelta > 0 ? "plus" : "moins"} (${basketDelta > 0 ? "+" : ""}${basketDelta} %). ${basketDelta < 0 ? "Plus de passes courts ou de promos." : "Meilleurs passes ou moins de promos."}`,
       });
     } else {
       push(out, {
         tone: revDelta > 0 ? "good" : "bad",
-        text: `Revenu ${sign}${revDelta} % vs moyenne (${target.totals.revenue.toFixed(1)} DT contre ${avg.revenue.toFixed(1)} DT).`,
+        text: `Revenu ${sign}${revDelta} % par rapport à un jour habituel (${target.totals.revenue.toFixed(1)} DT contre ${avg.revenue.toFixed(1)} DT).`,
       });
     }
   } else if (
@@ -117,7 +117,7 @@ export function dayInsights(
   ) {
     push(out, {
       tone: "info",
-      text: `Journée normale pour un ${dayName} — proche de la moyenne.`,
+      text: `Journée normale pour un ${dayName}, comme d'habitude.`,
     });
   }
 
@@ -178,7 +178,7 @@ export function dayInsights(
   ) {
     push(out, {
       tone: "info",
-      text: `Visites plus courtes (${durDelta} % : ${target.totals.avgDurationMin} min vs ${Math.round(avg.avgDurationMin)}). Moins de dépassements facturés possibles.`,
+      text: `Visites plus courtes (${durDelta} % : ${target.totals.avgDurationMin} min contre ${Math.round(avg.avgDurationMin)}). Moins de dépassements facturés possibles.`,
     });
   }
 
@@ -191,7 +191,7 @@ export function dayInsights(
     if (morningArr >= afternoonArr * 1.4 && afternoonAvg >= 1) {
       push(out, {
         tone: "info",
-        text: `Matinée pleine (${morningArr} arrivées avant 13h) vs après-midi plus calme (${afternoonArr}). Idée : pass après-midi ou promo café 14h–17h.`,
+        text: `Matinée pleine (${morningArr} arrivées avant 13h) et après-midi plus calme (${afternoonArr}). Idée : pass après-midi ou promo café 14h–17h.`,
       });
     } else if (afternoonArr >= morningArr * 1.4 && morningAvg >= 1) {
       push(out, {
@@ -215,7 +215,7 @@ export function dayInsights(
   ) {
     push(out, {
       tone: "bad",
-      text: `Panier visite bas (${revPerVisit.toFixed(1)} DT vs ${revPerVisitAvg.toFixed(1)} DT en moyenne). Proposez un upgrade de forfait ou un add-on café à l'accueil.`,
+      text: `Chaque visite paie peu (${revPerVisit.toFixed(1)} DT contre ${revPerVisitAvg.toFixed(1)} DT en moyenne). Proposez un forfait plus long ou un café à l'accueil.`,
     });
   }
 
@@ -378,7 +378,7 @@ export function weeklyInsights(
   } else if (eveningWeak.length >= Math.ceil(usable.length * 0.5)) {
     push(out, {
       tone: "info",
-      text: "Les fins de journée (17h–19h) sont souvent calmes. Afterwork, séance focus ou tarif soirée peuvent récupérer du CA.",
+      text: "Les fins de journée (17h–19h) sont souvent calmes. Afterwork, séance focus ou tarif soirée peuvent ramener de l'argent.",
     });
   }
 
@@ -398,7 +398,7 @@ export function weeklyInsights(
   if (days.some((d) => d.occurrences < weeks / 2)) {
     push(out, {
       tone: "info",
-      text: "Certains jours ont peu d'occurrences dans la période — leurs moyennes sont moins fiables.",
+      text: "Certains jours n'ont été ouverts que quelques fois : leur moyenne est moins sûre.",
     });
   }
 

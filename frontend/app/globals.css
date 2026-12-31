@@ -567,3 +567,22 @@
   html:has(.admin-shell)::-webkit-scrollbar,
   html:has(.admin-shell) *::-webkit-scrollbar { display: none; }
 }
+
+/* ---------- Finance: same comfort on every tab ---------- */
+@media (max-width: 639px) {
+  /* A finger needs 44 px. `.fin-free` = chart bars and switches, sized by their own drawing */
+  .fin :is(button, select, input:not([type="checkbox"])):not(.fin-free, [role="switch"]) { min-height: 44px; }
+  .fin button.fin-icon { min-width: 44px; }
+}
+@media (max-width: 767px) {
+  /* A wide table becomes one block per row, each value next to its name: nothing scrolls sideways */
+  .fin-cards, .fin-cards :is(tbody, tr) { display: block; width: 100%; }
+  .fin-cards thead { display: none; }
+  .fin-cards tr { padding: 0.625rem 1rem; }
+  .fin-cards td { display: flex; align-items: baseline; justify-content: flex-end; flex-wrap: wrap; gap: 0 0.5rem; width: 100%; max-width: none; padding: 0.1875rem 0; text-align: right; }
+  .fin-cards td[data-label]::before { content: attr(data-label); flex-shrink: 0; margin-right: auto; text-align: left; font-size: 0.8125rem; font-weight: 400; color: hsl(var(--muted-foreground)); }
+  .fin-cards td:is([data-title], [data-wide]) { display: block; text-align: left; white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fin, .fin * { animation: none !important; transition: none !important; }
+}

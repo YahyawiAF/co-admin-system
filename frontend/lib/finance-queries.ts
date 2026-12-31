@@ -20,10 +20,17 @@ export function invalidateMoney(queryClient: QueryClient) {
   }
 }
 
+/** A label or a calendar entry changed: refresh every view that shows a day or the forecast. */
+export function invalidateCalendar(queryClient: QueryClient) {
+  for (const key of ["performance", "unusual-days", "school-year", "cafe", "advisor"]) {
+    void queryClient.invalidateQueries({ queryKey: [key] });
+  }
+}
+
 export const dt = (n: number | null | undefined, digits = 1) =>
   n == null
     ? "—"
-    : `${n.toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: digits })} DT`;
+    : `${n.toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: digits })}\u00a0DT`;
 
 export const EXPENSE_SOURCE_LABEL = {
   CAISSE: "Caisse",

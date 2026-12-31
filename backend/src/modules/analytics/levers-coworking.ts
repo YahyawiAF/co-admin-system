@@ -162,7 +162,7 @@ export function coworkingLevers(f: CoworkingFacts): LeverDef[] {
     idea: {
       title: "Régler le lien d'avis Google",
       why: "Les gens qui cherchent « coworking » sur Google choisissent l'endroit qui a des avis. L'app peut les demander toute seule.",
-      steps: ['Google Business Profile → « Demander des avis » → copier le lien', 'Le coller dans Finance → Réglages', "L'app le propose après quelques visites"],
+      steps: ['Google Business Profile → « Demander des avis » → copier le lien', 'Le coller dans Finance › Vue d\'ensemble › Réglages (en bas)', "L'app le propose après quelques visites"],
       plan: { title: "Régler le lien d'avis Google", category: 'ACQUISITION', objective: 'OTHER' },
     },
   });
@@ -257,7 +257,7 @@ export function coworkingLevers(f: CoworkingFacts): LeverDef[] {
     id: 'convert',
     group: 'SPEND',
     title: 'Passer les réguliers en abonnement',
-    signal: `${convert} client${convert > 1 ? 's' : ''} paient en passes au rythme d'un abonnement.`,
+    signal: `${convert} client${convert > 1 ? 's' : ''} dépensent autant en passes que pour un abonnement.`,
     strength: convert >= 3 ? 0.6 : 0.2,
     gain: convert * 0.3 * f.avgAboPrice * 0.3,
     outreachReasons: ['CONVERT', 'TOP_UP'],

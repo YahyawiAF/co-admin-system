@@ -10,8 +10,9 @@ import { copyText } from "@/components/admin/advisor/advice-ui";
 import { dt, managerApi, type MoneyIdea, type MoneyPlan, type MoneyView } from "@/lib/api/manager";
 import { MONEY_KEY, QUESTIONS_KEY } from "./MoneyQuestions";
 import { ArgentPanel } from "./ArgentPanel";
+import { Fold } from "./finance-ui";
 
-const chip = "inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold";
+const chip = "inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold";
 
 
 
@@ -42,7 +43,7 @@ function MonthsChart({ view }: { view: MoneyView }) {
             className="absolute inset-x-0 border-t-2 border-dashed border-rose-500 transition-[bottom] duration-500"
             style={{ bottom: `calc(1.5rem + (100% - 2.75rem) * ${costs / top})` }}
           >
-            <span className="absolute -top-5 right-0 bg-card px-1 text-[11px] font-semibold text-rose-600">charges {dt(costs)}</span>
+            <span className="absolute -top-5 right-0 bg-card px-1 text-xs font-semibold text-rose-600">charges {dt(costs)}</span>
           </div>
         ) : null}
         <div className="absolute inset-x-0 bottom-0 flex justify-around">
@@ -103,6 +104,7 @@ export function MoneyTab({ onAnswer, onStartTest, onGoTab }: { onAnswer: () => v
   return (
     <div className="advisor-in flex flex-col gap-5">
       <ArgentPanel plan={plan} onGoTab={onGoTab} />
+    <Fold title="Idées et mois passés" hint="où investir, ce qui est rentré par mois, ce qu’on vous doit">
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-4">
         <Card className="shadow-none">
@@ -232,6 +234,7 @@ export function MoneyTab({ onAnswer, onStartTest, onGoTab }: { onAnswer: () => v
         ))}
       </div>
     </div>
+    </Fold>
     </div>
   );
 }

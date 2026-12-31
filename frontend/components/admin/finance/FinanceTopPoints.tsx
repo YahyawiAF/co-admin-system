@@ -20,7 +20,7 @@ export function FinanceTopPoints() {
   const members = data?.members ?? [];
 
   return (
-    <Card>
+    <Card className="border-0 shadow-none">
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Top 10 points fidélité</CardTitle>
       </CardHeader>
@@ -36,7 +36,7 @@ export function FinanceTopPoints() {
             {members.map((m, i) => (
               <li
                 key={m.id}
-                className="flex items-center gap-3 rounded-md border px-3 py-2 text-sm"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-sm"
               >
                 <span className="w-5 text-center font-semibold text-muted-foreground">
                   {i < 3 ? (
@@ -45,13 +45,13 @@ export function FinanceTopPoints() {
                     i + 1
                   )}
                 </span>
-                <span className="min-w-0 flex-1 truncate font-medium">
+                <span className="min-w-0 flex-[1_1_110px] truncate font-medium">
                   {memberName(m)}
                 </span>
-                <Badge variant="outline" className="text-[10px]">
+                <Badge variant="outline" className="text-xs">
                   {m.level.name} · {m.sessions} visites
                 </Badge>
-                <span className="w-24 text-right font-semibold tabular-nums">
+                <span className="shrink-0 text-right sm:w-24 font-semibold tabular-nums">
                   {m.points.toLocaleString("fr-FR")} pts
                 </span>
               </li>

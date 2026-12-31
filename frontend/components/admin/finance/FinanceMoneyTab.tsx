@@ -47,12 +47,12 @@ export function FinanceMoneyTab({ onGoTab }: { onGoTab?: (tab: string) => void }
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl bg-muted p-1 text-sm" role="tablist" aria-label="Argent">
+        <div className="flex rounded-xl bg-muted p-1 text-sm max-sm:w-full" role="tablist" aria-label="Argent disponible">
           {(
             [
               ["calcul", "Garder ou investir"],
-              ["controle", "Contrôle du mois"],
-              ["questions", "Questions"],
+              ["controle", "Vérifier le mois"],
+              ["questions", "À répondre"],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -62,21 +62,21 @@ export function FinanceMoneyTab({ onGoTab }: { onGoTab?: (tab: string) => void }
               aria-selected={view === k}
               onClick={() => setView(k)}
               className={cn(
-                "inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 font-semibold transition-[background-color,color,box-shadow] duration-200",
+                "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 font-semibold leading-tight max-sm:flex-1 sm:px-3.5 transition-[background-color,color,box-shadow] duration-200",
                 view === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
               )}
             >
               {label}
               {k === "questions" && toAsk ? (
-                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground">{toAsk}</span>
+                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{toAsk}</span>
               ) : null}
               {k === "controle" && toCheck ? (
-                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-orange-500 px-1.5 text-[11px] text-white">{toCheck}</span>
+                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-orange-500 px-1.5 text-xs text-white">{toCheck}</span>
               ) : null}
             </button>
           ))}
         </div>
-        <Link href="/directeur" className="text-sm font-medium text-indigo-700 hover:underline">
+        <Link href="/directeur" className="inline-flex min-h-11 items-center text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300">
           Que faire de cet argent ? Directeur →
         </Link>
       </div>

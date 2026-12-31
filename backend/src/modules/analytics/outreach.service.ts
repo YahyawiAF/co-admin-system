@@ -620,7 +620,7 @@ export class OutreachService {
   /** Next exam period start (owner calendar) minus 2 weeks, else mid-December / +45 days. */
   private async studyRecallDate(now: Date) {
     const exams = await this.prisma.advisorFact.findFirst({
-      where: { kind: 'PERIOD', tag: 'exams', startDate: { gt: addDays(now, 7) } },
+      where: { kind: 'PERIOD', tag: { in: ['exams', 'revision'] }, startDate: { gt: addDays(now, 7) } },
       orderBy: { startDate: 'asc' },
       select: { startDate: true },
     });

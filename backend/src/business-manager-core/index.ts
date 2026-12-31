@@ -8,6 +8,8 @@ export {
   lastingChanges,
   recencyWeights,
   unusualDays,
+  CLOSED_TYPE,
+  dayNumber,
   calendarEffects,
   calendarEqual,
   calendarKeys,

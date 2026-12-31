@@ -29,6 +29,7 @@ import { dbDay, fromDbDay, localDayKey } from '../../../common/parse-local-day';
 import { round1, visitEnd } from './traffic';
 import { openHoursForDay, paidJournalsIn, visitsIn } from './money-rules';
 import { computeOffers } from './offers';
+import { isClosed, loadCalendar } from './calendar';
 import { abonnementMonth, computeMonthForecast, loadAbonnements } from './month-data';
 import { expectedShare } from '../../business-manager-core';
 
@@ -338,6 +339,8 @@ export class PerformanceService {
     start: Date,
     end: Date,
     now: Date,
+    /** Days labelled « Fermé »: not counted in the average of their weekday */
+    isClosedDay: (key: string) => boolean = () => false,
   ) {
     const [journals, aboPayments, dailyProducts, dailyExpenses, visits, eventRegs] =
       await Promise.all([
@@ -449,6 +452,7 @@ export class PerformanceService {
     const weekdays = Array.from({ length: 7 }, (_, weekday) => ({
       weekday,
       occurrences: 0,
+      closedDays: 0,
       passes: 0,
       products: 0,
       visits: 0,
@@ -465,6 +469,10 @@ export class PerformanceService {
       openHoursTotal += h;
       days += 1;
       const w = weekdays[d.getDay()];
+      if (isClosedDay(k) && !visitsByDay.get(k)) {
+        w.closedDays += 1;
+        continue;
+      }
       w.occurrences += 1;
       w.passes += passesByDay.get(k) || 0;
       w.products += productsByDay.get(k) || 0;
@@ -503,6 +511,7 @@ export class PerformanceService {
       weekdays: weekdays.map((w) => ({
         weekday: w.weekday,
         occurrences: w.occurrences,
+        closedDays: w.closedDays,
         /** Passes + café per day (no abonnements) */
         avgRevenue: w.occurrences ? round1((w.passes + w.products) / w.occurrences) : 0,
         avgPasses: w.occurrences ? round1(w.passes / w.occurrences) : 0,
@@ -548,9 +557,11 @@ export class PerformanceService {
       ? new Date(Math.min(subMonths(cutoff, 1).getTime(), prevMonthEnd.getTime()))
       : prevMonthEnd;
 
+    const calendar = await loadCalendar(this.prisma, s.facilityId).catch(() => []);
+    const closed = (key: string) => isClosed(calendar, key);
     const [current, previous, aboPrev, target, abos, forecast] = await Promise.all([
-      isFuture ? null : this.periodMetrics(s, seats, start, cutoff, now),
-      this.periodMetrics(s, seats, cmpFrom, cmpTo, now),
+      isFuture ? null : this.periodMetrics(s, seats, start, cutoff, now, closed),
+      this.periodMetrics(s, seats, cmpFrom, cmpTo, now, closed),
       this.prisma.abonnementPayment.aggregate({
         where: abonnementPaymentsInRange(prevStart, aboPrevTo),
         _sum: { amount: true },
@@ -564,7 +575,7 @@ export class PerformanceService {
     const counts = new Array(7).fill(0);
     for (let d = start; d <= monthEnd; d = addDays(d, 1)) counts[d.getDay()] += 1;
     const replay = (pick: (w: (typeof previous.weekdays)[number]) => number) =>
-      round1(previous.weekdays.reduce((a, w) => a + pick(w) * counts[w.weekday], 0));
+      round1(previous.weekdays.reduce((a, w) => a + (pick(w) * counts[w.weekday] * w.occurrences) / (w.occurrences + w.closedDays || 1), 0));
     const cmpPasses = isCurrent ? previous.revenueJournal : replay((w) => w.avgPasses);
     const cmpProducts = isCurrent ? previous.revenueProducts : replay((w) => w.avgProducts);
     const cmpVisits = isCurrent ? previous.visits : replay((w) => w.avgVisits);
@@ -934,7 +945,7 @@ export class PerformanceService {
       severity: 'opportunity',
       title: `${offers.length} client${offers.length > 1 ? 's paient' : ' paie'} presque un abonnement`,
       detail:
-        "À leur rythme actuel, un abonnement leur coûterait autant (ou moins) que les passes. Proposez-le : c'est un revenu garanti pour vous.",
+        "S'ils continuent comme ça, un abonnement leur coûterait autant (ou moins) que les passes. Proposez-le : c'est un revenu garanti pour vous.",
       cta: { label: 'Relancer', href: '/relances' },
       items: offers.slice(0, 6).map((o) => ({
         label: name.get(o.memberId) || 'Client',
@@ -1108,15 +1119,15 @@ export class PerformanceService {
       out.push({
         id: 'expenses-over',
         severity: 'critical',
-        title: 'Les dépenses dépassent le CA ce mois-ci',
-        detail: `${money(m.expenses)} de dépenses pour ${money(m.revenue)} de CA. Vérifiez les grosses dépenses et ce qui reste à encaisser.`,
+        title: 'Vous avez dépensé plus qu’encaissé ce mois-ci',
+        detail: `${money(m.expenses)} de dépenses pour ${money(m.revenue)} encaissés. Vérifiez les grosses dépenses et ce qui reste à encaisser.`,
         cta: { label: 'Voir les dépenses', href: '/finance?tab=depenses' },
       });
     } else if (m.revenue > 0 && m.expenses / m.revenue > 0.5) {
       out.push({
         id: 'expenses-high',
         severity: 'warning',
-        title: `Les dépenses font ${Math.round((m.expenses / m.revenue) * 100)} % du CA`,
+        title: `Les dépenses font ${Math.round((m.expenses / m.revenue) * 100)} % de l’argent encaissé`,
         detail: `${money(m.expenses)} dépensés pour ${money(m.revenue)} encaissés ce mois-ci. Au-dessus de 50 %, la marge devient fragile.`,
         cta: { label: 'Voir les dépenses', href: '/finance?tab=depenses' },
       });
@@ -1138,7 +1149,7 @@ export class PerformanceService {
       out.push({
         id: 'target-missing',
         severity: 'info',
-        title: 'Fixez un objectif de CA pour ce mois',
+        title: 'Fixez un objectif pour ce mois',
         detail:
           "Avec un objectif, la page vous dit chaque jour si vous êtes en avance ou en retard, et combien il faut encaisser par jour.",
         cta: { label: "Définir l'objectif", action: 'target' },

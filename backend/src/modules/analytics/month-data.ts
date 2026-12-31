@@ -31,6 +31,9 @@ import {
   type DayFact,
 } from '../../business-manager-core';
 import { buildSources } from './forecast-sources';
+import { CALENDAR_TYPE_LABEL, isClosed, liveLabels, loadCalendar, loadForecastCalendar } from './calendar';
+
+export { CALENDAR_TYPE_LABEL, loadCalendar } from './calendar';
 
 const DAY_MS = 86_400_000;
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -412,47 +415,14 @@ export async function abonnementMonth(prisma: PrismaService, abos: AboRow[], yea
 }
 
 // ---------------------------------------------------------------------------
-// Calendar (Conseiller IA → Contexte → Calendrier)
-// ---------------------------------------------------------------------------
-
-const slug = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-
-/**
- * Holidays, periods and local events. Public holidays share one learned
- * effect; periods are grouped by tag (exams, vacation, ramadan), other
- * periods and events by name so a yearly one learns from the last time.
- */
-export async function loadCalendar(prisma: PrismaService, facilityId: string): Promise<CalendarEntry[]> {
-  const facts = await prisma.advisorFact.findMany({
-    where: { facilityId, kind: { in: ['HOLIDAY', 'PERIOD', 'LOCAL_EVENT'] }, startDate: { not: null } },
-    select: { kind: true, tag: true, title: true, startDate: true, endDate: true },
-  });
-  return facts.map((f) => {
-    const start = localDayKey(f.startDate!);
-    const end = f.endDate && f.endDate > f.startDate! ? localDayKey(f.endDate) : start;
-    if (f.kind === 'HOLIDAY') return { type: 'holiday', label: f.title, start, end, priority: 3 };
-    if (f.kind === 'LOCAL_EVENT') return { type: `event:${slug(f.title)}`, label: f.title, start, end, priority: 2 };
-    const tag = f.tag && f.tag !== 'other' ? f.tag : `period:${slug(f.title)}`;
-    return { type: tag, label: f.title, start, end, priority: 1 };
-  });
-}
-
-export const CALENDAR_TYPE_LABEL: Record<string, string> = {
-  holiday: 'Jours fériés',
-  exams: 'Examens',
-  vacation: 'Vacances',
-  ramadan: 'Ramadan',
-};
-
-// ---------------------------------------------------------------------------
 // Month forecast
 // ---------------------------------------------------------------------------
+
+/** Careful: half of each measured effect is used. */
+const carefulEffects = (days: DayFact[], calendar: CalendarEntry[]) =>
+  Object.fromEntries(
+    Object.entries(calendarEffects(days, calendar)).map(([k, e]) => [k, { ...e, measured: e.factor, factor: Math.round((1 + (e.factor - 1) / 2) * 100) / 100 }]),
+  );
 
 const cache = new Map<string, { at: number; value: Promise<MonthForecastResult> }>();
 const CACHE_MS = 60_000;
@@ -470,6 +440,11 @@ export function computeMonthForecast(prisma: PrismaService, facilityId: string, 
   return value;
 }
 
+/** After a calendar change: the next forecast is computed again, never served from the last minute. */
+export function clearForecastCache(facilityId: string) {
+  for (const k of [...cache.keys()]) if (k.startsWith(`${facilityId}:`)) cache.delete(k);
+}
+
 async function computeMonthForecastUncached(prisma: PrismaService, facilityId: string, year: number, month: number, now: Date) {
   const start = startOfMonth(new Date(year, month - 1, 1));
   const end = endOfMonth(start);
@@ -481,10 +456,12 @@ async function computeMonthForecastUncached(prisma: PrismaService, facilityId: s
   const historyTo = isFuture || isCurrent ? yesterday : end;
   const historyFrom = subDays(start, 365);
 
-  const [history, actual, abos, calendar, bookings, bookingsPrev, tarif, upcomingRegs] = await Promise.all([
+  const [history, actual, abos, calendar, live, bookings, bookingsPrev, tarif, upcomingRegs] = await Promise.all([
     loadDayFacts(prisma, historyFrom, historyTo),
     isFuture ? Promise.resolve([] as DayFact[]) : loadDayFacts(prisma, start, isCurrent ? now : end),
     loadAbonnements(prisma),
+    // The calendar as it was on the 1st: a label added since explains the gap, it never moves the prévu
+    loadForecastCalendar(prisma, facilityId, year, month, now),
     loadCalendar(prisma, facilityId),
     prisma.bookingRequest.count({
       where: { date: { gte: start, lte: end }, status: { not: 'REJECTED' }, cancelledAt: null, createdAt: { lte: now } },
@@ -519,15 +496,14 @@ async function computeMonthForecastUncached(prisma: PrismaService, facilityId: s
   const recentUsual = usualDays(before.slice(-42), special, 6);
   const base = recentUsual.length >= 14 ? recentUsual : usualDays(before.slice(-56), special, 8);
   const cafe = cafeRate(before.slice(-28));
-  const bandBase = before.slice(-28);
+  const closed = new Set(before.filter((d) => isClosed(calendar, d.key)).map((d) => d.key));
+  const bandBase = before.slice(-28).filter((d) => !closed.has(d.key));
   const monthDays = Array.from({ length: getDaysInMonth(start) }, (_, i) => {
     const d = addDays(start, i);
     return { key: localDayKey(d), weekday: d.getDay() };
   });
   // Careful: half of each measured effect (révision measured +56 % → +28 %)
-  const effects = Object.fromEntries(
-    Object.entries(calendarEffects(before, calendar)).map(([k, e]) => [k, { ...e, measured: e.factor, factor: Math.round((1 + (e.factor - 1) / 2) * 100) / 100 }]),
-  );
+  const effects = carefulEffects(before, calendar);
   const dayFactors = dayFactorsFor(monthDays, calendar, effects);
   const prevKey = localDayKey(prevStart);
   const previousMonthDays = history.filter((d) => d.key >= prevKey && d.key < startKey);
@@ -599,6 +575,24 @@ async function computeMonthForecastUncached(prisma: PrismaService, facilityId: s
     previousMonth: r1(previousMonthDays.reduce((a, d) => a + (d.events ?? 0), 0)),
   };
 
+  // What the owner's labels of today say about the days left. Shown next to the prévu, never inside it.
+  const liveEffects = carefulEffects(history, live);
+  const liveFactors = dayFactorsFor(monthDays, live, liveEffects);
+  const factByKey = new Map(actual.map((d) => [d.key, d]));
+  const days = f.days.map((d) => {
+    const now_ = liveFactors[d.key];
+    const inPrevu = dayFactors[d.key];
+    const special = !d.complete && now_?.known && now_.type !== inPrevu?.type ? r1(d.usual * now_.factor) : null;
+    return {
+      ...d,
+      /** Visits: expected with the prévu, and the ones that came */
+      visitsExpected: r1((f.perWeekday[d.weekday]?.visits ?? 0) * (inPrevu?.factor ?? 1)),
+      visits: d.actual == null ? null : (factByKey.get(d.key)?.visits ?? 0),
+      /** Expected with a label added after the 1st, when its effect is measured. Not counted in the prévu. */
+      withLabel: special != null && Math.abs(special - d.expected) >= 1 ? special : null,
+    };
+  });
+
   const monthTypes = new Set(Object.values(dayFactors).map((x) => x.type));
   return {
     period: {
@@ -624,12 +618,15 @@ async function computeMonthForecastUncached(prisma: PrismaService, facilityId: s
       entriesInMonth: calendar.filter((c) => c.end >= startKey && c.start <= localDayKey(end)),
     },
     bookings: { thisMonth: bookings, lastMonthSamePoint: bookingsPrev },
+    /** The labels as they are now (« Mon contexte »), for display */
+    labels: await liveLabels(prisma, facilityId, startKey, localDayKey(end), liveEffects),
     conversionsToDate: conversions,
     sources,
     events,
     /** Café = visits × DT per visit (null = not enough café yet) */
     cafe,
     ...f,
+    days,
     /** Everything this month: passes + café + abonnements + events (current method and « rythme du mois ») */
     projectedAll: {
       /** The prévu fixed on the 1st (+ events): the one number shown as « prévu » everywhere */

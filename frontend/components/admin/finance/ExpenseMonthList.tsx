@@ -26,7 +26,7 @@ const shiftMonth = (key: string, by: number) => format(new Date(Number(key.slice
 const monthName = (key: string) => format(new Date(`${key}-15T12:00:00`), "MMMM yyyy", { locale: fr });
 const monthShort = (key: string) => format(new Date(`${key}-15T12:00:00`), "MMM yy", { locale: fr });
 const dayKey = (r: DailyExpense) => format(new Date(r.date ?? r.createdAt), "yyyy-MM-dd");
-const pill = "inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold";
+const pill = "inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold";
 
 export type ExpenseRow = DailyExpense & { group: "fixe" | "jour" };
 
@@ -153,7 +153,7 @@ export function ExpenseMonthList({
         </div>
         <span className={cn("text-right font-bold tabular-nums", r.isPersonal ? "text-muted-foreground" : "text-rose-600")}>
           −{dt(r.amount, 2)}
-          {paid > r.amount + 0.01 ? <span className="block text-[11px] font-normal text-muted-foreground">sur {dt(paid, 2)} payés</span> : null}
+          {paid > r.amount + 0.01 ? <span className="block text-xs font-normal text-muted-foreground">sur {dt(paid, 2)} payés</span> : null}
         </span>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

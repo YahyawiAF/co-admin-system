@@ -738,6 +738,13 @@ export const analyticsApi = {
   answerUnusualDay(data: { day: string; reason: string; note?: string }) {
     return http.post<{ ok: boolean }>("/analytics/performance/unusual-days/answer", data);
   },
+  /** Add a label to a day, or change one (`id`). Same entry as in Directeur › Mon contexte. */
+  saveDayLabel(data: { day: string; code: string; until?: string | null; text?: string | null; id?: string | null }) {
+    return http.post<{ ok: boolean; id: string }>("/analytics/performance/day-labels", data);
+  },
+  removeDayLabel(id: string) {
+    return http.delete<{ ok: boolean }>(`/analytics/performance/day-labels/${encodeURIComponent(id)}`);
+  },
   schoolYear(facilityId?: string) {
     const q = facilityId ? `?facilityId=${encodeURIComponent(facilityId)}` : "";
     return http.get<SchoolYear>(`/analytics/performance/school-year${q}`);

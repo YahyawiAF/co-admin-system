@@ -59,7 +59,7 @@ export function ClientDialog({
             <div className="absolute -right-8 -top-10 h-36 w-36 rounded-full bg-white/10" />
           </div>
           <DialogHeader className="relative space-y-1 pr-10 text-left">
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-100">Finance · Client</p>
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-100">Finance · Client</p>
             <DialogTitle className="flex flex-wrap items-center gap-2 text-2xl font-extrabold text-white">
               <UserRound className="h-6 w-6 shrink-0" />
               <span className="truncate">{data?.name ?? "Client"}</span>
