@@ -26,12 +26,18 @@ import { JournalAlertsProvider } from "@/lib/journal-alerts-context";
 import { RefreshButton } from "@/components/RefreshButton";
 import { useNavItems } from "@/components/admin/admin-nav";
 import { PhoneTabBar, PhoneTopBar, type BellRequests } from "@/components/admin/PhoneBars";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const items = useNavItems();
+  const nav = useRef<HTMLElement>(null);
+  const current = items.find((i) => i.active)?.href;
+  // On a short screen the menu scrolls: the open page is always in view in it
+  useEffect(() => {
+    nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [current]);
   return (
-    <nav className="flex flex-col gap-1 p-3">
+    <nav ref={nav} className="flex flex-col gap-1 p-3 md:[@media(max-height:980px)]:gap-0">
       {items.map((item) => {
         const { active } = item;
         const Icon = item.icon;
@@ -40,8 +46,9 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
             key={item.href}
             href={item.href}
             onClick={onNavigate}
+            aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors md:[@media(max-height:980px)]:py-1.5",
               active
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
@@ -94,16 +101,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return (
     <JournalAlertsProvider>
     <div className="admin-shell flex min-h-screen bg-background">
-      <aside className="hidden w-60 shrink-0 border-r bg-card md:flex md:flex-col">
-        <div className="flex h-14 items-center border-b px-4">
+      {/* Stays in place at the height of the screen: only the page scrolls. A long menu scrolls inside. */}
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 self-start border-r bg-card md:flex md:flex-col">
+        <div className="flex h-14 shrink-0 items-center border-b px-4">
           <span className="truncate text-sm font-bold tracking-wide text-primary">
             {brand}
           </span>
         </div>
-        <div className="flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <NavLinks />
         </div>
-        <div className="border-t p-3">
+        <div className="shrink-0 border-t p-3">
           {organizations.length > 1 ? (
             <select
               className="mb-2 w-full rounded-md border bg-background px-2 py-1.5 text-xs"
