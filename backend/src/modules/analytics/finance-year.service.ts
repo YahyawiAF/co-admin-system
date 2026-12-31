@@ -16,22 +16,27 @@ import {
 import { expenseAmount, guessCategory } from '../expense/expense-amount';
 import { computeMonthForecast, loadCalendar, loadDayFacts } from './month-data';
 import { PerformanceService } from './performance.service';
+import { liveLabels, type DayLabelCode } from './calendar';
+import { DayLabelsService } from './day-labels.service';
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const variable = (d: DayFact) => d.revenueVisits + d.products;
 
-/** One-tap answers to « pourquoi ce jour ? ». `calendar` answers become calendar facts, so the forecast learns them. */
-export const UNUSUAL_REASONS = [
-  { code: 'EXAMS', label: 'Examens / révisions', calendar: { kind: 'PERIOD', tag: 'exams' } },
-  { code: 'HOLIDAY', label: 'Vacances / jour férié', calendar: { kind: 'PERIOD', tag: 'vacation' } },
-  { code: 'EVENT', label: 'Un événement', calendar: { kind: 'LOCAL_EVENT', tag: null } },
-  { code: 'PROMO', label: 'Promotion / publication', calendar: null },
-  { code: 'PRODUCT', label: 'Nouveau produit / règle', calendar: null },
-  { code: 'WEATHER', label: 'Météo', calendar: null },
-  { code: 'CLOSED', label: 'Ouvert moins / fermé', calendar: null },
-  { code: 'UNKNOWN', label: 'Je ne sais pas', calendar: null },
-] as const;
+/** One-tap answers to « pourquoi ce jour ? ». A `day` answer is a label on the day, so the calendar keeps it. */
+export const UNUSUAL_REASONS: ReadonlyArray<{ code: string; label: string; day: DayLabelCode | null }> = [
+  { code: 'HOLIDAY', label: 'Jour férié', day: 'HOLIDAY' },
+  { code: 'REVISION', label: 'Révisions', day: 'REVISION' },
+  { code: 'EXAMS', label: 'Examens', day: 'EXAMS' },
+  { code: 'BREAK', label: 'Vacances', day: 'BREAK' },
+  { code: 'EVENT', label: 'Un événement', day: 'EVENT' },
+  { code: 'CLOSED', label: 'Fermé', day: 'CLOSED' },
+  { code: 'WEATHER', label: 'Météo', day: 'WEATHER' },
+  { code: 'LESS_OPEN', label: 'Ouvert moins longtemps', day: null },
+  { code: 'PROMO', label: 'Promotion / publication', day: null },
+  { code: 'PRODUCT', label: 'Nouveau produit / règle', day: null },
+  { code: 'UNKNOWN', label: 'Je ne sais pas', day: null },
+];
 
 /** First day of the school year containing `d` (1 September). */
 export function schoolYearStart(d: Date) {
@@ -48,6 +53,7 @@ export class FinanceYearService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly performance: PerformanceService,
+    private readonly dayLabels: DayLabelsService,
   ) {}
 
   // ---------- unusual days ----------
@@ -57,20 +63,23 @@ export class FinanceYearService {
     const s = await this.performance.settings(facilityId);
     const yesterday = subDays(startOfDay(now), 1);
     const from = subDays(yesterday, 60 + 28);
-    const [days, calendar, answers] = await Promise.all([
+    const [days, calendar, answers, labels] = await Promise.all([
       loadDayFacts(this.prisma, from, yesterday),
       loadCalendar(this.prisma, s.facilityId),
       this.prisma.businessAnswer.findMany({
         where: { facilityId: s.facilityId, key: { startsWith: 'unusual:' } },
         select: { key: true, label: true, note: true },
       }),
+      liveLabels(this.prisma, s.facilityId, localDayKey(from), localDayKey(yesterday)),
     ]);
     const { inside } = calendarKeys(calendar);
     const found = unusualDays(days, inside, { from: localDayKey(subDays(yesterday, 59)) });
     const answered = new Map(answers.map((a) => [a.key.slice('unusual:'.length), a]));
     const list = found
       .map((d) => {
-        const a = answered.get(d.key);
+        // A label on the day is the answer, wherever it was put (here, the day panel or « Mon contexte »)
+        const l = labels.find((x) => x.start <= d.key && d.key <= x.end);
+        const a = l ? { label: l.label, note: l.title === l.label ? null : l.title } : answered.get(d.key);
         return {
           ...d,
           label: format(new Date(`${d.key}T12:00:00`), 'EEEE d MMMM', { locale: fr }),
@@ -83,7 +92,7 @@ export class FinanceYearService {
       days: list,
       toAnswer: list.filter((d) => !d.answer).length,
       lasting: lastingChanges(found).reverse(),
-      reasons: UNUSUAL_REASONS.map(({ code, label, calendar: c }) => ({ code, label, learns: !!c })),
+      reasons: UNUSUAL_REASONS.map(({ code, label, day }) => ({ code, label, learns: !!day && day !== 'CLOSED' && day !== 'WEATHER' })),
     };
   }
 
@@ -94,32 +103,15 @@ export class FinanceYearService {
     const reason = UNUSUAL_REASONS.find((r) => r.code === body.reason);
     if (!reason) throw new BadRequestException('Réponse invalide');
     const note = body.note?.trim().slice(0, 300) || null;
+    if (reason.day) return this.dayLabels.save(facilityId, { day: body.day, code: reason.day, text: note });
     const key = `unusual:${body.day}`;
     await this.prisma.businessAnswer.upsert({
       where: { facilityId_key: { facilityId: s.facilityId, key } },
       create: { facilityId: s.facilityId, key, label: reason.label, note, unknown: reason.code === 'UNKNOWN' },
       update: { label: reason.label, note, unknown: reason.code === 'UNKNOWN', answeredAt: new Date() },
     });
-    const externalId = `unusual:${body.day}`;
-    if (reason.calendar) {
-      const day = new Date(`${body.day}T00:00:00`);
-      const data = {
-        kind: reason.calendar.kind,
-        tag: reason.calendar.tag,
-        title: note || reason.label,
-        startDate: day,
-        endDate: day,
-        source: 'MANUAL',
-        confirmed: true,
-      };
-      await this.prisma.advisorFact.upsert({
-        where: { facilityId_externalId: { facilityId: s.facilityId, externalId } },
-        create: { facilityId: s.facilityId, externalId, ...data },
-        update: data,
-      });
-    } else {
-      await this.prisma.advisorFact.deleteMany({ where: { facilityId: s.facilityId, externalId } });
-    }
+    const old = await this.prisma.advisorFact.findFirst({ where: { facilityId: s.facilityId, externalId: key }, select: { id: true } });
+    if (old) await this.dayLabels.change(s.facilityId, () => this.prisma.advisorFact.delete({ where: { id: old.id } }));
     return { ok: true };
   }
 

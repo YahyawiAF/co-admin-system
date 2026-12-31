@@ -10,6 +10,7 @@ import { ClientsService } from './clients.service';
 import type { ClientRules } from './client-segments';
 import { NewcomersService } from './newcomers.service';
 import { ForecastService } from './forecast.service';
+import { DayLabelsService, type DayLabelBody } from './day-labels.service';
 import { FinanceYearService } from './finance-year.service';
 
 @Controller('analytics')
@@ -23,6 +24,7 @@ export class AnalyticsController {
     private readonly newcomers: NewcomersService,
     private readonly forecasts: ForecastService,
     private readonly financeYear: FinanceYearService,
+    private readonly dayLabels: DayLabelsService,
   ) {}
 
   @Get('performance/settings')
@@ -174,6 +176,19 @@ export class AnalyticsController {
   @Post('performance/unusual-days/answer')
   answerUnusualDay(@Query('facilityId') facilityId: string | undefined, @Body() body: { day?: string; reason?: string; note?: string }) {
     return this.financeYear.answerUnusual(facilityId, body);
+  }
+
+  /** Labels on a day of the forecast: the same entries as Directeur › Mon contexte. */
+  @UseGuards(JwtAuthGuard)
+  @Post('performance/day-labels')
+  saveDayLabel(@Query('facilityId') facilityId: string | undefined, @Body() body: DayLabelBody) {
+    return this.dayLabels.save(facilityId, body);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('performance/day-labels/:id')
+  removeDayLabel(@Param('id') id: string, @Query('facilityId') facilityId?: string) {
+    return this.dayLabels.remove(facilityId, id);
   }
 
   /** The school year (September → August) as one curve, rent per month and the summer reserve. */

@@ -952,6 +952,7 @@ model Facility {
   businessAnswers             BusinessAnswer[]
   featureProposals            FeatureProposal[]
   forecastSnapshots           ForecastSnapshot[]
+  forecastCalendars           ForecastCalendar[]
 
   @@index([organizationId])
   @@map("facilities")
@@ -997,6 +998,22 @@ model ForecastSnapshot {
 
   @@unique([facilityId, year, month])
   @@map("forecast_snapshots")
+}
+
+/// The calendar as it was before the first change made in a month. The prévu of that month
+/// (and of the months before it) keeps using it, so a label never moves a fixed prévu.
+model ForecastCalendar {
+  id         String   @id @default(uuid())
+  facilityId String
+  facility   Facility @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  /// yyyy-MM: month in which the calendar was changed
+  monthKey   String
+  takenAt    DateTime @default(now())
+  /// CalendarEntry[]: { type, label, start, end, priority }
+  entries    Json
+
+  @@unique([facilityId, monthKey])
+  @@map("forecast_calendars")
 }
 
 /// App-install promo linked to an abonnement tarif (max ~3 per facility)
@@ -1684,7 +1701,7 @@ model AdvisorFact {
   title         String
   detail        String?
   /// NEIGHBOR: restaurant, cafe, shop, dorm, university, school, competitor, office, other
-  /// PERIOD: ramadan, exams, vacation, other
+  /// PERIOD: ramadan, exams, revision, break, closed, weather, note, other; vacation = old entries (vacances or révisions)
   tag           String?
   startDate     DateTime?
   endDate       DateTime?
