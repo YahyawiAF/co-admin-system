@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { caisseApi } from "@/lib/api/resources";
 import { dt, managerApi, type MoneyPlan } from "@/lib/api/manager";
 import { InfoButton } from "./InfoModal";
-import { Answer, Fold } from "./finance-ui";
+import { Answer, plural } from "./finance-ui";
 import { MONEY_KEY, QUESTIONS_KEY } from "./MoneyQuestions";
 
 type Line = MoneyPlan["lines"][number];
@@ -57,34 +57,53 @@ const EDIT: Record<EditKey, { title: string; ask: string; note: string; unit?: s
   safe: { title: "Corriger le coffre", ask: "Combien il y a dans le coffre, compté (DT)", note: "L’app ajoute un mouvement « correction » de l’écart. L’historique ne change pas." },
 };
 
-function Term({ label, value, line, onClick, plus }: { label: string; value: string; line?: Line; onClick?: () => void; plus?: boolean }) {
-  const s = sourceOf(line);
+type Row = { label: string; value: number | null; /** Shown while there is no value */ none?: string; line?: Line; how: string; acts: Array<[string, () => void]> };
+
+/** One number: what it is, how much, where it comes from, and the button that changes it. */
+function MoneyRow({ r }: { r: Row }) {
+  const s = sourceOf(r.line);
   return (
-    <>
-      {plus ? <span className="self-center text-xl font-semibold text-muted-foreground max-sm:hidden">+</span> : null}
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={!onClick}
-        className={cn(
-          "flex min-w-0 flex-[1_1_120px] flex-col items-start sm:min-w-[140px] sm:flex-none gap-1 rounded-xl border bg-background px-3.5 py-3 text-left transition-[border-color,box-shadow,transform] duration-200 motion-reduce:transition-none",
-          onClick && "hover:-translate-y-px hover:border-foreground hover:shadow-sm",
-          s.stale && "border-amber-300 bg-amber-50/60 dark:bg-amber-950/20",
-        )}
-      >
-        <span className="text-xs font-medium text-muted-foreground">{label}</span>
-        <span className="text-xl font-bold tabular-nums">{value}</span>
-        <span className={cn(pill, s.cls)}>{s.text}</span>
-      </button>
-    </>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2.5">
+      <div className="min-w-0 flex-1">
+        <div className="text-[15px] font-medium">{r.label}</div>
+        <div className="text-[13px] text-muted-foreground">{r.how}</div>
+      </div>
+      <div className="shrink-0 text-right">
+        <div className={cn("text-lg font-bold tabular-nums", r.value == null && "text-sm font-semibold", r.value == null && (r.none ? "text-muted-foreground" : "text-amber-800 dark:text-amber-300"))}>{r.value == null ? r.none ?? "à renseigner" : dt(r.value)}</div>
+        {s.stale && r.value != null ? <span className={cn(pill, s.cls)}>{s.text}</span> : <div className="text-xs text-muted-foreground">{r.value == null ? "" : s.text}</div>}
+      </div>
+      <div className="flex w-full flex-wrap gap-x-4 sm:w-[190px] sm:flex-col sm:items-end">
+        {r.acts.map(([text, go]) => (
+          <button key={text} type="button" onClick={go} className="min-h-8 text-sm font-medium text-primary hover:underline">{text}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MoneyList({ title, info, rows, total, totalLabel }: { title: string; info?: ReactNode; rows: Row[]; total: string; totalLabel: string }) {
+  return (
+    <Card className="shadow-none">
+      <CardContent className="p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">{title}</h2>
+          {info}
+        </div>
+        <div className="mt-1 divide-y">{rows.map((r) => <MoneyRow key={r.label} r={r} />)}</div>
+        <div className="flex items-baseline justify-between gap-3 border-t-2 pt-3 text-[15px] font-semibold">
+          <span>{totalLabel}</span>
+          <span className={cn("tabular-nums", /\d/.test(total) ? "text-xl font-bold" : "text-sm text-muted-foreground")}>{total}</span>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
 /**
- * Finance › Argent, the calculation as clickable sums: every number says
- * where it comes from (app, your answer, « à revoir »), and how to change it.
+ * Finance › Disponible: how much can be used. Two lists, what there is and what
+ * to keep: every number says where it comes from and how to change it.
  */
-export function ArgentPanel({ plan, onGoTab }: { plan: MoneyPlan; onGoTab?: (tab: string) => void }) {
+export function ArgentPanel({ plan, toAsk, onAsk, onGoTab }: { plan: MoneyPlan; toAsk: number; onAsk: () => void; onGoTab?: (tab: string) => void }) {
   const qc = useQueryClient();
   const [edit, setEdit] = useState<EditKey | null>(null);
   const [draft, setDraft] = useState("");
@@ -92,6 +111,8 @@ export function ArgentPanel({ plan, onGoTab }: { plan: MoneyPlan; onGoTab?: (tab
   const line = (k: string) => plan.lines.find((l) => l.key === k);
   const amt = (k: string) => line(k)?.amount ?? null;
   const show = (n: number | null) => (n == null ? "?" : dt(n));
+  /** Caisse + coffre + banque, as far as it is known */
+  const known = (amt("cash") ?? 0) + (amt("safe") ?? 0) + (amt("bank") ?? 0);
 
   const save = useMutation({
     mutationFn: async ({ key, value }: { key: EditKey; value: number }) => {
@@ -125,7 +146,7 @@ export function ArgentPanel({ plan, onGoTab }: { plan: MoneyPlan; onGoTab?: (tab
     if (!edit) return null;
     const v = Number(draft);
     if (draft === "" || !Number.isFinite(v)) return null;
-    const liquid = plan.liquid ?? 0;
+    const liquid = known;
     const keep = plan.keep ?? 0;
     const costs = plan.monthlyCosts ?? 0;
     let l2 = liquid;
@@ -133,124 +154,75 @@ export function ArgentPanel({ plan, onGoTab }: { plan: MoneyPlan; onGoTab?: (tab
     if (edit === "bank" || edit === "safe") l2 = liquid - (amt(edit) ?? 0) + v;
     if (edit === "taxes" || edit === "promised") k2 = keep - (amt(edit) ?? 0) + v;
     if (edit === "reserve") k2 = keep + (v - plan.reserveMonths) * costs;
-    return { liquid: l2, invest: Math.max(0, l2 - k2), keep: k2 };
+    // An answer still missing: the total stays unknown, never counted as 0
+    return {
+      liquid: amt("bank") == null && edit !== "bank" ? null : l2,
+      keep: plan.keep == null ? null : k2,
+      invest: plan.keep == null ? null : Math.max(0, l2 - k2),
+    };
   }, [edit, draft, plan]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const stale = sourceOf(line("bank")).stale;
-  const reserveAmount = amt("reserve");
-  const vars: Array<{ label: string; value: string; line?: Line; how: string; act: string; go: () => void }> = [
-    { label: "Caisse", value: show(amt("cash")), line: line("cash"), how: line("cash")?.detail || "ouverture + espèces du jour − dépenses de la caisse", act: "Voir la caisse", go: () => onGoTab?.("caisse") },
-    { label: "Coffre", value: show(amt("safe")), line: line("safe"), how: "clôtures (compté − gardé) − dépenses payées du coffre", act: "Voir les mouvements", go: () => setMoves(true) },
-    { label: "Banque", value: show(amt("bank")), line: line("bank"), how: "solde du compte, saisi par vous", act: "Modifier", go: () => open("bank") },
-    { label: "Charges + salaires du mois", value: show(amt("bills")), line: line("bills"), how: "charges fixes de Dépenses + salaires", act: "Voir Dépenses", go: () => onGoTab?.("depenses") },
-    { label: "Salaires + CNSS", value: "dans la ligne au-dessus", line: line("bills"), how: "par mois", act: "Modifier", go: () => open("payroll") },
-    { label: "Impôts / TVA", value: show(amt("taxes")), line: line("taxes"), how: "à mettre de côté pour 3 mois", act: "Modifier", go: () => open("taxes") },
-    { label: "Déjà promis", value: show(amt("promised")), line: line("promised"), how: "argent réservé", act: "Modifier", go: () => open("promised") },
-    { label: "Réserve", value: `${plan.reserveMonths} mois`, line: line("reserve"), how: "mois de charges à garder", act: "Modifier", go: () => open("reserve") },
+  const noPayroll = plan.missing.includes("Salaires + CNSS");
+  const noCharges = plan.missing.includes("Charges fixes");
+  const bankStale = amt("bank") != null && sourceOf(line("bank")).stale;
+  const have: Row[] = [
+    { label: "Caisse", value: amt("cash"), line: line("cash"), how: line("cash")?.detail || "ouverture + espèces du jour − dépenses de la caisse", acts: [["Voir la caisse", () => onGoTab?.("caisse")]] },
+    { label: "Coffre", value: amt("safe"), line: line("safe"), how: "les clôtures, moins ce qui en sort", acts: [["Voir ou corriger", () => setMoves(true)]] },
+    { label: "Banque", value: amt("bank"), line: line("bank"), how: bankStale ? "ancienne réponse : si le solde a changé, le total est faux" : "le solde du compte, saisi par vous", acts: [[amt("bank") == null ? "Saisir la banque" : "Mettre à jour", () => open("bank")]] },
+  ];
+  const toKeep: Row[] = [
+    {
+      label: "Charges et salaires du mois",
+      value: amt("bills"),
+      line: line("bills"),
+      how: noPayroll || noCharges ? `il manque ${[noCharges ? "les charges" : "", noPayroll ? "les salaires" : ""].filter(Boolean).join(" et ")}` : "les charges de Dépenses + les salaires",
+      acts: [["Voir les charges", () => onGoTab?.("depenses")], [noPayroll ? "Saisir les salaires" : "Modifier les salaires", () => open("payroll")]],
+    },
+    { label: "Impôts / TVA", value: amt("taxes"), line: line("taxes"), how: "pour les 3 prochains mois", acts: [[amt("taxes") == null ? "Saisir" : "Modifier", () => open("taxes")]] },
+    { label: "Déjà promis", value: amt("promised"), line: line("promised"), how: "réservé à un achat ou une personne", acts: [[amt("promised") == null ? "Saisir" : "Modifier", () => open("promised")]] },
+    { label: `Réserve de ${plan.reserveMonths} mois`, value: amt("reserve"), none: "pas encore connu", line: line("reserve"), how: amt("reserve") == null ? "se calcule avec les charges et les salaires" : `${plan.reserveMonths} fois les charges et salaires du mois`, acts: [["Changer le nombre de mois", () => open("reserve")]] },
   ];
 
   return (
     <div className="flex flex-col gap-4">
-      <Answer>
+      <Answer
+        sub={toAsk ? `Il manque ${plural(toAsk, "réponse")} pour savoir combien vous pouvez utiliser. Une question à la fois.` : undefined}
+        action={toAsk ? <Button size="lg" className="max-sm:w-full" onClick={onAsk}>Répondre</Button> : null}
+      >
         {plan.liquid == null ? (
-          <>L’argent disponible ne peut pas être calculé : il manque un chiffre.</>
+          <>Vous avez au moins <b>{dt(known)}</b>, sans compter la banque.</>
+        ) : plan.invest == null || plan.keep == null ? (
+          <>Vous avez <b>{dt(plan.liquid)}</b>.</>
+        ) : plan.invest > 0 ? (
+          <>Vous pouvez utiliser <b className="text-emerald-700 dark:text-emerald-400">{dt(plan.invest)}</b>. Vous avez {dt(plan.liquid)}, il faut en garder {dt(plan.keep)}.</>
         ) : (
-          <>
-            Vous avez <b>{show(plan.liquid)}</b>. {plan.keep != null ? <>Il faut en garder <b>{show(plan.keep)}</b>. </> : null}
-            {plan.invest != null ? (plan.invest > 0 ? <><b>{show(plan.invest)}</b> sont libres pour investir.</> : <>Rien n’est libre pour investir{plan.verdict.kind === "NO" ? <> : il manque <b>{dt(plan.verdict.shortfall)}</b></> : null}.</>) : null}
-          </>
+          <>Gardez tout pour l’instant. Vous avez <b>{dt(plan.liquid)}</b>, il faut en garder {dt(plan.keep)}{plan.verdict.kind === "NO" ? <> : il manque <b>{dt(plan.verdict.shortfall)}</b></> : null}.</>
         )}
       </Answer>
 
-      <Card className="shadow-none">
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold">Ce que vous avez</h2>
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <MoneyList
+          title="Ce que vous avez"
+          rows={have}
+          totalLabel={plan.liquid == null ? "Au moins" : "Total"}
+          total={dt(known)}
+          info={
             <InfoButton title="Comment l’argent est calculé">
-              <p><b>Argent disponible</b> = caisse + coffre + banque.</p>
-              <p><b>À garder</b> = charges du mois + salaires + impôts + déjà promis + réserve (mois × charges du mois).</p>
-              <p><b>Libre pour investir</b> = disponible − à garder, jamais moins de 0.</p>
+              <p><b>Vous avez</b> = caisse + coffre + banque.</p>
+              <p><b>À garder</b> = charges du mois + salaires + impôts + déjà promis + réserve (mois × charges et salaires).</p>
+              <p><b>Vous pouvez utiliser</b> = ce que vous avez − à garder, jamais moins de 0.</p>
               <ul className="list-disc space-y-1.5 pl-5">
                 <li><b>Caisse</b> : ouverture + espèces encaissées − dépenses payées de la caisse.</li>
                 <li><b>Coffre</b> : la somme de ses mouvements. Chaque clôture y met « compté − gardé », chaque dépense « payée depuis le coffre » en sort. « Corriger » ajoute un mouvement de l’écart.</li>
                 <li><b>Banque, impôts, promis, salaires, réserve</b> : vos réponses. La banque passe « à revoir » après 7 jours.</li>
                 <li>L’argent que les clients vous doivent n’est compté qu’une fois payé.</li>
               </ul>
+              <p>« app » = calculé par l’app. « votre réponse » = saisi par vous, modifiable.</p>
             </InfoButton>
-          </div>
-          <div className="mt-3 flex flex-wrap items-stretch gap-3">
-            <div className="flex min-w-[150px] flex-col justify-center max-sm:w-full">
-              <div className="text-2xl font-bold tabular-nums">{show(plan.liquid)}</div>
-              <div className="text-xs text-muted-foreground">aujourd’hui</div>
-            </div>
-            <span className="self-center text-xl font-semibold text-muted-foreground max-sm:hidden">=</span>
-            <Term label="Caisse" value={show(amt("cash"))} line={line("cash")} onClick={() => onGoTab?.("caisse")} />
-            <Term plus label="Coffre" value={show(amt("safe"))} line={line("safe")} onClick={() => setMoves(true)} />
-            <Term plus label="Banque" value={show(amt("bank"))} line={line("bank")} onClick={() => open("bank")} />
-          </div>
-          {stale ? (
-            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-              <span>
-                {amt("bank") == null
-                  ? "La banque n’est pas encore saisie : l’argent disponible ne peut pas être calculé."
-                  : `La banque (${show(amt("bank"))}) vient d’une ancienne réponse. Si elle a changé, l’argent disponible est faux.`}
-              </span>
-              <Button size="sm" variant="outline" onClick={() => open("bank")}>{amt("bank") == null ? "Saisir la banque" : "Mettre à jour la banque"}</Button>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-4">
-        <Card className="shadow-none">
-          <CardContent className="p-5">
-            <h2 className="text-base font-semibold">Ce qu’il faut garder</h2>
-            <div className="mt-3 flex flex-wrap items-stretch gap-3">
-              <div className="flex min-w-[110px] flex-col justify-center text-2xl font-bold tabular-nums max-sm:w-full">{show(plan.keep)}</div>
-              <span className="self-center text-xl font-semibold text-muted-foreground max-sm:hidden">=</span>
-              <Term label="Charges + salaires" value={show(amt("bills"))} line={line("bills")} onClick={() => onGoTab?.("depenses")} />
-              <Term plus label="Impôts" value={show(amt("taxes"))} line={line("taxes")} onClick={() => open("taxes")} />
-              <Term plus label="Déjà promis" value={show(amt("promised"))} line={line("promised")} onClick={() => open("promised")} />
-              <Term plus label={`Réserve ${plan.reserveMonths} mois`} value={show(reserveAmount)} line={line("reserve")} onClick={() => open("reserve")} />
-            </div>
-          </CardContent>
-        </Card>
+          }
+        />
+        <MoneyList title="Ce qu’il faut garder" rows={toKeep} totalLabel="Total à garder" total={plan.keep == null ? "pas encore connu" : dt(plan.keep)} />
       </div>
-
-      <Fold title="Corriger un chiffre" hint="d’où vient chaque chiffre, et comment le changer">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted-foreground">
-        <span>Chaque chiffre dit d’où il vient :</span>
-        <span className={cn(pill, "bg-emerald-50 text-emerald-800")}>app</span> calculé par l’app
-        <span className={cn(pill, "bg-sky-100 text-sky-800")}>votre réponse</span> modifiable
-        <span className={cn(pill, "bg-amber-100 text-amber-800")}>à revoir</span> trop ancien
-      </div>
-
-        <div>
-          <p className="mb-2 text-sm text-muted-foreground">Tout ce que la page utilise. Changez un chiffre et toute la page se recalcule.</p>
-          <div className="hidden grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.8fr)_auto] gap-3 border-b px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid">
-            <span>Chiffre</span>
-            <span>Valeur</span>
-            <span>D’où il vient</span>
-            <span />
-          </div>
-          {vars.map((v) => {
-            const s = sourceOf(v.line);
-            return (
-              <div key={v.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b px-1 py-2.5 text-sm md:grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.8fr)_auto]">
-                <span className="font-medium">{v.label}</span>
-                <span className="text-right font-semibold tabular-nums md:text-left">{v.value}</span>
-                <span className="col-span-2 flex flex-col gap-0.5 md:col-span-1">
-                  <span className={cn(pill, "self-start", s.cls)}>{s.text}</span>
-                  <span className="text-xs text-muted-foreground">{v.how}</span>
-                </span>
-                <span className="col-span-2 md:col-span-1 md:text-right">
-                  <Button size="sm" variant="outline" onClick={v.go}>{v.act}</Button>
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </Fold>
 
       <Dialog open={!!edit} onOpenChange={(o) => !o && setEdit(null)}>
         <DialogContent phoneSheet className="fin sm:max-w-2xl">
@@ -268,9 +240,9 @@ export function ArgentPanel({ plan, onGoTab }: { plan: MoneyPlan; onGoTab?: (tab
               </div>
               <div className="flex flex-col gap-2 rounded-xl bg-muted/60 p-3 text-sm">
                 <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ce que ça change</span>
-                <span>Disponible : <b className="tabular-nums">{preview ? dt(preview.liquid) : show(plan.liquid)}</b></span>
-                <span>À garder : <b className="tabular-nums">{preview ? dt(preview.keep) : show(plan.keep)}</b></span>
-                <span>Libre : <b className="tabular-nums">{preview ? dt(preview.invest) : show(plan.invest)}</b></span>
+                <span>Disponible : <b className="tabular-nums">{show(preview ? preview.liquid : plan.liquid)}</b></span>
+                <span>À garder : <b className="tabular-nums">{show(preview ? preview.keep : plan.keep)}</b></span>
+                <span>Libre : <b className="tabular-nums">{show(preview ? preview.invest : plan.invest)}</b></span>
                 <Button
                   className="mt-auto"
                   disabled={save.isPending || draft === "" || !Number.isFinite(Number(draft)) || Number(draft) < 0}
