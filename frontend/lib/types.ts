@@ -2668,15 +2668,34 @@ export interface SchoolYearWeek {
   current: boolean;
 }
 
+export interface SchoolYearMonth {
+  key: string;
+  label: string;
+  state: "BEFORE_OPENING" | "DONE" | "CURRENT" | "FUTURE";
+  revenue: number | null;
+  expenses: number | null;
+  net: number | null;
+  /** Money in expected for the whole month; null when finished or when it can't be estimated */
+  expected: number | null;
+  gap: "DATES" | "EFFECT" | null;
+  rent: number | null;
+  rentPaid: number;
+  past: boolean;
+}
+
 export interface SchoolYear {
   from: string;
   to: string;
   label: string;
   weeks: SchoolYearWeek[];
-  months: Array<{ key: string; label: string; rent: number | null; rentPaid: number; revenue: number; past: boolean }>;
+  months: SchoolYearMonth[];
   calendar: Array<{ type: string; label: string; start: string; end: string; effect: number | null }>;
   effects: Array<{ type: string; label: string; factor: number; days: number; occurrences: number }>;
-  year: { done: number; toCome: number; total: number };
+  year: { done: number; spent: number; net: number; toCome: number; total: number };
+  /** Subscriptions and events of an average month, added to the months to come */
+  extras: { perMonth: number; months: number };
+  /** Summer months left out of the total: nothing says how they go */
+  missing: string[];
   normalWeek: { now: number; first: number | null; firstFrom: string | null };
   summer: { goal: number | null; weeksLeft: number; perWeek: number | null; rentPerMonth: number | null };
   who: { PUPIL: number; STUDENT: number; PRO: number; UNKNOWN: number; total: number };

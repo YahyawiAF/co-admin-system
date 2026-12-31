@@ -13,10 +13,11 @@ import {
   unusualDays,
   type DayFact,
 } from '../../business-manager-core';
-import { expenseAmount, guessCategory } from '../expense/expense-amount';
+import { expenseAmount, expensesInPeriod, guessCategory } from '../expense/expense-amount';
 import { computeMonthForecast, loadCalendar, loadDayFacts } from './month-data';
 import { PerformanceService } from './performance.service';
 import { liveLabels, type DayLabelCode } from './calendar';
+import { schoolYearMonths, summerGap } from './school-year';
 import { DayLabelsService } from './day-labels.service';
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -129,7 +130,7 @@ export class FinanceYearService {
       computeMonthForecast(this.prisma, s.facilityId, now.getFullYear(), now.getMonth() + 1, now),
       this.prisma.expense.findMany({ where: { type: 'MENSUEL' }, select: { id: true, name: true, amount: true } }),
       this.prisma.dailyExpense.findMany({
-        where: { OR: [{ date: { gte: start, lte: end } }, { forMonth: { gte: format(start, 'yyyy-MM') } }] },
+        where: { OR: [{ date: { gte: start, lte: end } }, { forMonth: { not: null } }, { spreadMonths: { gt: 1 } }] },
         select: { amount: true, label: true, category: true, date: true, createdAt: true, forMonth: true, spreadMonths: true, expenseId: true, expense: { select: { amount: true, name: true } } },
       }),
       this.prisma.journal.findMany({
@@ -148,6 +149,9 @@ export class FinanceYearService {
     const factors = dayFactorsFor(yearDays, calendar, effects);
     const byKey = new Map(history.map((d) => [d.key, d]));
     const todayKey = localDayKey(today);
+    const thisMonth = todayKey.slice(0, 7);
+    // July and August stay empty until something says how they go
+    const unknown = new Set([...new Set(yearDays.map((d) => d.key.slice(0, 7)))].filter((k) => k > thisMonth && summerGap(k, factors)));
 
     // Weeks (Monday) covering the school year
     const weeks: Array<{
@@ -179,8 +183,9 @@ export class FinanceYearService {
         if (k < todayKey) {
           lived += 1;
           const fact = byKey.get(k);
-          actual += fact ? variable(fact) + fact.subscriptions + (fact.events ?? 0) : 0;
-        } else {
+          // Passes + café, like the expected part: a week is compared with the same thing
+          actual += fact ? variable(fact) : 0;
+        } else if (!unknown.has(k.slice(0, 7))) {
           expected += n * (fac?.factor ?? 1);
         }
         if (fac && !period) {
@@ -217,16 +222,21 @@ export class FinanceYearService {
           return isRent && forKey === key;
         })
         .reduce((a, p) => a + expenseAmount(p), 0);
-      const mEnd = endOfMonth(m);
-      const inMonth = weeks.filter((w) => w.from >= key + '-01' && w.from <= localDayKey(mEnd));
-      return {
-        key,
-        label: format(m, 'MMMM', { locale: fr }),
-        rent: rentPerMonth,
-        rentPaid: r1(rentPaid),
-        revenue: r1(inMonth.reduce((a, w) => a + (w.actual ?? 0) + w.expected, 0)),
-        past: mEnd < today,
-      };
+      return { key, label: format(m, 'MMMM', { locale: fr }), rent: rentPerMonth, rentPaid: r1(rentPaid), past: endOfMonth(m) < today };
+    });
+    const money = schoolYearMonths({
+      keys: months.map((m) => m.key),
+      currentKey: format(now, 'yyyy-MM'),
+      history,
+      expenses: Object.fromEntries(
+        months.map((m, i) => {
+          const first = new Date(start.getFullYear(), start.getMonth() + i, 1);
+          return [m.key, expensesInPeriod(payments, first, endOfMonth(first))];
+        }),
+      ),
+      normal,
+      factors,
+      currentExpected: f.projectedAll.fixed,
     });
 
     // Summer reserve: July + August rent, to put aside each week until 1 July
@@ -244,21 +254,21 @@ export class FinanceYearService {
     const who = { PUPIL: 0, STUDENT: 0, PRO: 0, UNKNOWN: 0 };
     for (const t of seen.values()) who[(t as keyof typeof who) ?? 'UNKNOWN'] = (who[(t as keyof typeof who) ?? 'UNKNOWN'] ?? 0) + 1;
 
-    const done = weeks.reduce((a, w) => a + (w.actual ?? 0), 0);
-    const toCome = weeks.reduce((a, w) => a + w.expected, 0);
     return {
       from: localDayKey(start),
       to: localDayKey(end),
       label: `${start.getFullYear()}–${start.getFullYear() + 1}`,
       weeks,
-      months,
+      months: months.map((m, i) => ({ ...m, ...money.months[i] })),
       calendar: calendar
         .filter((c) => c.end >= localDayKey(start) && c.start <= localDayKey(end))
         .map((c) => ({ ...c, effect: effects[c.type]?.factor ?? null })),
       effects: Object.values(effects)
         .filter((e) => !e.type.includes(':'))
         .map((e) => ({ ...e, label: calendar.find((c) => c.type === e.type)?.label ?? e.type })),
-      year: { done: r1(done), toCome: r1(toCome), total: r1(done + toCome) },
+      year: money.year,
+      extras: money.extras,
+      missing: money.missing,
       normalWeek: { now: normalWeek, first: firstWeeks[0]?.actual ?? null, firstFrom: firstWeeks[0]?.from ?? null },
       summer: { goal: summerGoal, weeksLeft: weeksToJuly, perWeek: summerGoal ? r1(summerGoal / weeksToJuly) : null, rentPerMonth },
       who: { ...who, total: seen.size },

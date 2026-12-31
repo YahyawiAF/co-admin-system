@@ -13,8 +13,9 @@ import { cn } from "@/lib/utils";
 import { analyticsApi } from "@/lib/api/resources";
 import { dt, invalidateCalendar } from "@/lib/finance-queries";
 import type { SchoolYear, SchoolYearWeek, UnusualDays } from "@/lib/types";
-import { InfoButton, InfoCalc, ProgressBar } from "./InfoModal";
-import { Answer, Fold } from "./finance-ui";
+import { InfoButton, InfoCalc } from "./InfoModal";
+import { FinanceYearMonths, SummerCard } from "./FinanceYearMonths";
+import { Answer, Fold, money } from "./finance-ui";
 
 /** Calendar kinds, in a fixed order (validated palette: amber, sky, rose, violet). */
 const KINDS: Array<{ id: string; label: string; color: string; match: (t: string) => boolean }> = [
@@ -43,6 +44,7 @@ function YearChart({ y }: { y: SchoolYear }) {
             {shown.actual != null ? <>réel {dt(shown.actual, 0)}</> : null}
             {shown.actual != null && shown.expected > 0 ? " + " : ""}
             {shown.expected > 0 ? <>prévu {dt(shown.expected, 0)}</> : null}
+            {shown.actual == null && !shown.expected ? "pas encore renseigné" : null}
             {" · semaine normale "}
             {dt(shown.normal, 0)}
             {shown.period ? <span className="text-muted-foreground"> · {shown.period}{shown.known ? "" : " (effet pas encore mesuré)"}</span> : null}
@@ -184,8 +186,16 @@ function UnusualCard({ u }: { u: UnusualDays }) {
   );
 }
 
-/** Finance › Année: the school year as one curve. Exams, holidays and summer move the business; months pay the rent. */
-export function FinanceYearTab() {
+/** The whole year in one line. The summer is left out as long as nothing says how it goes. */
+function yearTotal(d: SchoolYear) {
+  const summer = d.months.some((m) => m.gap === "DATES") ? "été pas encore renseigné" : "effet de l’été pas encore connu";
+  if (!d.missing.length) return <>Pour toute l’année, jusqu’à fin août, on attend environ <b>{money(d.year.total)}</b> encaissés.</>;
+  const names = d.months.filter((m) => m.gap).map((m) => m.label).join(" et ");
+  return <>Pour toute l’année, sans {names}, on attend environ <b>{money(d.year.total)}</b> encaissés ({summer}).</>;
+}
+
+/** Finance › Année: am I making money this year, and am I ready for the summer? The rest is folded. */
+export function FinanceYearTab({ onMonth }: { onMonth: (key: string, future: boolean) => void }) {
   const y = useQuery({ queryKey: ["school-year"], queryFn: () => analyticsApi.schoolYear() });
   const u = useQuery({ queryKey: ["unusual-days"], queryFn: () => analyticsApi.unusualDays() });
   if (y.isLoading) return <Skeleton className="h-96 rounded-xl" />;
@@ -200,53 +210,37 @@ export function FinanceYearTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Answer sub={d.summer.goal != null && d.summer.perWeek != null ? `Pour payer le loyer de juillet et août : mettre ${dt(d.summer.perWeek, 0)} de côté par semaine.` : undefined}>
-        Depuis septembre : <b>{dt(d.year.done, 0)}</b> encaissés. Pour toute l’année, jusqu’à fin août, on attend environ <b>{dt(d.year.total, 0)}</b>.
+      <Answer sub={yearTotal(d)}>
+        Depuis septembre : <b>{money(d.year.done)}</b> encaissés, <b>{money(d.year.spent)}</b> dépensés.{" "}
+        {d.year.net >= 0 ? <>Il vous reste <b className="text-emerald-700 dark:text-emerald-400">{money(d.year.net)}</b>.</> : <>Il manque <b className="text-rose-700 dark:text-rose-400">{money(-d.year.net)}</b>.</>}
       </Answer>
-      {toExplain ? unusual : null}
+      {toExplain ? (
+        <Fold title={`${toExplain} ${toExplain > 1 ? "jours" : "jour"} à expliquer`} hint="une réponse suffit, et la prévision apprend">
+          {unusual}
+        </Fold>
+      ) : null}
+      <FinanceYearMonths y={d} onMonth={onMonth} />
+      <SummerCard y={d} />
+
+      {toExplain ? null : unusual}
+      <Fold title="Plus de détails" hint="semaine par semaine, les jours spéciaux, et qui vient">
       <Card className="shadow-none">
         <CardContent className="p-4 sm:p-5">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3">
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold">L’année {d.label}, semaine par semaine</h2>
+              <h2 className="text-base font-semibold">Passes et café, semaine par semaine</h2>
               <InfoButton title="La courbe de l’année">
-                <p>Chaque barre est une semaine. Le foncé est encaissé (passes, café, abonnements, événements), le clair est prévu.</p>
+                <p>Chaque barre est une semaine de passes et de café. Le foncé est encaissé, le clair est prévu. Les abonnements et les événements sont comptés dans les mois, plus haut.</p>
                 <InfoCalc>Semaine prévue = semaine normale × effet des jours spéciaux</InfoCalc>
                 <p>L’effet d’une période (examens, vacances, férié) est mesuré la dernière fois qu’elle a eu lieu. Jamais vue : effet 0 %, à confirmer.</p>
-                <p>Les mois servent seulement au loyer : ✓ quand il est payé pour ce mois.</p>
+                <p>Sous chaque mois : ✓ quand le loyer de ce mois est payé.</p>
               </InfoButton>
             </div>
             <Link href="/directeur?contexte=1" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Ajouter des dates d’examens ou de vacances</Link>
           </div>
-          <div className="mb-3">
-            <ProgressBar value={d.year.done} max={d.year.total} label="Année encaissée" />
-          </div>
           <YearChart y={d} />
         </CardContent>
       </Card>
-
-      <div className="grid gap-3 md:grid-cols-2">
-        <Card className="shadow-none">
-          <CardContent className="space-y-2 p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-muted-foreground">Réserve d’été</span>
-              <InfoButton title="La réserve d’été">
-                <p>En juillet et août, peu d’élèves et d’étudiants viennent, mais le loyer reste à payer.</p>
-                <InfoCalc>
-                  But = 2 mois de loyer = {d.summer.goal != null ? dt(d.summer.goal) : "?"}
-                  <br />
-                  {d.summer.weeksLeft} semaines avant le 1er juillet → {d.summer.perWeek != null ? dt(d.summer.perWeek) : "?"} à mettre de côté par semaine
-                </InfoCalc>
-                <p>Des formations l’été baissent ce besoin : chaque formation payée compte dans juillet / août.</p>
-                {d.summer.rentPerMonth == null ? <p>Le loyer n’est pas encore une charge mensuelle : ajoutez-le dans Dépenses → « Charge mensuelle ».</p> : null}
-              </InfoButton>
-            </div>
-            <div className="text-2xl font-bold tabular-nums">{d.summer.perWeek != null ? `${dt(d.summer.perWeek, 0)} par semaine` : "—"}</div>
-            <div className="text-[13px] text-muted-foreground">
-              {d.summer.goal != null ? `pour ${dt(d.summer.goal)} au 1er juillet · ${d.summer.weeksLeft} semaines` : "ajoutez le loyer comme charge mensuelle"}
-            </div>
-          </CardContent>
-        </Card>
         <Card className="shadow-none">
           <CardContent className="space-y-2 p-4">
             <div className="flex items-center justify-between">
@@ -271,10 +265,6 @@ export function FinanceYearTab() {
             </div>
           </CardContent>
         </Card>
-      </div>
-
-      {toExplain ? null : unusual}
-      <Fold title="Plus de détails" hint="l’effet des jours spéciaux, et qui vient">
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="shadow-none">
           <CardContent className="space-y-2 p-4 sm:p-5">

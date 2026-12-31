@@ -15,6 +15,7 @@ export function invalidateMoney(queryClient: QueryClient) {
     "analytics-finance-year",
     "performance",
     "money-check",
+    "school-year",
   ]) {
     void queryClient.invalidateQueries({ queryKey: [key] });
   }

@@ -54,7 +54,7 @@ function FinanceInner() {
       <div key={tab} className="duration-300 animate-in fade-in-0">
         {tab === "apercu" ? <FinanceOverview monthKey={monthKey} onGoTab={(t) => setTab(t)} /> : null}
         {tab === "prevision" ? <ForecastBlock year={year} month={month} /> : null}
-        {tab === "annee" ? <FinanceYearTab /> : null}
+        {tab === "annee" ? <FinanceYearTab onMonth={(key, future) => { setMonthKey(key); setTab(future ? "prevision" : "mois"); }} /> : null}
         {tab === "caisse" ? <FinanceCaisseTab initialDate={searchParams.get("date")} /> : null}
         {tab === "depenses" ? <FinanceExpensesTab monthKey={monthKey} /> : null}
         {tab === "coffre" ? <FinanceCoffreTab /> : null}
