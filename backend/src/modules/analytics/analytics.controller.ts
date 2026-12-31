@@ -154,6 +154,12 @@ export class AnalyticsController {
     return this.forecasts.accuracy(facilityId);
   }
 
+  /** « Prévu contre réel » of the last finished months, with today's method. */
+  @Get('performance/forecast/scores')
+  performanceForecastScores(@Query('facilityId') facilityId?: string) {
+    return this.forecasts.scores(facilityId);
+  }
+
   @Get('performance/changes')
   performanceChanges(@Query('facilityId') facilityId?: string) {
     return this.forecasts.changes(facilityId);
