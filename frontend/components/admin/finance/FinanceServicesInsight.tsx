@@ -21,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { dt } from "@/lib/finance-queries";
 import { analyticsApi } from "@/lib/api/resources";
 
 type Props = {
@@ -66,7 +67,7 @@ export function FinanceServicesInsight({ year, month }: Props) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card>
+      <Card className="shadow-none">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Services les plus demandés</CardTitle>
         </CardHeader>
@@ -76,12 +77,12 @@ export function FinanceServicesInsight({ year, month }: Props) {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={serviceChart} layout="vertical" margin={{ left: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
                   <YAxis
                     type="category"
                     dataKey="name"
                     width={100}
-                    tick={{ fontSize: 11 }}
+                    tick={{ fontSize: 12 }}
                   />
                   <Tooltip
                     formatter={(v: number, name: string) =>
@@ -98,31 +99,31 @@ export function FinanceServicesInsight({ year, month }: Props) {
               <p className="text-sm text-muted-foreground">Aucun usage ce mois</p>
             )}
           </div>
-          <Table>
+          <Table className="fin-cards">
             <TableHeader>
               <TableRow>
                 <TableHead>Service</TableHead>
                 <TableHead className="text-right">Usages</TableHead>
-                <TableHead className="text-right">CA</TableHead>
+                <TableHead className="text-right">Argent</TableHead>
                 <TableHead className="text-right">Clients</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {topServices.map((s) => (
                 <TableRow key={s.priceId || s.name}>
-                  <TableCell className="max-w-[140px] truncate font-medium">
+                  <TableCell data-title className="max-w-[140px] font-medium md:truncate">
                     {s.name}
                   </TableCell>
-                  <TableCell className="text-right">{s.count}</TableCell>
-                  <TableCell className="text-right">
-                    {s.revenue.toFixed(1)} DT
+                  <TableCell data-label="Usages" className="text-right">{s.count}</TableCell>
+                  <TableCell data-label="Argent" className="text-right">
+                    {dt(s.revenue)}
                   </TableCell>
-                  <TableCell className="text-right">{s.uniqueClients}</TableCell>
+                  <TableCell data-label="Clients" className="text-right">{s.uniqueClients}</TableCell>
                 </TableRow>
               ))}
               {!topServices.length ? (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground">
+                  <TableCell colSpan={4} data-wide className="text-muted-foreground">
                     Aucun service
                   </TableCell>
                 </TableRow>
@@ -132,7 +133,7 @@ export function FinanceServicesInsight({ year, month }: Props) {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="shadow-none">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Espaces les plus fréquentés</CardTitle>
         </CardHeader>
@@ -142,12 +143,12 @@ export function FinanceServicesInsight({ year, month }: Props) {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={spaceChart} layout="vertical" margin={{ left: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
                   <YAxis
                     type="category"
                     dataKey="name"
                     width={100}
-                    tick={{ fontSize: 11 }}
+                    tick={{ fontSize: 12 }}
                   />
                   <Tooltip
                     labelFormatter={(_, payload) =>
@@ -164,7 +165,7 @@ export function FinanceServicesInsight({ year, month }: Props) {
               </p>
             )}
           </div>
-          <Table>
+          <Table className="fin-cards">
             <TableHeader>
               <TableRow>
                 <TableHead>Espace</TableHead>
@@ -176,17 +177,17 @@ export function FinanceServicesInsight({ year, month }: Props) {
             <TableBody>
               {topSpaces.map((s) => (
                 <TableRow key={s.spaceId || s.name}>
-                  <TableCell className="max-w-[140px] truncate font-medium">
+                  <TableCell data-title className="max-w-[140px] font-medium md:truncate">
                     {s.name}
                   </TableCell>
-                  <TableCell className="text-right">{s.count}</TableCell>
-                  <TableCell className="text-right">{s.hours} h</TableCell>
-                  <TableCell className="text-right">{s.uniqueClients}</TableCell>
+                  <TableCell data-label="Usages" className="text-right">{s.count}</TableCell>
+                  <TableCell data-label="Heures" className="text-right">{s.hours} h</TableCell>
+                  <TableCell data-label="Clients" className="text-right">{s.uniqueClients}</TableCell>
                 </TableRow>
               ))}
               {!topSpaces.length ? (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground">
+                  <TableCell colSpan={4} data-wide className="text-muted-foreground">
                     Aucun espace
                   </TableCell>
                 </TableRow>

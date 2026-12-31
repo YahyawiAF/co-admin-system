@@ -681,7 +681,7 @@ export function FinanceCaisseTab({ initialDate }: { initialDate?: string | null 
           <span
             className={cn(
               "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium",
-              isClosed ? "bg-slate-100 text-slate-700" : "bg-emerald-100 text-emerald-700",
+              isClosed ? "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
             )}
           >
             {isClosed ? <Lock className="h-3.5 w-3.5" /> : <LockOpen className="h-3.5 w-3.5" />}
@@ -695,7 +695,7 @@ export function FinanceCaisseTab({ initialDate }: { initialDate?: string | null 
       </div>
 
       {s?.unclosedDays.length ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-900">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
           <AlertTriangle className="h-4 w-4" />
           <span>
             {s.unclosedDays.length} journée{s.unclosedDays.length > 1 ? "s" : ""} avant celle-ci pas
@@ -705,7 +705,7 @@ export function FinanceCaisseTab({ initialDate }: { initialDate?: string | null 
             <button
               key={d}
               type="button"
-              className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium capitalize shadow-sm hover:bg-amber-100"
+              className="rounded-full bg-white px-2.5 py-0.5 text-xs dark:bg-amber-950 font-medium capitalize shadow-sm hover:bg-amber-100"
               onClick={() => setDate(d)}
             >
               {shortDay(d)}
@@ -722,27 +722,27 @@ export function FinanceCaisseTab({ initialDate }: { initialDate?: string | null 
             <CardContent className="space-y-4 p-5">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {isClosed ? "Compté à la clôture" : "Espèces qui devraient être dans le tiroir"}
+                  <div className="text-sm font-medium text-muted-foreground">
+                    {isClosed ? "Compté à la clôture" : "Il doit y avoir dans le tiroir"}
                   </div>
                   <div className="text-4xl font-bold tabular-nums tracking-tight">
                     {dt(isClosed ? session!.countedClose ?? 0 : s.expectedClose, 2)}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                     <span>
-                      <span className="text-muted-foreground">Brut </span>
+                      <span className="text-muted-foreground">Encaissé ce jour </span>
                       <span className="font-semibold tabular-nums text-emerald-700">
                         {dt(s.revenue, 2)}
                       </span>
                     </span>
                     <span>
-                      <span className="text-muted-foreground">Dépenses </span>
+                      <span className="text-muted-foreground">Dépensé </span>
                       <span className="font-semibold tabular-nums">
                         {dt(s.expenses, 2)}
                       </span>
                     </span>
                     <span>
-                      <span className="text-muted-foreground">Net </span>
+                      <span className="text-muted-foreground">Reste </span>
                       <span
                         className={cn(
                           "font-semibold tabular-nums",

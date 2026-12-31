@@ -132,11 +132,11 @@ export function NewcomersList() {
             {status === "NOT_BACK" ? "Personne à relancer sur cette période." : "Aucun nouveau sur cette période."}
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <div>
             <table
               key={`${status}:${days}:${page}`}
               className={cn(
-                "w-full min-w-[760px] text-sm animate-in fade-in-0 duration-200 motion-reduce:animate-none",
+                "fin-cards w-full text-sm animate-in fade-in-0 duration-200 motion-reduce:animate-none",
                 isFetching && "opacity-70 transition-opacity"
               )}
             >
@@ -153,14 +153,14 @@ export function NewcomersList() {
               <tbody>
                 {data.rows.map((r) => (
                   <tr key={r.memberId} className="border-b align-top last:border-0 transition-colors hover:bg-muted/40">
-                    <td className="px-4 py-3">
+                    <td data-wide className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-medium">{r.name}</span>
                         {r.profileType ? (
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">{PROFILE[r.profileType]}</span>
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{PROFILE[r.profileType]}</span>
                         ) : null}
                         {r.hasApp ? (
-                          <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300">
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-100 px-2 py-0.5 text-xs text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300">
                             <Smartphone className="h-3 w-3" /> app
                           </span>
                         ) : null}
@@ -170,7 +170,7 @@ export function NewcomersList() {
                         <AwayReasonChips memberId={r.memberId} awayReason={r.awayReason} recallAt={r.recallAt} />
                       ) : null}
                     </td>
-                    <td className="px-2 py-3">
+                    <td data-label="1ʳᵉ visite" className="px-2 py-3">
                       <p>{format(parseISO(r.first), "EEE d MMM · HH:mm", { locale: fr })}</p>
                       <p className="text-xs text-muted-foreground">
                         {[r.firstService, r.stayHours != null ? `${String(r.stayHours).replace(".", ",")} h` : null]
@@ -178,20 +178,20 @@ export function NewcomersList() {
                           .join(" · ") || "—"}
                       </p>
                     </td>
-                    <td className="px-2 py-3 text-right tabular-nums">{r.visitDays}</td>
-                    <td className="px-2 py-3">
+                    <td data-label="Jours de visite" className="px-2 py-3 text-right tabular-nums">{r.visitDays}</td>
+                    <td data-label="Statut" className="px-2 py-3">
                       <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", STATUS_UI[r.status].cls)}>
                         {STATUS_UI[r.status].label}
                       </span>
                     </td>
-                    <td className="px-2 py-3 text-xs text-muted-foreground">
+                    <td data-label="Dernier contact" className="px-2 py-3 text-xs text-muted-foreground">
                       {r.lastContact
                         ? `${formatDistanceToNow(parseISO(r.lastContact.at), { locale: fr, addSuffix: true })} · ${
                             r.lastContact.channel === "WHATSAPP" ? "WhatsApp" : r.lastContact.channel === "CALL" ? "appel" : "notif"
                           }`
                         : "Jamais"}
                     </td>
-                    <td className="px-4 py-3">
+                    <td data-wide className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
                         {r.whatsapp ? (
                           <Button

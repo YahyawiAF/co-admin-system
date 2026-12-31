@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import {
+import { ChevronRight,
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
@@ -185,22 +185,22 @@ export function FinanceCoffreTab() {
       <Card className="shadow-none">
         <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
           <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950">
               <Landmark className="h-6 w-6 text-indigo-600" />
             </div>
             <div>
-              <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Dans le coffre
+              <div className="text-sm font-medium text-muted-foreground">
+                Il y a dans le coffre
               </div>
               <div className="text-4xl font-bold tabular-nums tracking-tight">{dt(data.balance, 2)}</div>
-              <div className="text-xs text-muted-foreground">
+              <div className="text-sm text-muted-foreground">
                 {lastClosing
                   ? `Dernier versement de caisse : ${format(new Date(`${lastClosing.dateKey}T12:00:00`), "EEEE d MMM", { locale: fr })} (${dt(lastClosing.amount, 2)})`
                   : "Les clôtures de caisse versent automatiquement ici."}
               </div>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
             <Button size="lg" variant="outline" onClick={() => setDialog("OUT")}>
               <ArrowUpRight className="mr-2 h-4 w-4" />
               Retirer
@@ -218,13 +218,13 @@ export function FinanceCoffreTab() {
           <Card className="shadow-none">
             <CardContent className="p-4">
               <div className="text-xs text-muted-foreground">Entré ce mois</div>
-              <div className="text-xl font-semibold tabular-nums text-emerald-700">+{dt(thisMonth.in, 2)}</div>
+              <div className="text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">+{dt(thisMonth.in, 2)}</div>
             </CardContent>
           </Card>
           <Card className="shadow-none">
             <CardContent className="p-4">
               <div className="text-xs text-muted-foreground">Sorti ce mois</div>
-              <div className="text-xl font-semibold tabular-nums text-rose-600">−{dt(thisMonth.out, 2)}</div>
+              <div className="text-xl font-semibold tabular-nums text-rose-700 dark:text-rose-400">−{dt(thisMonth.out, 2)}</div>
             </CardContent>
           </Card>
         </div>
@@ -232,43 +232,44 @@ export function FinanceCoffreTab() {
 
       <Card className="shadow-none">
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Historique</CardTitle>
+          <CardTitle className="text-base">Ce qui est entré et sorti</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-1">
           {!months.length ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
               Aucun mouvement. Clôturez une journée de caisse ou faites un dépôt.
             </p>
           ) : null}
-          {months.map((m) => (
-            <div key={m.key}>
-              <div className="mb-1 flex items-baseline justify-between border-b pb-1">
+          {months.map((m, i) => (
+            <details key={m.key} open={i === 0} className="group">
+              <summary className="mb-1 flex min-h-11 cursor-pointer list-none items-center gap-2 border-b pb-1 transition-colors duration-200 hover:bg-muted/50 [&::-webkit-details-marker]:hidden">
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-90" aria-hidden />
                 <span className="text-sm font-semibold capitalize">
                   {format(new Date(`${m.key}-01T12:00:00`), "MMMM yyyy", { locale: fr })}
                 </span>
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  <span className="text-emerald-700">+{dt(m.in)}</span> ·{" "}
-                  <span className="text-rose-600">−{dt(m.out)}</span>
+                <span className="ml-auto text-[13px] tabular-nums text-muted-foreground">
+                  <span className="text-emerald-700 dark:text-emerald-400">+{dt(m.in)}</span> ·{" "}
+                  <span className="text-rose-700 dark:text-rose-400">−{dt(m.out)}</span>
                 </span>
-              </div>
-              <ul>
+              </summary>
+              <ul className="duration-300 animate-in fade-in-0">
                 {m.entries.map((e) => {
                   const ui = KIND_UI[e.kind];
                   const Icon = ui.icon;
                   return (
                     <li key={e.id} className="flex items-center gap-3 py-2 text-sm">
-                      <span className="w-16 shrink-0 text-xs capitalize text-muted-foreground">
+                      <span className="w-12 shrink-0 text-[13px] capitalize text-muted-foreground">
                         {format(new Date(`${e.dateKey}T12:00:00`), "EEE d", { locale: fr })}
                       </span>
                       <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0 flex-1">
                         <div className="truncate">{e.label || ui.label}</div>
-                        <div className="text-[11px] text-muted-foreground">{ui.label}</div>
+                        {e.label && !ui.label.toLowerCase().startsWith(e.label.toLowerCase()) ? <div className="text-xs text-muted-foreground">{ui.label}</div> : null}
                       </div>
                       <span
                         className={cn(
                           "font-medium tabular-nums",
-                          e.type === "IN" ? "text-emerald-700" : "text-rose-600",
+                          e.type === "IN" ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400",
                         )}
                       >
                         {e.type === "IN" ? "+" : "−"}
@@ -278,19 +279,20 @@ export function FinanceCoffreTab() {
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          aria-label="Supprimer ce mouvement"
+                          className="fin-icon h-9 w-9 text-muted-foreground hover:text-destructive"
                           onClick={() => remove.mutate(e.id)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       ) : (
-                        <span className="w-7" />
+                        <span className="w-9 max-sm:hidden" />
                       )}
                     </li>
                   );
                 })}
               </ul>
-            </div>
+            </details>
           ))}
         </CardContent>
       </Card>

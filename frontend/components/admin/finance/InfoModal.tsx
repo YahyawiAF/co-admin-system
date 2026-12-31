@@ -29,14 +29,14 @@ export function InfoButton({
         title={title}
         onClick={() => setOpen(true)}
         className={cn(
-          "-m-1.5 inline-grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground",
+          "fin-icon -m-1.5 inline-grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground",
           className,
         )}
       >
         <Info className="h-4 w-4" aria-hidden />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className={cn("max-h-[90vh] overflow-y-auto", wide ? "sm:max-w-3xl" : "sm:max-w-2xl")}>
+        <DialogContent phoneSheet className={cn("fin max-h-[90vh] overflow-y-auto", wide ? "sm:max-w-3xl" : "sm:max-w-2xl")}>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>

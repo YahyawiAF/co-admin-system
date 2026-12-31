@@ -25,7 +25,7 @@ const RULES: Rule[] = [
     title: 'Saisir le solde banque à la clôture de caisse',
     problem: "Je ne vois pas la banque, je dois vous la demander chaque mois.",
     capability: "Un champ « Solde banque » (facultatif) à la clôture de caisse, gardé avec sa date.",
-    test: "Clôturer la caisse avec un solde : l'onglet Argent se calcule sans poser la question de la banque.",
+    test: "Clôturer la caisse avec un solde : Finance › Argent disponible se calcule sans poser la question de la banque.",
     when: (f, a) => !f.bank && answered(a, 'bank'),
   },
   {
@@ -33,7 +33,7 @@ const RULES: Rule[] = [
     title: "Enregistrer les salaires et la CNSS dans l'app",
     problem: 'Je ne vois pas les salaires, je dois vous les demander.',
     capability: 'Une charge « Salaires + CNSS » par mois, avec le jour de paiement.',
-    test: "Saisir les salaires du mois : la question disparaît et l'onglet Argent les utilise.",
+    test: "Saisir les salaires du mois : la question disparaît et Finance › Argent disponible les utilise.",
     when: (f, a) => !f.payroll && answered(a, 'payroll') && (a.get('payroll')!.value ?? 0) > 0,
   },
 ];

@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { analyticsApi } from "@/lib/api/resources";
+import { dt } from "@/lib/finance-queries";
 import { queryKeys } from "@/lib/query-client";
 import type { DayTrafficCompare, DayTrafficSeries } from "@/lib/types";
 import {
@@ -50,6 +51,7 @@ import {
   dayInsights,
   insightDotClass,
 } from "@/lib/traffic-insights";
+import { Answer, Choice, Figure, Fold, money, type Tone } from "./finance-ui";
 
 type Metric = "arrivals" | "present";
 
@@ -81,7 +83,47 @@ function dayLabel(date: string) {
   return format(parseISO(date), "EEE d MMM", { locale: fr });
 }
 
+/** One short sentence against a usual day. */
+function dayVerdict(now: number, usual: number, today: boolean) {
+  const gap = Math.round(now - usual);
+  if (!(usual > 0)) return "";
+  if (today) return gap >= 0 ? "Déjà autant qu’un jour habituel." : `Il manque ${money(-gap)} pour un jour habituel, et la journée n’est pas finie.`;
+  return Math.abs(gap) < Math.max(3, usual * 0.03) ? "Un jour comme d’habitude." : `C’est ${money(Math.abs(gap))} de ${gap > 0 ? "plus" : "moins"} que d’habitude.`;
+}
+
 const dayHref = (q: URLSearchParams) => `/finance?tab=jour&${q.toString()}`;
+
+type Kpi = { label: string; value: number; avg: number; fmt: (v: number) => string; detail?: string; sub?: string; inverse?: boolean };
+
+function DayFigures({ kpis }: { kpis: Kpi[] }) {
+  return (
+    <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+      {kpis.map((k) => {
+        const delta = percentDelta(k.value, k.avg);
+        const tone: Tone = !delta ? "calm" : (k.inverse ? delta < 0 : delta > 0) ? "good" : "bad";
+        return (
+          <Figure
+            key={k.label}
+            label={k.label}
+            value={
+              <>
+                {k.fmt(k.value)}
+                {k.sub ? <span className="ml-1 text-sm font-normal text-muted-foreground">{k.sub}</span> : null}
+              </>
+            }
+            tone={tone}
+            sub={
+              <>
+                {delta == null ? "pas de comparaison" : delta === 0 ? `comme d’habitude (${k.fmt(k.avg)})` : `${Math.abs(delta)} % de ${delta > 0 ? "plus" : "moins"} que d’habitude (${k.fmt(k.avg)})`}
+                {k.detail ? <span className="block text-muted-foreground">{k.detail}</span> : null}
+              </>
+            }
+          />
+        );
+      })}
+    </div>
+  );
+}
 
 export function FinanceDayAnalysis() {
   const router = useRouter();
@@ -116,8 +158,8 @@ export function FinanceDayAnalysis() {
 
   const compareLabel =
     compare === "weekday"
-      ? `${count} ${WEEKDAY_LABELS[date.getDay()].toLowerCase()}s précédents`
-      : `${count} jours précédents`;
+      ? `${count} derniers ${WEEKDAY_LABELS[date.getDay()].toLowerCase()}s`
+      : `${count} jours d’avant`;
 
   const [firstHour, lastHour] = useMemo(() => {
     if (!data) return [8, 20];
@@ -132,11 +174,14 @@ export function FinanceDayAnalysis() {
 
   const chartData = useMemo(() => {
     if (!data) return [];
+    const now = new Date();
+    const ahead = (h: number) => data.date === format(now, "yyyy-MM-dd") && h > now.getHours();
     const rows: Record<string, number | string>[] = [];
     for (let h = firstHour; h <= lastHour; h++) {
       const row: Record<string, number | string> = {
         hour: hourLabel(h),
-        target: data.target[metric][h],
+        // Hours still to come are not zero: nothing is drawn
+        ...(ahead(h) ? {} : { target: data.target[metric][h] }),
         average: data.average[metric][h],
       };
       for (const c of data.comparisons) row[c.date] = c[metric][h];
@@ -145,17 +190,17 @@ export function FinanceDayAnalysis() {
     return rows;
   }, [data, metric, firstHour, lastHour]);
 
-  const kpis = data
+  const kpis: Kpi[] = data
     ? [
         {
           label: "Visites",
           value: data.target.totals.visits,
           avg: data.average.totals.visits,
           fmt: (v: number) => String(Math.round(v)),
-          detail: `${data.target.totals.uniqueVisitors} personnes uniques · moy. ${formatPeopleCount(data.average.totals.visits)} / jour comparable`,
+          detail: `${data.target.totals.uniqueVisitors} personnes différentes`,
         },
         {
-          label: "CA / visite",
+          label: "Une visite rapporte",
           value:
             data.target.totals.visits > 0
               ? data.target.totals.revenueVisits / data.target.totals.visits
@@ -164,18 +209,18 @@ export function FinanceDayAnalysis() {
             data.average.totals.visits > 0
               ? data.average.totals.revenueVisits / data.average.totals.visits
               : 0,
-          fmt: (v: number) => `${v.toFixed(1)} DT`,
-          detail: "Ce que rapporte un passage en moyenne (hors abo)",
+          fmt: (v: number) => dt(v),
+          detail: "sans les abonnements",
         },
         {
-          label: "Revenu du jour",
+          label: "Passes et abonnements",
           value: data.target.totals.revenue,
           avg: data.average.totals.revenue,
-          fmt: (v: number) => `${v.toFixed(1)} DT`,
-          detail: `Visites ${(data.target.totals.revenueVisits ?? 0).toFixed(1)} · Abonnements ${(data.target.totals.revenueAbonnements ?? 0).toFixed(1)} DT`,
+          fmt: (v: number) => dt(v),
+          detail: `passes ${dt(data.target.totals.revenueVisits ?? 0)}, abonnements ${dt(data.target.totals.revenueAbonnements ?? 0)}. Le café est dans l’onglet Café`,
         },
         {
-          label: "Durée moyenne",
+          label: "Temps passé",
           value: data.target.totals.avgDurationMin,
           avg: data.average.totals.avgDurationMin,
           fmt: (v: number) =>
@@ -184,7 +229,7 @@ export function FinanceDayAnalysis() {
               : `${Math.round(v)} min`,
         },
         {
-          label: "Pic de présence",
+          label: "Le plus de monde en même temps",
           value: data.target.totals.peakPresent,
           avg: data.average.totals.peakPresent,
           fmt: (v: number) => String(Math.round(v)),
@@ -213,80 +258,51 @@ export function FinanceDayAnalysis() {
   const insights = useMemo(() => (data ? dayInsights(data) : []), [data]);
 
   return (
-    <div className="space-y-6 pb-16">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">Analyse du jour</h2>
-          <p className="text-sm text-muted-foreground">
-            {format(date, "EEEE d MMMM yyyy", { locale: fr })} comparé aux{" "}
-            {compareLabel}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg border bg-card px-1 py-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => update({ date: format(subDays(date, 1), "yyyy-MM-dd") })}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <Input
-              type="date"
-              className="h-8 w-[150px] border-0 shadow-none"
-              value={dateKey}
-              onChange={(e) => e.target.value && update({ date: e.target.value })}
-            />
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => update({ date: format(addDays(date, 1), "yyyy-MM-dd") })}
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8"
-              onClick={() => update({ date: format(new Date(), "yyyy-MM-dd") })}
-            >
-              Aujourd&apos;hui
-            </Button>
-          </div>
-          <Select
-            value={compare}
-            onValueChange={(v) => update({ compare: v as DayTrafficCompare })}
-          >
-            <SelectTrigger className="w-[210px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="weekday">Mêmes jours précédents</SelectItem>
-              <SelectItem value="previous">Jours précédents</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select
-            value={String(count)}
-            onValueChange={(v) => update({ count: Number(v) })}
-          >
-            <SelectTrigger className="w-[90px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="4">4</SelectItem>
-              <SelectItem value="8">8</SelectItem>
-            </SelectContent>
-          </Select>
-          <Button asChild variant="outline" size="sm">
-            <Link href={`/journal?date=${dateKey}`}>Voir le journal</Link>
+    <div className="space-y-4 pb-16">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1 rounded-xl border bg-card p-1 max-sm:w-full">
+          <Button variant="ghost" size="icon" className="fin-icon h-9 w-9" aria-label="Jour d’avant" onClick={() => update({ date: format(subDays(date, 1), "yyyy-MM-dd") })}>
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <Input
+            type="date"
+            aria-label="Choisir un jour"
+            className="h-9 w-[150px] border-0 shadow-none max-sm:min-w-0 max-sm:flex-1"
+            value={dateKey}
+            onChange={(e) => e.target.value && update({ date: e.target.value })}
+          />
+          <Button variant="ghost" size="icon" className="fin-icon h-9 w-9" aria-label="Jour d’après" onClick={() => update({ date: format(addDays(date, 1), "yyyy-MM-dd") })}>
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+          <Button variant="ghost" size="sm" className="h-9" onClick={() => update({ date: format(new Date(), "yyyy-MM-dd") })}>
+            Aujourd&apos;hui
           </Button>
         </div>
+        <Select value={compare} onValueChange={(v) => update({ compare: v as DayTrafficCompare })}>
+          <SelectTrigger className="w-[230px] max-sm:flex-1" aria-label="Comparer avec">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="weekday">Comparer aux mêmes jours</SelectItem>
+            <SelectItem value="previous">Comparer aux jours d’avant</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={String(count)} onValueChange={(v) => update({ count: Number(v) })}>
+          <SelectTrigger className="w-[104px]" aria-label="Combien de jours comparer">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="4">4 jours</SelectItem>
+            <SelectItem value="8">8 jours</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button asChild variant="outline" className="min-h-11 max-sm:w-full sm:ml-auto">
+          <Link href={`/journal?date=${dateKey}`}>Ouvrir le Journal de ce jour</Link>
+        </Button>
       </div>
 
       {isError ? (
-        <Card>
+        <Card className="shadow-none">
           <CardContent className="p-6 text-center">
             <p className="mb-2 text-sm text-destructive">
               Impossible de charger l&apos;analyse
@@ -298,7 +314,7 @@ export function FinanceDayAnalysis() {
         </Card>
       ) : isLoading || !data ? (
         <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, i) => (
               <Skeleton key={i} className="h-24 w-full" />
             ))}
@@ -307,116 +323,32 @@ export function FinanceDayAnalysis() {
         </div>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {kpis.map((k) => {
-              const delta = percentDelta(k.value, k.avg);
-              const good = delta != null && (k.inverse ? delta < 0 : delta > 0);
-              const bad = delta != null && (k.inverse ? delta > 0 : delta < 0);
-              return (
-                <Card key={k.label}>
-                  <CardHeader className="pb-1">
-                    <CardTitle className="text-xs font-medium text-muted-foreground">
-                      {k.label}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-0.5">
-                    <div className="text-2xl font-bold">
-                      {k.fmt(k.value)}
-                      {k.sub ? (
-                        <span className="ml-1 text-xs font-normal text-muted-foreground">
-                          {k.sub}
-                        </span>
-                      ) : null}
-                    </div>
-                    {"detail" in k && k.detail ? (
-                      <p className="text-xs text-muted-foreground">{k.detail}</p>
-                    ) : null}
-                    <p className="text-xs text-muted-foreground">
-                      <span
-                        className={cn(
-                          "font-semibold",
-                          good && "text-emerald-600",
-                          bad && "text-red-600"
-                        )}
-                      >
-                        {delta == null ? "—" : `${delta > 0 ? "+" : ""}${delta}%`}
-                      </span>{" "}
-                      vs moy. {k.fmt(k.avg)}
-                    </p>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
+          <Answer
+            sub={
+              <>
+                Une journée comme les {compareLabel}, c’est {money(data.average.totals.revenueVisits)} de passes et {formatPeopleCount(data.average.totals.visits)} visites.
+              </>
+            }
+          >
+            {format(date, "EEEE d MMMM", { locale: fr }).replace(/^./, (c) => c.toUpperCase())} : <b>{data.target.totals.visits} visites</b> et <b>{money(data.target.totals.revenueVisits)}</b> de passes. {dayVerdict(data.target.totals.revenueVisits, data.average.totals.revenueVisits, dateKey === format(new Date(), "yyyy-MM-dd"))}
+          </Answer>
+          <DayFigures kpis={kpis.filter((k) => k.label !== "Visites" && !(k.label === "Partis sans payer" && !k.value))} />
 
-          {insights.length ? (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">
-                  Ce que vous pouvez faire
-                </CardTitle>
-                <p className="text-sm text-muted-foreground">
-                  Lectures actionnables pour remplir l&apos;espace et augmenter le CA
-                  ce jour-là.
-                </p>
-              </CardHeader>
-              <CardContent>
-                <ul className="space-y-1.5 text-sm">
-                  {insights.map((i, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <span
-                        className={cn(
-                          "mt-1.5 h-2 w-2 shrink-0 rounded-full",
-                          insightDotClass(i.tone),
-                        )}
-                      />
-                      <span>{i.text}</span>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          ) : null}
-
-          <Card>
+          <Card className="shadow-none">
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
               <div>
                 <CardTitle className="text-base">Heure par heure</CardTitle>
-                <p className="text-xs text-muted-foreground">
-                  Courbe du jour vs moyenne des jours comparés — repérez les creux à
-                  remplir.
-                </p>
+                <p className="text-sm text-muted-foreground">En gras : ce jour. En pointillé : un jour habituel.</p>
               </div>
-              <div className="inline-flex rounded-full border p-0.5 text-xs">
-                {(
-                  [
-                    { id: "present", label: "Présents" },
-                    { id: "arrivals", label: "Arrivées" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setMetric(opt.id)}
-                    className={cn(
-                      "rounded-full px-2.5 py-0.5 font-medium",
-                      metric === opt.id
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <Choice label="Ce qu’on compte" value={metric} onChange={setMetric} options={[["present", "Présents"], ["arrivals", "Arrivées"]]} />
             </CardHeader>
             <CardContent>
               <div className="h-80">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={chartData} margin={{ top: 8, right: 16, left: -16, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis dataKey="hour" tick={{ fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="hour" tick={{ fontSize: 12 }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                     <Tooltip
                       formatter={(v: number, name: string) => [
                         Number.isInteger(v) ? v : Math.round(v),
@@ -438,7 +370,7 @@ export function FinanceDayAnalysis() {
                     <Line
                       type="monotone"
                       dataKey="average"
-                      name="Moyenne"
+                      name="Jour habituel"
                       stroke="hsl(32 95% 50%)"
                       strokeWidth={2}
                       strokeDasharray="6 4"
@@ -458,22 +390,36 @@ export function FinanceDayAnalysis() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Jours comparés</CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <Table>
+          {insights.length ? (
+            <Fold title="Ce que vous pouvez faire" hint={`${insights.length} idée${insights.length > 1 ? "s" : ""}`}>
+                <ul className="space-y-1.5 text-sm">
+                  {insights.map((i, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <span
+                        className={cn(
+                          "mt-1.5 h-2 w-2 shrink-0 rounded-full",
+                          insightDotClass(i.tone),
+                        )}
+                      />
+                      <span>{i.text}</span>
+                    </li>
+                  ))}
+                </ul>
+            </Fold>
+          ) : null}
+          <Fold title="Les jours comparés" hint={compareLabel}>
+            <DayFigures kpis={kpis.filter((k) => k.label === "Visites" || (k.label === "Partis sans payer" && !k.value))} />
+              <Table className="fin-cards">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Jour</TableHead>
                     <TableHead className="text-right">Visites</TableHead>
                     <TableHead className="text-right">Personnes</TableHead>
-                    <TableHead className="text-right">Revenu visites</TableHead>
+                    <TableHead className="text-right">Passes</TableHead>
                     <TableHead className="text-right">Abonnements</TableHead>
-                    <TableHead className="text-right">Revenu total</TableHead>
-                    <TableHead className="text-right">Durée moy.</TableHead>
-                    <TableHead className="text-right">Pic</TableHead>
+                    <TableHead className="text-right">Passes + abonnements</TableHead>
+                    <TableHead className="text-right">Temps passé</TableHead>
+                    <TableHead className="text-right">Le plus de monde</TableHead>
                     <TableHead className="text-right">Partis sans payer</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -483,7 +429,7 @@ export function FinanceDayAnalysis() {
                       key={day.date}
                       className={cn(isTarget && "bg-primary/5 font-semibold")}
                     >
-                      <TableCell>
+                      <TableCell data-title>
                         <Link
                           href={dayHref(
                             new URLSearchParams({
@@ -493,43 +439,44 @@ export function FinanceDayAnalysis() {
                             }),
                           )}
                           scroll={false}
-                          className="capitalize hover:underline"
+                          className="inline-flex min-h-11 items-center capitalize underline-offset-2 hover:underline md:min-h-0"
                         >
                           {dayLabel(day.date)}
                         </Link>
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell data-label="Visites" className="text-right tabular-nums">
                         {day.totals.visits}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell data-label="Personnes" className="text-right tabular-nums">
                         {day.totals.uniqueVisitors}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {(day.totals.revenueVisits ?? 0).toFixed(1)} DT
+                      <TableCell data-label="Passes" className="text-right tabular-nums">
+                        {dt(day.totals.revenueVisits ?? 0)}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {(day.totals.revenueAbonnements ?? 0).toFixed(1)} DT
+                      <TableCell data-label="Abonnements" className="text-right tabular-nums">
+                        {dt(day.totals.revenueAbonnements ?? 0)}
                         {day.totals.abonnementsPaid ? (
                           <span className="ml-1 text-xs text-muted-foreground">
                             ({day.totals.abonnementsPaid})
                           </span>
                         ) : null}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {day.totals.revenue.toFixed(1)} DT
+                      <TableCell data-label="Passes + abonnements" className="text-right tabular-nums">
+                        {dt(day.totals.revenue)}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell data-label="Temps passé" className="text-right tabular-nums">
                         {day.totals.avgDurationMin} min
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell data-label="Le plus de monde" className="text-right tabular-nums">
                         {day.totals.peakPresent > 0
                           ? `${day.totals.peakPresent} à ${hourLabel(day.totals.peakHour)}`
                           : "—"}
                       </TableCell>
                       <TableCell
+                        data-label="Partis sans payer"
                         className={cn(
                           "text-right tabular-nums",
-                          day.totals.leftUnpaid > 0 && "text-orange-700"
+                          day.totals.leftUnpaid > 0 && "text-orange-700 dark:text-orange-400"
                         )}
                       >
                         {day.totals.leftUnpaid}
@@ -538,8 +485,7 @@ export function FinanceDayAnalysis() {
                   ))}
                 </TableBody>
               </Table>
-            </CardContent>
-          </Card>
+          </Fold>
         </>
       )}
     </div>

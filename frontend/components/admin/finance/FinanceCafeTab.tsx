@@ -13,6 +13,7 @@ import { analyticsApi } from "@/lib/api/resources";
 import { dt } from "@/lib/finance-queries";
 import type { CafeMonth } from "@/lib/types";
 import { InfoButton, InfoCalc, ProgressBar } from "./InfoModal";
+import { Answer, Fold } from "./finance-ui";
 
 const day = (k: string) => format(new Date(`${k}T12:00:00`), "d MMM", { locale: fr });
 
@@ -30,7 +31,7 @@ function DailyBars({ c }: { c: CafeMonth }) {
             {hover.perVisit != null ? ` · ${dt(hover.perVisit, 2)} par visite` : ""}
           </>
         ) : (
-          <span className="text-muted-foreground">Survolez un jour.</span>
+          <span className="text-muted-foreground">Touchez un jour pour voir ses ventes.</span>
         )}
       </div>
       <div className="flex h-40 items-end gap-[2px]" onMouseLeave={() => setHover(null)}>
@@ -41,16 +42,16 @@ function DailyBars({ c }: { c: CafeMonth }) {
             aria-label={day(d.key)}
             onMouseEnter={() => setHover(d)}
             onFocus={() => setHover(d)}
-            className={cn("relative flex h-full min-w-0 flex-1 flex-col justify-end", change && d.key === change && "border-l-2 border-dashed border-foreground/50")}
+            className={cn("fin-free relative flex h-full min-w-0 flex-1 flex-col justify-end", change && d.key === change && "border-l-2 border-dashed border-foreground/50")}
           >
             <div
-              className={cn("rounded-t-[4px] transition-[height] duration-500 motion-reduce:transition-none", change && d.key >= change ? "bg-primary" : "bg-primary/40", hover === d && "opacity-80")}
+              className={cn("rounded-t-[4px] transition-[height] duration-500", change && d.key >= change ? "bg-primary" : "bg-primary/40", hover === d && "opacity-80")}
               style={{ height: `${(d.products / max) * 100}%` }}
             />
           </button>
         ))}
       </div>
-      <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
+      <div className="mt-1 flex justify-between text-[13px] text-muted-foreground">
         <span>{rows[0] ? day(rows[0].key) : ""}</span>
         {change ? <span>changement le {day(change)}</span> : null}
         <span>{rows.length ? day(rows[rows.length - 1].key) : ""}</span>
@@ -70,20 +71,18 @@ export function FinanceCafeTab({ monthKey }: { monthKey: string }) {
   const c = q.data;
   const r = c.rate;
 
+  const isCurrent = c.period.isCurrent;
+  const notStarted = new Date(year, month - 1, 1) > new Date();
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="shadow-none">
-          <CardContent className="space-y-1 p-4">
-            <div className="text-xs font-medium text-muted-foreground">Ventes café · {c.period.label}</div>
-            <div className="text-2xl font-bold tabular-nums">{dt(c.actual)}</div>
-            <div className="text-xs text-muted-foreground">{c.visits} visites · {c.perVisitMonth != null ? `${dt(c.perVisitMonth, 2)} par visite` : "—"}</div>
-          </CardContent>
-        </Card>
+      <Answer sub={c.visits ? `${c.visits} visites, ${c.perVisitMonth != null ? dt(c.perVisitMonth, 2) : "—"} de café par visite sur le mois.` : undefined}>
+        {notStarted ? <>On attend environ <b>{dt(c.expected, 0)}</b> de café. Le mois n’a pas commencé.</> : <>Le café a fait <b>{dt(c.actual, 0)}</b>{isCurrent ? " ce mois" : ` en ${c.period.label}`}.{isCurrent ? <> On attend environ <b>{dt(c.expected, 0)}</b> à la fin du mois.</> : null}</>}
+      </Answer>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Card className="shadow-none">
           <CardContent className="space-y-1 p-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">Prévu fin du mois</span>
+              <span className="text-sm font-medium text-muted-foreground">{c.period.isCurrent ? "Encore attendu ce mois" : "Vendu sur le mois"}</span>
               <InfoButton title="Comment le café prévu est calculé">
                 <InfoCalc>
                   Café prévu = vendu ({dt(c.actual)}) + visites prévues des jours restants ({Math.round(c.visitsLeft)}) × DT par visite ({r ? dt(r.perVisit, 2) : "?"})
@@ -91,17 +90,17 @@ export function FinanceCafeTab({ monthKey }: { monthKey: string }) {
                 </InfoCalc>
                 <p><b>DT par visite</b> = café ÷ visites depuis le dernier changement d’habitude (au moins 3 jours), sinon sur les 14 derniers jours.</p>
                 <p>Un changement = à partir d’un jour, le café par visite reste au moins 1,5× plus haut (ou plus bas) que les 14 jours d’avant. Ex. : plus de boissons de l’extérieur, nouveaux brownies.</p>
-                <p>La prévision est refaite chaque soir avec les jours vécus : elle ne reste jamais sur le mois dernier.</p>
+                <p>Ce chiffre est refait chaque soir avec les jours finis.</p>
               </InfoButton>
             </div>
-            <div className="text-2xl font-bold tabular-nums">≈ {dt(c.expected)}</div>
+            <div className="text-2xl font-bold tabular-nums">{c.period.isCurrent ? dt(Math.max(0, c.expected - c.actual), 0) : dt(c.actual, 0)}</div>
             <ProgressBar value={c.actual} max={c.expected} label="Café vendu sur le prévu" />
           </CardContent>
         </Card>
         <Card className="shadow-none">
           <CardContent className="space-y-1 p-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">Par visite</span>
+              <span className="text-sm font-medium text-muted-foreground">Une visite achète</span>
               <InfoButton title="Le café par visite">
                 <p>Ce que chaque visite laisse en café et produits, en moyenne.</p>
                 {r?.changedOn ? (
@@ -116,17 +115,17 @@ export function FinanceCafeTab({ monthKey }: { monthKey: string }) {
               </InfoButton>
             </div>
             <div className="text-2xl font-bold tabular-nums">{r ? dt(r.perVisit, 2) : "—"}</div>
-            <div className="text-xs text-muted-foreground">
+            <div className="text-[13px] text-muted-foreground">
               {r?.changedOn ? `depuis le ${day(r.changedOn)} · avant ${r.before != null ? dt(r.before, 2) : "?"}` : "14 derniers jours"}
             </div>
           </CardContent>
         </Card>
         <Card className="shadow-none">
           <CardContent className="space-y-1 p-4">
-            <div className="text-xs font-medium text-muted-foreground">Offert · pas payé</div>
-            <div className="text-2xl font-bold tabular-nums">{c.offered.qty} · {c.unpaid.qty}</div>
-            <div className="text-xs text-muted-foreground">
-              offert {dt(c.offered.value)} · servi pas payé {dt(c.unpaid.value)}
+            <div className="text-sm font-medium text-muted-foreground">Offert ou pas payé</div>
+            <div className="text-2xl font-bold tabular-nums">{c.offered.qty + c.unpaid.qty} produit{c.offered.qty + c.unpaid.qty > 1 ? "s" : ""}</div>
+            <div className="text-[13px] text-muted-foreground">
+              {c.offered.qty} offert{c.offered.qty > 1 ? "s" : ""} ({dt(c.offered.value)}), {c.unpaid.qty} servi{c.unpaid.qty > 1 ? "s" : ""} et pas payé{c.unpaid.qty > 1 ? "s" : ""} ({dt(c.unpaid.value)})
             </div>
           </CardContent>
         </Card>
@@ -134,37 +133,32 @@ export function FinanceCafeTab({ monthKey }: { monthKey: string }) {
 
       {r?.changedOn ? (
         <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
-          <b>Changement détecté le {day(r.changedOn)}</b> : le café par visite passe de {r.before != null ? dt(r.before, 2) : "?"} à {dt(r.perVisit, 2)}. La prévision utilise le nouveau niveau.
+          <b>Depuis le {day(r.changedOn)}</b>, une visite achète {dt(r.perVisit, 2)} de café au lieu de {r.before != null ? dt(r.before, 2) : "?"}. Le café attendu utilise le nouveau chiffre.
         </div>
       ) : null}
 
       <Card className="shadow-none">
-        <CardContent className="p-5">
-          <h2 className="mb-2 text-base font-semibold">Café jour par jour · 4 dernières semaines</h2>
+        <CardContent className="p-4 sm:p-5">
+          <h2 className="mb-2 text-base font-semibold">Jour par jour, 4 dernières semaines</h2>
           <DailyBars c={c} />
         </CardContent>
       </Card>
 
-      <Card className="shadow-none">
-        <CardContent className="p-5">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold">Par produit · {c.period.label}</h2>
-            <Link href="/products" className="text-sm font-medium text-primary hover:underline">Coûts et marges → Produits</Link>
-          </div>
+      <Fold title="Produit par produit" hint={c.products[0] ? `le plus vendu : ${c.products[0].name}` : "aucune vente ce mois"}>
           {c.products.length ? (
             <div className="text-sm">
-              <div className="grid grid-cols-[minmax(0,2fr)_70px_100px_minmax(0,1fr)] gap-3 border-b pb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="grid grid-cols-[minmax(0,1fr)_60px_84px] gap-3 border-b pb-2 text-[13px] font-semibold sm:grid-cols-[minmax(0,2fr)_70px_100px_minmax(0,1fr)] text-muted-foreground">
                 <span>Produit</span>
                 <span>Vendus</span>
                 <span>Ventes</span>
-                <span>Offert · pas payé</span>
+                <span className="max-sm:hidden">Offert, pas payé</span>
               </div>
               {products.pageItems.map((p) => (
-                <div key={p.id} className="grid grid-cols-[minmax(0,2fr)_70px_100px_minmax(0,1fr)] items-center gap-3 border-b py-2 tabular-nums last:border-0">
+                <div key={p.id} className="grid grid-cols-[minmax(0,1fr)_60px_84px] items-center gap-x-3 sm:grid-cols-[minmax(0,2fr)_70px_100px_minmax(0,1fr)] border-b py-2 tabular-nums last:border-0">
                   <span className="truncate font-medium">{p.name}</span>
                   <span>{p.qty}</span>
                   <span className="font-semibold">{dt(p.revenue, 2)}</span>
-                  <span className="text-muted-foreground">
+                  <span className={cn("text-muted-foreground max-sm:col-span-3 max-sm:text-[13px]", !p.offered && !p.unpaidQty && "max-sm:hidden")}>
                     {p.offered ? `${p.offered} offert${p.offered > 1 ? "s" : ""}` : "—"}
                     {p.unpaidQty ? ` · ${p.unpaidQty} pas payé${p.unpaidQty > 1 ? "s" : ""} (${dt(p.unpaid, 2)})` : ""}
                   </span>
@@ -175,8 +169,8 @@ export function FinanceCafeTab({ monthKey }: { monthKey: string }) {
           ) : (
             <p className="text-sm text-muted-foreground">Aucune vente ce mois.</p>
           )}
-        </CardContent>
-      </Card>
+          <Link href="/products" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Changer un prix ou un coût</Link>
+      </Fold>
     </div>
   );
 }

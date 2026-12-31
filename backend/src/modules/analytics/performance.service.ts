@@ -945,7 +945,7 @@ export class PerformanceService {
       severity: 'opportunity',
       title: `${offers.length} client${offers.length > 1 ? 's paient' : ' paie'} presque un abonnement`,
       detail:
-        "À leur rythme actuel, un abonnement leur coûterait autant (ou moins) que les passes. Proposez-le : c'est un revenu garanti pour vous.",
+        "S'ils continuent comme ça, un abonnement leur coûterait autant (ou moins) que les passes. Proposez-le : c'est un revenu garanti pour vous.",
       cta: { label: 'Relancer', href: '/relances' },
       items: offers.slice(0, 6).map((o) => ({
         label: name.get(o.memberId) || 'Client',
@@ -1119,15 +1119,15 @@ export class PerformanceService {
       out.push({
         id: 'expenses-over',
         severity: 'critical',
-        title: 'Les dépenses dépassent le CA ce mois-ci',
-        detail: `${money(m.expenses)} de dépenses pour ${money(m.revenue)} de CA. Vérifiez les grosses dépenses et ce qui reste à encaisser.`,
+        title: 'Vous avez dépensé plus qu’encaissé ce mois-ci',
+        detail: `${money(m.expenses)} de dépenses pour ${money(m.revenue)} encaissés. Vérifiez les grosses dépenses et ce qui reste à encaisser.`,
         cta: { label: 'Voir les dépenses', href: '/finance?tab=depenses' },
       });
     } else if (m.revenue > 0 && m.expenses / m.revenue > 0.5) {
       out.push({
         id: 'expenses-high',
         severity: 'warning',
-        title: `Les dépenses font ${Math.round((m.expenses / m.revenue) * 100)} % du CA`,
+        title: `Les dépenses font ${Math.round((m.expenses / m.revenue) * 100)} % de l’argent encaissé`,
         detail: `${money(m.expenses)} dépensés pour ${money(m.revenue)} encaissés ce mois-ci. Au-dessus de 50 %, la marge devient fragile.`,
         cta: { label: 'Voir les dépenses', href: '/finance?tab=depenses' },
       });
@@ -1149,7 +1149,7 @@ export class PerformanceService {
       out.push({
         id: 'target-missing',
         severity: 'info',
-        title: 'Fixez un objectif de CA pour ce mois',
+        title: 'Fixez un objectif pour ce mois',
         detail:
           "Avec un objectif, la page vous dit chaque jour si vous êtes en avance ou en retard, et combien il faut encaisser par jour.",
         cta: { label: "Définir l'objectif", action: 'target' },

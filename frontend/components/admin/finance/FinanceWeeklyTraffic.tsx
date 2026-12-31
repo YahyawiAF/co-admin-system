@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { format, subDays } from "date-fns";
@@ -24,11 +24,13 @@ import {
   insightDotClass,
   weeklyInsights,
 } from "@/lib/traffic-insights";
+import type { WeeklyTrafficDay } from "@/lib/types";
+import { Answer, Choice, Fold } from "./finance-ui";
 
 type Metric = "arrivals" | "present";
 const WEEK_OPTIONS = [4, 8, 12] as const;
 
-export function FinanceWeeklyTraffic() {
+export function FinanceWeeklyTraffic({ action }: { action?: ReactNode }) {
   const [metric, setMetric] = useState<Metric>("arrivals");
   const [weeks, setWeeks] = useState<(typeof WEEK_OPTIONS)[number]>(8);
   const range = useMemo(() => {
@@ -39,7 +41,7 @@ export function FinanceWeeklyTraffic() {
     };
   }, [weeks]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: queryKeys.analyticsTrafficWeekly(range.from, range.to),
     queryFn: () => analyticsApi.trafficWeekly(range),
   });
@@ -95,7 +97,6 @@ export function FinanceWeeklyTraffic() {
         }
       }
     }
-    const openDays = days.filter((d) => d.occurrences > 0).length || 1;
     return {
       totalVisits,
       avgPerDay: Math.round(totalVisits / Math.max(1, weeks * 7) * 10) / 10,
@@ -107,110 +108,36 @@ export function FinanceWeeklyTraffic() {
     };
   }, [days, weeks, metric]);
 
+  const wd = (n: number | null) => (n == null ? "" : WEEKDAY_LABELS[n]);
   return (
-    <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
-        <div>
-          <CardTitle className="text-base">Affluence par jour et par heure</CardTitle>
-          <p className="text-xs text-muted-foreground">
-            Moyenne sur les {weeks} dernières semaines · couleurs = force relative au pic du jour
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="inline-flex rounded-full border p-0.5">
-            {(
-              [
-                { id: "arrivals", label: "Arrivées" },
-                { id: "present", label: "Présents" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setMetric(opt.id)}
-                className={cn(
-                  "rounded-full px-2.5 py-0.5 font-medium",
-                  metric === opt.id
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          <div className="inline-flex rounded-full border p-0.5">
-            {WEEK_OPTIONS.map((w) => (
-              <button
-                key={w}
-                type="button"
-                onClick={() => setWeeks(w)}
-                className={cn(
-                  "rounded-full px-2.5 py-0.5 font-medium",
-                  weeks === w
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {w} sem.
-              </button>
-            ))}
-          </div>
+    <div className="space-y-4">
+      {isError ? (
+        <Answer>Impossible de charger les visites. Rechargez la page.</Answer>
+      ) : isLoading ? (
+        <Skeleton className="h-20 rounded-xl" />
+      ) : summary.bestWd != null ? (
+        <Answer action={action} sub={`Moyenne des ${weeks} dernières semaines : ${summary.totalVisits} visites, environ ${formatPeopleCount(summary.avgPerDay)} par jour.`}>
+          <b>{wd(summary.bestWd)}</b> est le jour le plus rempli : {formatPeopleCount(summary.bestAvg)} visites.{" "}
+          {summary.worstWd != null && summary.worstWd !== summary.bestWd ? <><b>{wd(summary.worstWd)}</b> est le plus calme : {formatPeopleCount(summary.worstAvg)}. </> : null}
+          {metric === "arrivals" ? "On arrive surtout vers" : "L’espace est le plus plein vers"} <b>{hourLabel(summary.peakHour)}</b>.
+        </Answer>
+      ) : (
+        <Answer action={action}>Pas encore assez de visites pour voir vos jours forts.</Answer>
+      )}
+    <Card className="shadow-none">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 pb-3 max-sm:p-4">
+        <CardTitle className="text-base">Heure par heure</CardTitle>
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+          <Choice label="Ce qu’on compte" value={metric} onChange={setMetric} options={[["arrivals", "Arrivées"], ["present", "Présents"]]} className="max-sm:w-full" />
+          <Choice label="Période" value={weeks} onChange={setWeeks} options={WEEK_OPTIONS.map((w) => [w, `${w} sem.`] as [(typeof WEEK_OPTIONS)[number], string])} className="max-sm:w-full" />
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 max-sm:px-3">
         {isLoading ? (
-          <div className="space-y-3">
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-64 w-full" />
-          </div>
+          <Skeleton className="h-64 w-full" />
         ) : (
           <>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <SummaryTile
-                label="Visites totales"
-                value={String(summary.totalVisits)}
-                hint={`sur ${weeks} sem. · ≈ ${formatPeopleCount(summary.avgPerDay)} / jour`}
-              />
-              <SummaryTile
-                label="Meilleur jour"
-                value={
-                  summary.bestWd != null
-                    ? WEEKDAY_LABELS[summary.bestWd]
-                    : "—"
-                }
-                hint={
-                  summary.bestWd != null
-                    ? `≈ ${formatPeopleCount(summary.bestAvg)} visites / jour`
-                    : undefined
-                }
-              />
-              <SummaryTile
-                label="Jour le plus calme"
-                value={
-                  summary.worstWd != null
-                    ? WEEKDAY_LABELS[summary.worstWd]
-                    : "—"
-                }
-                hint={
-                  summary.worstWd != null
-                    ? `≈ ${formatPeopleCount(summary.worstAvg)} visites / jour`
-                    : undefined
-                }
-              />
-              <SummaryTile
-                label="Créneau le plus fort"
-                value={hourLabel(summary.peakHour)}
-                hint={
-                  metric === "arrivals"
-                    ? "Heure où les gens arrivent le plus"
-                    : "Heure où l'espace est le plus plein"
-                }
-              />
-            </div>
-
             <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <span className="font-medium text-foreground">Légende :</span>
               {(["strong", "ok", "weak", "empty"] as const).map((s) => (
                 <span key={s} className="inline-flex items-center gap-1.5">
                   <span
@@ -222,37 +149,15 @@ export function FinanceWeeklyTraffic() {
                   {HOUR_STRENGTH_LABEL[s]}
                 </span>
               ))}
-              <span className="text-muted-foreground/80">
-                · chiffres = personnes entières (pas de 0,3)
-              </span>
+              <span>Chiffre = personnes, en moyenne. Touchez un jour pour l’analyser.</span>
             </div>
 
-            {insights.length ? (
-              <div className="rounded-lg border bg-muted/30 px-3 py-2.5">
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Ce que vous pouvez faire
-                </p>
-                <ul className="space-y-1.5 text-sm">
-                  {insights.map((i, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <span
-                        className={cn(
-                          "mt-1.5 h-2 w-2 shrink-0 rounded-full",
-                          insightDotClass(i.tone),
-                        )}
-                      />
-                      <span>{i.text}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[640px] border-collapse text-xs">
+            <PhoneGrid days={days} hours={hours} metric={metric} />
+            <div className="overflow-hidden rounded-lg border max-md:hidden">
+              <table className="w-full table-fixed border-collapse text-xs">
                 <thead>
                   <tr className="border-b bg-muted/40">
-                    <th className="sticky left-0 z-10 bg-muted/40 px-3 py-2 text-left font-medium">
+                    <th className="w-36 px-3 py-2 text-left font-medium">
                       Jour
                     </th>
                     {hours.map((h) => (
@@ -263,7 +168,7 @@ export function FinanceWeeklyTraffic() {
                         {h}
                       </th>
                     ))}
-                    <th className="px-3 py-2 text-right font-medium">Visites / j</th>
+                    <th className="w-20 px-3 py-2 text-right font-medium">Par jour</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -279,7 +184,7 @@ export function FinanceWeeklyTraffic() {
                     );
                     return (
                       <tr key={wd} className="border-b last:border-0">
-                        <td className="sticky left-0 z-10 bg-card px-3 py-2">
+                        <td className="px-3 py-2">
                           <Link
                             href={`/finance?tab=jour&weekday=${wd}`}
                             className="group inline-flex items-center gap-1 font-semibold hover:underline"
@@ -287,15 +192,12 @@ export function FinanceWeeklyTraffic() {
                             {WEEKDAY_LABELS[wd]}
                             <ArrowRight className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
                           </Link>
-                          <p className="text-[10px] text-muted-foreground">
+                          <p className="text-xs text-muted-foreground">
                             {peak > 0
-                              ? `Pic ${hourLabel(peakHour)} · ${formatPeopleDetail(
-                                  peak,
-                                  metric === "arrivals" ? "arrivée" : "présent",
-                                )}`
+                              ? `Surtout vers ${hourLabel(peakHour)}`
                               : "Aucune donnée"}
                             {" · "}
-                            {totalForWeekday} visites ({day.occurrences} j)
+                            {totalForWeekday} visites en {day.occurrences} jours
                           </p>
                         </td>
                         {hours.map((h) => {
@@ -314,7 +216,7 @@ export function FinanceWeeklyTraffic() {
                                   metric === "arrivals" ? "arrivée" : "présent",
                                 )} · ${HOUR_STRENGTH_LABEL[strength]}`}
                                 className={cn(
-                                  "flex h-9 min-w-[1.75rem] items-center justify-center rounded-sm font-semibold tabular-nums",
+                                  "flex h-9 items-center justify-center rounded-sm font-semibold tabular-nums",
                                   HOUR_STRENGTH_CLASS[strength],
                                 )}
                               >
@@ -336,25 +238,55 @@ export function FinanceWeeklyTraffic() {
         )}
       </CardContent>
     </Card>
+      {insights.length ? (
+        <Fold title="Ce que vous pouvez faire" hint={`${insights.length} idée${insights.length > 1 ? "s" : ""}`}>
+                <ul className="space-y-1.5 text-sm">
+                  {insights.map((i, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <span
+                        className={cn(
+                          "mt-1.5 h-2 w-2 shrink-0 rounded-full",
+                          insightDotClass(i.tone),
+                        )}
+                      />
+                      <span>{i.text}</span>
+                    </li>
+                  ))}
+                </ul>
+        </Fold>
+      ) : null}
+    </div>
   );
 }
 
-function SummaryTile({
-  label,
-  value,
-  hint,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-}) {
+/** Phones: hours go down, the seven days fit across. Nothing scrolls sideways. */
+function PhoneGrid({ days, hours, metric }: { days: WeeklyTrafficDay[]; hours: number[]; metric: Metric }) {
+  const week = WEEKDAYS_MON_FIRST.map((wd) => days.find((d) => d.weekday === wd));
   return (
-    <div className="rounded-lg border bg-card px-3 py-2.5">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        {label}
-      </div>
-      <div className="text-lg font-bold tracking-tight">{value}</div>
-      {hint ? <p className="text-[11px] text-muted-foreground">{hint}</p> : null}
+    <div className="grid grid-cols-[34px_repeat(7,minmax(0,1fr))] gap-0.5 text-[13px] md:hidden">
+      <span />
+      {WEEKDAYS_MON_FIRST.map((wd) => (
+        <Link key={wd} href={`/finance?tab=jour&weekday=${wd}`} aria-label={`Analyser le dernier ${WEEKDAY_LABELS[wd].toLowerCase()}`} className="grid min-h-11 place-items-center rounded-lg font-semibold text-indigo-700 underline underline-offset-4 dark:text-indigo-300">
+          {WEEKDAY_LABELS[wd].slice(0, 3)}
+        </Link>
+      ))}
+      {hours.map((h) => (
+        <Fragment key={h}>
+          <span className="self-center text-muted-foreground">{h}h</span>
+          {week.map((d, i) => {
+            const cell = d?.hours.find((x) => x.hour === h);
+            const raw = (metric === "arrivals" ? cell?.avgArrivals : cell?.avgPresent) ?? 0;
+            const strength = hourStrength(raw, (metric === "arrivals" ? d?.peakArrivals : d?.peakPresent) ?? 0);
+            return (
+              <span key={i} className={cn("grid h-7 place-items-center rounded-sm font-semibold tabular-nums transition-colors duration-300", HOUR_STRENGTH_CLASS[strength])}>
+                {strength === "empty" ? "" : formatPeopleCount(raw)}
+              </span>
+            );
+          })}
+        </Fragment>
+      ))}
+      <span className="self-center text-xs text-muted-foreground">Jour</span>
+      {week.map((d, i) => <b key={i} className="grid h-8 place-items-center tabular-nums">{d ? formatPeopleCount(d.avgVisits) : "—"}</b>)}
     </div>
   );
 }

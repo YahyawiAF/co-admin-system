@@ -17,7 +17,7 @@ import { managerApi, type AnswerBody, type ManagerQuestion } from "@/lib/api/man
 export const QUESTIONS_KEY = ["advisor", "manager", "questions"] as const;
 export const MONEY_KEY = ["advisor", "manager", "money"] as const;
 
-const chip = "inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold";
+const chip = "inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold";
 
 function QuestionCard({
   q,
@@ -70,7 +70,7 @@ function QuestionCard({
               )}
             >
               {c.label}
-              {c.recommended ? <span className="ml-2 text-[11px] font-semibold text-primary">conseillé</span> : null}
+              {c.recommended ? <span className="ml-2 text-xs font-semibold text-primary">conseillé</span> : null}
             </button>
           ))}
         </div>

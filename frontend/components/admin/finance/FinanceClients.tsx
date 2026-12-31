@@ -19,6 +19,7 @@ import { channelLabel } from "@/lib/outreach-ui";
 import { cn } from "@/lib/utils";
 import type { ClientListRow, ClientRules, ClientSegment, ClientTodo } from "@/lib/types";
 import { ClientDialog } from "./ClientDialog";
+import { Fold } from "./finance-ui";
 import { ClientGroupsRing } from "./ClientGroupsRing";
 import { CAMPAIGN_TEMPLATE, SEGMENT_ORDER, SEGMENT_UI, nf } from "./clients-ui";
 
@@ -27,9 +28,9 @@ type Filters = { segment: ClientSegment | null; abo: Abo | null; todo: ClientTod
 
 const ABO_PILLS: Array<{ id: Abo | null; label: string }> = [
   { id: null, label: "Tous" },
-  { id: "ACTIVE", label: "Abo actif" },
-  { id: "EXPIRED", label: "Abo expiré" },
-  { id: "NONE", label: "Sans abo" },
+  { id: "ACTIVE", label: "Avec" },
+  { id: "EXPIRED", label: "Fini" },
+  { id: "NONE", label: "Sans" },
 ];
 
 const TILE_HINT: Record<"ALL" | ClientSegment, string> = {
@@ -38,7 +39,7 @@ const TILE_HINT: Record<"ALL" | ClientSegment, string> = {
   OCCASIONAL: "Venus 1 à 3 fois",
   REGULAR: "Le cœur de l'espace",
   AT_RISK: "À contacter vite",
-  INACTIVE: "Rien depuis 30 j +",
+  INACTIVE: "Pas venus depuis 30 jours ou plus",
 };
 
 const shortDay = (d: string) => format(parseISO(d.length === 10 ? `${d}T12:00:00` : d), "d MMM", { locale: fr });
@@ -105,7 +106,7 @@ export function FinanceClients() {
     : [];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* À faire aujourd'hui */}
       {isLoading || !data ? (
         <Skeleton className="h-28 rounded-2xl" />
@@ -119,7 +120,7 @@ export function FinanceClients() {
               <button
                 type="button"
                 onClick={() => set({ todo: filters.todo === "ALL" ? null : "ALL", segment: null, abo: null })}
-                className="text-sm text-indigo-200 underline-offset-2 hover:underline"
+                className="inline-flex min-h-11 items-center text-sm text-indigo-200 underline-offset-2 hover:underline"
               >
                 {filters.todo === "ALL" ? "Voir tout le monde" : "Voir la liste"}
               </button>
@@ -149,7 +150,7 @@ export function FinanceClients() {
       )}
 
       {/* Group tiles */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-4">
         {isLoading || !data
           ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-2xl" />)
           : [
@@ -166,12 +167,12 @@ export function FinanceClients() {
                       on ? "border-indigo-600 bg-indigo-50 dark:bg-indigo-500/10" : "border-border",
                     )}
                   >
-                    <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
                       <span className="h-2 w-2 rounded-full" style={{ background: t.color }} />
                       {t.label}
                     </span>
                     <span className="text-2xl font-bold tabular-nums">{nf(t.value)}</span>
-                    <span className="text-xs leading-snug text-muted-foreground">
+                    <span className="text-[13px] leading-snug text-muted-foreground">
                       {t.key === "ALL" ? `${nf(data.recent30)} ${TILE_HINT.ALL}` : TILE_HINT[t.key]}
                     </span>
                   </button>
@@ -179,8 +180,8 @@ export function FinanceClients() {
               }),
               ...(
                 [
-                  ["ACTIVE", "Abos actifs", data.abos.ACTIVE, "Jusqu'à leur date de fin"],
-                  ["EXPIRED", "Abos expirés", data.abos.EXPIRED, "Pas repris depuis"],
+                  ["ACTIVE", "Abonnés actifs", data.abos.ACTIVE, "Jusqu'à leur date de fin"],
+                  ["EXPIRED", "Abonnements finis", data.abos.EXPIRED, "Pas repris"],
                 ] as const
               ).map(([k, label, value, hint]) => (
                 <button
@@ -193,23 +194,48 @@ export function FinanceClients() {
                     filters.abo === k ? "border-indigo-600 bg-indigo-50 dark:bg-indigo-500/10" : "border-border",
                   )}
                 >
-                  <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
                     <span className="h-2 w-2 rounded-[2px] bg-violet-500" />
                     {label}
                   </span>
                   <span className="text-2xl font-bold tabular-nums">{nf(value)}</span>
-                  <span className="text-xs leading-snug text-muted-foreground">{hint}</span>
+                  <span className="text-[13px] leading-snug text-muted-foreground">{hint}</span>
                 </button>
               )),
             ]}
       </div>
 
+      <Fold title="Les nouveaux" hint="qui arrive, qui revient dans les 14 jours">
+        <FinanceNewcomers />
+      </Fold>
       {data ? (
+        <Fold title="Les groupes" hint="combien dans chacun, et comment ils sont faits">
         <ClientGroupsRing
           counts={data.counts}
           selected={filters.segment}
           onPick={(s) => setFilters({ segment: s, abo: null, todo: null })}
         />
+          <div>
+            <ul className="mt-3 space-y-2">
+              {SEGMENT_ORDER.map((s) => (
+                <li key={s} className="flex flex-wrap items-center gap-2.5 text-sm">
+                  <span className={cn("w-24 rounded-full px-2.5 py-0.5 text-center text-xs font-semibold", SEGMENT_UI[s].badge)}>
+                    {SEGMENT_UI[s].label}
+                  </span>
+                  <span className="text-muted-foreground">{data.describe[s]}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-[13px] text-muted-foreground">
+              Venir deux fois le même jour compte une fois. Le groupe dépend des visites, pas de l'abonnement. Au plus 1 message tous les{" "}
+              {data.rules.messageGapDays} jours par client.
+            </p>
+            <Button variant="outline" size="sm" className="mt-3 min-h-10" onClick={() => setRulesOpen(true)}>
+              <Settings2 className="mr-1.5 h-4 w-4" />
+              Modifier les règles
+            </Button>
+          </div>
+        </Fold>
       ) : null}
 
       {/* List */}
@@ -225,7 +251,8 @@ export function FinanceClients() {
               className="h-10 rounded-xl pl-9"
             />
           </label>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Abonnement">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Abonnement">
+            <span className="text-sm text-muted-foreground max-sm:w-full">Abonnement</span>
             {ABO_PILLS.map((p) => (
               <button key={p.label} type="button" aria-pressed={filters.abo === p.id} onClick={() => set({ abo: p.id })} className={pill(filters.abo === p.id)}>
                 {p.label}
@@ -248,24 +275,24 @@ export function FinanceClients() {
           ) : null}
         </div>
 
-        <div className={cn("overflow-x-auto transition-opacity duration-200", isFetching && !isLoading && "opacity-60")}>
-          <table className="w-full min-w-[960px] text-sm">
+        <div className={cn("transition-opacity duration-200", isFetching && !isLoading && "opacity-60")}>
+          <table className="fin-cards w-full text-sm">
             <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <tr className="text-left text-[13px] text-muted-foreground">
                 <th className="px-4 py-2.5 font-semibold">Client</th>
                 <th className="px-3 py-2.5 font-semibold">Groupe</th>
                 <th className="px-3 py-2.5 font-semibold">Dernière visite</th>
-                <th className="px-3 py-2.5 font-semibold">Visites 30 j</th>
+                <th className="px-3 py-2.5 font-semibold">Visites, 30 jours</th>
                 <th className="px-3 py-2.5 font-semibold">Abonnement</th>
                 <th className="px-3 py-2.5 font-semibold">Dernier contact</th>
-                <th className="px-4 py-2.5 font-semibold">Action suggérée</th>
+                <th className="px-4 py-2.5 font-semibold">À faire</th>
               </tr>
             </thead>
             <tbody>
               {isLoading || !data
                 ? Array.from({ length: 6 }).map((_, i) => (
                     <tr key={i} className="border-t">
-                      <td colSpan={7} className="px-4 py-3">
+                      <td colSpan={7} data-wide className="px-4 py-3">
                         <Skeleton className="h-8" />
                       </td>
                     </tr>
@@ -294,44 +321,6 @@ export function FinanceClients() {
         </div>
         {data ? <ListPager page={data.page} lastPage={data.lastPage} total={data.total} onPage={setPage} /> : null}
       </Card>
-
-      {/* Rules */}
-      {data ? (
-        <Card>
-          <CardContent className="p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold">Comment les groupes sont calculés</p>
-              <Button variant="outline" size="sm" className="rounded-full" onClick={() => setRulesOpen(true)}>
-                <Settings2 className="mr-1.5 h-4 w-4" />
-                Modifier les règles
-              </Button>
-            </div>
-            <ul className="mt-3 space-y-2">
-              {SEGMENT_ORDER.map((s) => (
-                <li key={s} className="flex flex-wrap items-center gap-2.5 text-sm">
-                  <span className={cn("w-24 rounded-full px-2.5 py-0.5 text-center text-xs font-semibold", SEGMENT_UI[s].badge)}>
-                    {SEGMENT_UI[s].label}
-                  </span>
-                  <span className="text-muted-foreground">{data.describe[s]}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-xs text-muted-foreground">
-              1 visite = 1 jour avec check-in. Le groupe dépend des visites, pas de l'abonnement. Au plus 1 message tous les{" "}
-              {data.rules.messageGapDays} jours par client.
-            </p>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {/* Former « Nouveaux » tab, kept as it was */}
-      <section className="space-y-3 pt-2">
-        <div>
-          <h3 className="text-lg font-semibold tracking-tight">Nouveaux</h3>
-          <p className="text-sm text-muted-foreground">Qui arrive, qui revient dans les 14 jours, et ce qui fait revenir.</p>
-        </div>
-        <FinanceNewcomers />
-      </section>
 
       <ClientDialog
         memberId={open?.id ?? null}
@@ -368,22 +357,22 @@ function ClientRow({
       style={{ animationDelay: `${Math.min(index, 10) * 25}ms` }}
       className="cursor-pointer border-t transition-colors duration-150 animate-in fade-in-0 fill-mode-both hover:bg-muted/50 motion-reduce:animate-none"
     >
-      <td className="px-4 py-3">
+      <td data-title className="px-4 py-3">
         <button type="button" onClick={onOpen} className="text-left font-semibold hover:underline">
           {r.name}
         </button>
-        <div className="text-xs text-muted-foreground">{r.phone ?? "Pas de téléphone"}</div>
+        <div className="text-[13px] text-muted-foreground">{r.phone ?? "Pas de téléphone"}</div>
       </td>
-      <td className="px-3 py-3">
+      <td data-label="Groupe" className="px-3 py-3">
         <span className={cn("inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold", ui.badge)}>{ui.label}</span>
-        <div className="mt-1 max-w-[220px] text-xs text-muted-foreground">{r.why}</div>
+        <div className="mt-1 max-w-[220px] text-[13px] text-muted-foreground">{r.why}</div>
       </td>
-      <td className="px-3 py-3">
+      <td data-label="Dernière visite" className="px-3 py-3">
         {shortDay(r.lastVisit)}
-        <div className="text-xs text-muted-foreground">{ago(r.daysSinceLast)}</div>
+        <div className="text-[13px] text-muted-foreground">{ago(r.daysSinceLast)}</div>
       </td>
-      <td className="px-3 py-3 font-semibold tabular-nums">{r.visits30}</td>
-      <td className="px-3 py-3">
+      <td data-label="Visites, 30 jours" className="px-3 py-3 font-semibold tabular-nums">{r.visits30}</td>
+      <td data-label="Abonnement" className="px-3 py-3">
         {r.abonnement ? (
           <>
             <span
@@ -394,7 +383,7 @@ function ClientRow({
             >
               {r.abonnement.status === "ACTIVE" ? "Actif" : "Expiré"}
             </span>
-            <div className="text-xs text-muted-foreground">
+            <div className="text-[13px] text-muted-foreground">
               {r.abonnement.name}
               {r.abonnement.end ? `${r.abonnement.status === "ACTIVE" ? " · fin " : " · fini le "}${shortDay(r.abonnement.end)}` : ""}
             </div>
@@ -403,7 +392,7 @@ function ClientRow({
           <span className="text-muted-foreground">Aucun</span>
         )}
       </td>
-      <td className="px-3 py-3 text-muted-foreground">
+      <td data-label="Dernier contact" className="px-3 py-3 text-muted-foreground">
         {r.lastContact ? (
           <>
             {shortDay(r.lastContact.at)}
@@ -415,7 +404,7 @@ function ClientRow({
           "—"
         )}
       </td>
-      <td className="px-4 py-3">
+      <td data-wide className="px-4 py-3">
         <div className="flex items-center justify-between gap-3">
           <span className={cn("text-[13px] font-semibold", r.blocked || !r.action ? "text-muted-foreground" : "")}>
             {r.blocked ?? r.action?.label ?? "Rien à faire"}
@@ -463,7 +452,7 @@ function RulesDialog({ open, rules, onClose }: { open: boolean; rules: ClientRul
   });
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md rounded-2xl">
+      <DialogContent phoneSheet className="fin max-w-md">
         <DialogHeader>
           <DialogTitle>Règles des groupes</DialogTitle>
         </DialogHeader>

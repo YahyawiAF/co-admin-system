@@ -10,8 +10,6 @@ import {
   ArrowUp,
   CalendarClock,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   EyeOff,
   MoreHorizontal,
@@ -52,6 +50,7 @@ import {
 import { EXPENSE_CATEGORIES_KEY, useExpenseCategories } from "@/lib/expense-categories";
 import { EXPENSE_SOURCE_LABEL, dt, invalidateMoney } from "@/lib/finance-queries";
 import { QuickExpenseDialog } from "./QuickExpenseDialog";
+import { money } from "./finance-ui";
 import { ExpenseMonthList, monthRows } from "./ExpenseMonthList";
 import { InfoButton, InfoCalc } from "./InfoModal";
 
@@ -332,7 +331,7 @@ const STATUS_UI: Record<Charge["status"], { label: (c: Charge) => string; classN
 
 const EMOJIS = ["🏠", "💡", "☕", "👥", "🧽", "🪑", "📣", "🙋", "📦", "🚗", "🧾", "🎉", "📚", "🔧", "🛒", "💻"];
 
-/** Rename, reorder, add, hide categories; « hors bénéfice » for perso; words used to guess the category. */
+/** Rename, reorder, add, hide categories; « pas compté » for perso; words used to guess the category. */
 function ManageCategoriesDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const queryClient = useQueryClient();
   const { data: cats = [] } = useExpenseCategories();
@@ -392,11 +391,11 @@ function ManageCategoriesDialog({ open, onOpenChange }: { open: boolean; onOpenC
                   aria-pressed={c.excludeFromProfit}
                   onClick={() => update.mutate({ id: c.id, excludeFromProfit: !c.excludeFromProfit })}
                   className={cn(
-                    "whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors duration-200 motion-reduce:transition-none",
+                    "whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold transition-colors duration-200 motion-reduce:transition-none",
                     c.excludeFromProfit ? "bg-amber-100 text-amber-800" : "bg-background text-muted-foreground",
                   )}
                 >
-                  {c.excludeFromProfit ? "hors bénéfice" : "bénéfice"}
+                  {c.excludeFromProfit ? "pas compté" : "bénéfice"}
                 </button>
                 <div className="flex">
                   <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Monter" disabled={!i} onClick={() => swap(i, i - 1)}>
@@ -441,10 +440,8 @@ function ManageCategoriesDialog({ open, onOpenChange }: { open: boolean; onOpenC
 
 export function FinanceExpensesTab({
   monthKey,
-  onMonthChange,
 }: {
   monthKey: string;
-  onMonthChange: (key: string) => void;
 }) {
   const queryClient = useQueryClient();
   const year = Number(monthKey.slice(0, 4));
@@ -499,16 +496,14 @@ export function FinanceExpensesTab({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center rounded-full border bg-card p-1">
-          <Button size="icon" variant="ghost" className="h-9 w-9 rounded-full" aria-label="Mois précédent" onClick={() => onMonthChange(shiftMonth(monthKey, -1))}>
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="min-w-32 text-center font-bold capitalize">{monthName(monthKey)}</span>
-          <Button size="icon" variant="ghost" className="h-9 w-9 rounded-full" aria-label="Mois suivant" onClick={() => onMonthChange(shiftMonth(monthKey, 1))}>
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-        <div className="flex-1" />
+        {data ? (
+          <p className="min-w-0 flex-[1_1_240px] text-[17px] leading-snug sm:text-lg">
+            <b className="tabular-nums">{money(data.totals.spent)}</b> dépensés{isCurrentMonth ? " ce mois" : ` en ${monthName(monthKey)}`}.{" "}
+            {data.totals.chargesRemaining > 0 ? <>Il reste <b className="tabular-nums">{money(data.totals.chargesRemaining)}</b> à payer.</> : data.recurring.length ? "Toutes les charges sont payées." : ""}
+          </p>
+        ) : (
+          <div className="flex-1" />
+        )}
         <Button
           size="lg"
           className="h-12 w-full gap-2 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 px-7 text-base font-extrabold text-white shadow-lg shadow-indigo-500/30 transition-transform duration-150 hover:from-indigo-600 hover:to-violet-700 active:scale-[0.97] motion-reduce:transition-none sm:w-auto"
@@ -527,7 +522,7 @@ export function FinanceExpensesTab({
             <Card className="col-span-2 shadow-none lg:col-span-1">
               <CardContent className="space-y-1 p-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                  Dépensé ce mois
+                  Payé avec
                   <InfoButton title="Dépensé ce mois">
                     <p>Ce qui compte dans le bénéfice du mois : les dépenses <b>pour</b> ce mois, même payées avant ou après. Perso n&apos;est pas compté.</p>
                     <InfoCalc>
@@ -536,7 +531,6 @@ export function FinanceExpensesTab({
                     <p>Payé ce mois pour un autre mois : {dt(data.totals.paidForOtherMonths ?? 0)} (pas compté ici).</p>
                   </InfoButton>
                 </div>
-                <div className="text-3xl font-extrabold tabular-nums">{dt(data.totals.spent)}</div>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {(Object.keys(EXPENSE_SOURCE_LABEL) as ExpenseSource[]).map((s) => (
                     <span key={s} className="rounded-full bg-muted px-2.5 py-1 text-xs tabular-nums text-muted-foreground">
@@ -565,7 +559,7 @@ export function FinanceExpensesTab({
               <CardContent className="space-y-1 p-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
                   Perso
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">hors bénéfice</span>
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">pas compté</span>
                 </div>
                 <div className="text-3xl font-extrabold tabular-nums text-muted-foreground">{dt(data.totals.personal ?? 0)}</div>
               </CardContent>
@@ -608,7 +602,7 @@ export function FinanceExpensesTab({
                     />
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {count}×{c.excludeFromProfit ? " · hors bénéfice" : ""}
+                    {count}×{c.excludeFromProfit ? " · pas compté" : ""}
                   </span>
                 </button>
               ))}
@@ -628,7 +622,7 @@ export function FinanceExpensesTab({
                     À classer
                   </span>
                   <span className="text-lg font-extrabold tabular-nums text-amber-700 dark:text-amber-400">{todo.length}</span>
-                  <span className="text-xs text-muted-foreground">{dt(todo.reduce((a, r) => a + r.amount, 0))} · 1 tap chacune</span>
+                  <span className="text-xs text-muted-foreground">{dt(todo.reduce((a, r) => a + r.amount, 0))} · un geste chacune</span>
                 </button>
               ) : null}
             </div>
@@ -677,7 +671,7 @@ export function FinanceExpensesTab({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold">{c.name}</span>
-                            <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", ui.className)}>
+                            <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", ui.className)}>
                               {c.status === "late" ? <AlertTriangle className="mr-1 inline h-3 w-3" /> : null}
                               {ui.label(c)}
                             </span>
@@ -732,7 +726,7 @@ export function FinanceExpensesTab({
                   })}
                   {data.oneOff.length ? (
                     <div className="pt-2">
-                      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Ponctuelles ce mois</div>
+                      <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ponctuelles ce mois</div>
                       {data.oneOff.map((r) => (
                         <div key={r.id} className="flex items-center gap-3 border-b px-1 py-2 text-sm last:border-0">
                           <CalendarClock className="h-4 w-4 text-muted-foreground" />

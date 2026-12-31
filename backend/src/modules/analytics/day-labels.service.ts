@@ -87,8 +87,9 @@ export class DayLabelsService {
     }
 
     const own = target && labelOf(target.f);
-    // A name the owner typed is kept when only the kind of label changes
-    const title = text ?? (target && own && target.f.title !== own.label ? target.f.title : def.label);
+    // A name the owner typed is kept when only the kind of label changes; sent empty with an edit, it goes
+    const cleared = editing && body.text !== undefined;
+    const title = text ?? (!cleared && target && own && target.f.title !== own.label ? target.f.title : def.label);
     const from = target && target.start < day ? target.start : day;
     let to = end;
     if (target && !until) to = target.end > day ? target.end : day;

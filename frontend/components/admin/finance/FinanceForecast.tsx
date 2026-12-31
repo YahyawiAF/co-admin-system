@@ -15,7 +15,6 @@ import { analyticsApi } from "@/lib/api/resources";
 import { CATEGORY_CORNER, DIRECTOR_KEY, directorApi, metricWatch, type DirectorPriorityInput } from "@/lib/api/director";
 import { FixedForecastCard } from "./FixedForecastCard";
 import type {
-  AbonnementMonth,
   AdviceMetric,
   AdvisorCategory,
   InitiativeChannel,
@@ -33,14 +32,25 @@ const dayLabel = (key: string) => format(new Date(`${key}T12:00:00`), "d MMM", {
 // Forecast block
 // ---------------------------------------------------------------------------
 
-export function ForecastBlock({ year, month }: { year: number; month: number; facilityId?: string; abonnements?: AbonnementMonth | null }) {
-  const { data: f, isLoading } = useQuery({
+export function ForecastBlock({ year, month }: { year: number; month: number }) {
+  const { data: f, isError, error, refetch } = useQuery({
     queryKey: ["performance", "forecast", year, month],
     queryFn: () => analyticsApi.performanceForecast(year, month),
   });
-  if (isLoading || !f) return <Skeleton className="h-[640px] rounded-xl" />;
-  // The owner keeps only the fixed prévu here: charges/profit live on Vue d'ensemble, the method behind ⓘ
-  return <FixedForecastCard f={f} year={year} month={month} />;
+  if (isError && !f) {
+    return (
+      <Card className="shadow-none">
+        <CardContent className="space-y-3 p-6 text-center">
+          <p className="text-destructive">Impossible de charger la prévision : {(error as Error).message}</p>
+          <Button variant="outline" onClick={() => void refetch()}>Réessayer</Button>
+        </CardContent>
+      </Card>
+    );
+  }
+  if (!f) return <Skeleton className="h-[640px] rounded-xl" />;
+  // The 1st of a month to come has made nothing yet: not a réel of 0 DT
+  const shown = f.period.isFuture ? { ...f, days: f.days.map((d) => ({ ...d, actual: null, visits: null })) } : f;
+  return <FixedForecastCard key={`${year}-${month}`} f={shown} year={year} month={month} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -186,7 +196,7 @@ export function LeverMapCard() {
           <div>
             <CardTitle className="text-base">Ce que le directeur vérifie</CardTitle>
             <p className="text-sm text-muted-foreground">
-              Les 4 façons de faire grandir l&apos;espace. Pour chaque levier : ce que disent tes chiffres, et s&apos;il y a une action en cours.
+              Les 4 façons de faire grandir l&apos;espace. Pour chacune : ce que disent vos chiffres, et s&apos;il y a une action en cours.
             </p>
           </div>
           <div className="inline-flex rounded-lg bg-muted p-1 text-sm" role="group" aria-label="Filtre des leviers">
@@ -222,7 +232,7 @@ export function LeverMapCard() {
                   >
                     <div className="flex items-start justify-between gap-2 text-sm font-medium">
                       <span>{l.title}</span>
-                      <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold", STATUS_UI[l.status].className)}>
+                      <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold", STATUS_UI[l.status].className)}>
                         {STATUS_UI[l.status].label}
                       </span>
                     </div>
@@ -249,7 +259,7 @@ export function LeverMapCard() {
             <Lightbulb className="h-4 w-4 text-violet-600" /> Idées manquantes
           </CardTitle>
           <p className="text-sm text-muted-foreground">
-            Un levier que tes chiffres poussent, sans action en cours. Classées par gain estimé par mois.
+            Ce que vos chiffres conseillent et que personne ne fait encore. Le plus gros gain estimé d&apos;abord.
           </p>
         </CardHeader>
         <CardContent>
@@ -264,7 +274,7 @@ export function LeverMapCard() {
                     className="grid content-start gap-2.5 rounded-xl border p-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-300 motion-safe:fill-mode-both"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-700 dark:bg-violet-900/60 dark:text-violet-200">
+                      <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:bg-violet-900/60 dark:text-violet-200">
                         {data.groups.find((g) => g.group === idea.group)?.label}
                       </span>
                       {idea.gain > 0 ? <span className="text-sm font-bold text-emerald-600">≈ +{fmt(idea.gain)} DT/mois</span> : null}
@@ -306,7 +316,7 @@ export function LeverMapCard() {
               <li><b className="text-foreground">4. Expliquer les hausses</b> : une hausse sans action → il te demande ce que tu as fait, puis le mesure.</li>
             </ol>
             <p className="mt-2 text-xs text-muted-foreground">
-              Les mêmes chiffres partent au <Link href="/directeur" className="underline">Directeur</Link> à chaque « Exporter pour Claude ».
+              Les mêmes chiffres partent au <Link href="/directeur" className="-my-3 inline-block py-3 underline">Directeur</Link> à chaque « Exporter pour Claude ».
               Une idée ajoutée ici devient une de ses priorités, avec son chiffre suivi.
             </p>
           </details>
