@@ -2555,6 +2555,26 @@ export interface ForecastAccuracy {
     periods: Array<{ label: string; assumedFactor: number | null; measuredFactor: number | null }>;
   }>;
 }
+/** « Prévu contre réel » of the finished months */
+export interface ForecastScores {
+  months: Array<{
+    year: number;
+    month: number;
+    label: string;
+    expected: number;
+    actual: number;
+    diff: number;
+    diffPct: number | null;
+    lines: Array<{ key: "passes" | "cafe" | "abos" | "events"; label: string; expected: number; actual: number; diff: number }>;
+  }>;
+  summary: {
+    months: number;
+    missPct: number | null;
+    above: number;
+    below: number;
+    weakest: { key: "passes" | "cafe" | "abos" | "events"; label: string } | null;
+  };
+}
 export interface PerformanceChange {
   metric: "newVisitors" | "visits";
   direction: "up" | "down";

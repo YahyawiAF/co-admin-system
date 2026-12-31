@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { cn } from "@/lib/utils";
 import { analyticsApi } from "@/lib/api/resources";
 import type { DayLabel, ForecastDay, MonthForecast } from "@/lib/types";
+import { ForecastScores } from "./ForecastScores";
 import { ForecastDayPanel } from "./ForecastDayPanel";
 import { ForecastInfo } from "./FinanceSummary";
 import { InfoButton } from "./InfoModal";
@@ -81,6 +82,9 @@ export function FixedForecastCard({ f, year, month }: { f: MonthForecast; year: 
 
       <Fold title="D’où vient le prévu" hint="chaque morceau du calcul, et l’effet des jours spéciaux">
         <Origin f={f} real={real} />
+      </Fold>
+      <Fold title="Prévu contre réel" hint="le prévu tombe-t-il juste ? Les derniers mois finis">
+        <ForecastScores />
       </Fold>
 
       <ForecastDayPanel f={f} dayKey={picked} toExplain={!!picked && waiting.has(picked)} onClose={() => setPicked(null)} />

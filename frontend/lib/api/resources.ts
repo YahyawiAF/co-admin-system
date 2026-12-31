@@ -129,6 +129,7 @@ import type {
   PerformanceSettings,
   PerformanceOverview,
   ForecastAccuracy,
+  ForecastScores,
   MonthForecast,
   UnusualDays,
   SchoolYear,
@@ -716,6 +717,9 @@ export const analyticsApi = {
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+  performanceForecastScores() {
+    return http.get<ForecastScores>("/analytics/performance/forecast/scores");
   },
   performanceForecastAccuracy(facilityId?: string) {
     const q = facilityId ? `?facilityId=${encodeURIComponent(facilityId)}` : "";

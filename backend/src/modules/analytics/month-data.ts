@@ -225,7 +225,12 @@ function renewalStats(ended: AboRow[], members: Map<string, AboRow[]>) {
  * new subscribers at the pace of the 4 weeks before. The rate is last month's;
  * with few abonnements it takes the lower of last month and all history.
  */
-export function subscriptionsOutlook(abos: AboRow[], monthStart: Date) {
+export function subscriptionsOutlook(all: AboRow[], monthStart: Date) {
+  // Only what was known on the 1st. A week sold on the 5th that ends on the 12th must not
+  // raise the prévu, and one stopped or renewed since was still running / not renewed then.
+  const abos = all
+    .filter((a) => a.registredDate < monthStart)
+    .map((a) => (a.terminatedAt && a.terminatedAt >= monthStart ? { ...a, terminatedAt: null } : a));
   const monthEnd = endOfMonth(monthStart);
   const prevStart = startOfMonth(subMonths(monthStart, 1));
   const prevEnd = endOfMonth(prevStart);

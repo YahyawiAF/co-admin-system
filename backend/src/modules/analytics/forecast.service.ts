@@ -24,6 +24,7 @@ import {
   abonnementMonth,
   type MonthForecastResult,
 } from './month-data';
+import { scoreMonth, summarize } from './forecast-score';
 import { buildForecastExport } from './forecast-export';
 import { PerformanceService } from './performance.service';
 import { NewcomersService } from './newcomers.service';
@@ -235,6 +236,36 @@ export class ForecastService {
       });
     }
     return { months: out };
+  }
+
+  /**
+   * « Prévu contre réel » of the last finished months. The prévu only uses the days before
+   * the 1st, so it is computed again with today's method: the same number as the page of that month
+   * (`accuracy` keeps the predictions stored at the time, made with the method of the time).
+   */
+  async scores(facilityId?: string, months = 6, now = new Date()) {
+    const s = await this.performance.settings(facilityId);
+    const out = [];
+    // One after the other: each month reads a year of days
+    for (let i = 1; i <= months; i++) {
+      const start = startOfMonth(subMonths(now, i));
+      const year = start.getFullYear();
+      const month = start.getMonth() + 1;
+      const f = await computeMonthForecast(this.prisma, s.facilityId, year, month, now);
+      // Less than two weeks of days before it: there was nothing to make a prévu from
+      if (f.period.base.days < 14 || !(f.expected.variable > 0)) break;
+      const t = totalsOf(await this.dayFacts(start, endOfMonth(start)));
+      out.push(
+        scoreMonth({ year, month, label: f.period.label }, [
+          { key: 'passes', label: 'Passes', expected: f.expected.visits, actual: t.revenueVisits },
+          { key: 'cafe', label: 'Café et produits', expected: f.expected.products, actual: t.products },
+          { key: 'abos', label: 'Abonnements', expected: f.expected.subscriptions, actual: t.subscriptions },
+          // Event places are in the prévu as they are sold: the same number on both sides
+          ...(f.events.projected || f.events.paid ? [{ key: 'events' as const, label: 'Événements', expected: f.events.projected, actual: f.events.paid }] : []),
+        ]),
+      );
+    }
+    return { months: out, summary: summarize(out) };
   }
 
   // ---------- unexplained changes ----------

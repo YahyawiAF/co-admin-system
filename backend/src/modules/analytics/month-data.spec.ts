@@ -55,4 +55,28 @@ describe('subscriptionsOutlook', () => {
     expect(s.renewalRateSource).toBe('CAREFUL');
     expect(s.renewalRatePct).toBe(s.historyRatePct);
   });
+
+  it('is fixed on the 1st: abonnements sold, renewed or stopped during the month do not move it', () => {
+    const start = new Date(2026, 10, 1);
+    const known: AboRow[] = [];
+    for (const m of ['a', 'b', 'c', 'd']) known.push(abo(m, '2026-09-20', '2026-10-05', 'week', 45), abo(m, '2026-10-06', '2026-10-12', 'week', 45));
+    known.push(abo('e', '2026-10-15', '2026-11-14'), abo('g', '2026-10-28', '2026-11-27'));
+    const byDate = (rows: AboRow[]) => [...rows].sort((x, y) => x.registredDate.getTime() - y.registredDate.getTime());
+    const first = subscriptionsOutlook(byDate(known), start);
+    expect(first).toMatchObject({ endingCount: 2, endingValue: 300 });
+
+    const later = known.map((a) => (a.memberID === 'g' ? { ...a, terminatedAt: new Date('2026-11-10T10:00:00') } : a));
+    later.push(
+      abo('new1', '2026-11-01', '2026-11-07', 'week', 45),
+      abo('new2', '2026-11-08', '2026-11-14', 'week', 45),
+      abo('e', '2026-11-15', '2026-12-14'),
+      abo('a', '2026-11-02', '2026-11-08', 'week', 45),
+    );
+    expect(subscriptionsOutlook(byDate(later), start)).toEqual(first);
+  });
+
+  it('still leaves out an abonnement stopped before the month', () => {
+    const rows = [abo('x', '2026-10-15', '2026-11-14', 'month', 150, { terminatedAt: new Date('2026-10-20T10:00:00') })];
+    expect(subscriptionsOutlook(rows, new Date(2026, 10, 1)).endingCount).toBe(0);
+  });
 });
