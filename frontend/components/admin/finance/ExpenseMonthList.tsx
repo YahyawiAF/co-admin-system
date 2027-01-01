@@ -140,7 +140,7 @@ export function ExpenseMonthList({
           <div className="truncate font-semibold">{r.label}</div>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             {view === "list" ? <span className="tabular-nums">{format(new Date(r.date ?? r.createdAt), "dd/MM")}</span> : null}
-            <span>{EXPENSE_SOURCE_LABEL[r.source]}</span>
+            <span>{[EXPENSE_SOURCE_LABEL[r.source], r.createdBy?.fullname].filter(Boolean).join(" · ")}</span>
             <CategoryMenu row={r} cats={cats} />
             {r.group === "fixe" ? <span className={cn(pill, "bg-muted text-muted-foreground")}>charge</span> : null}
             {r.afterCount ? <span className={cn(pill, "bg-orange-100 text-orange-800")}>déclarée après coup</span> : null}

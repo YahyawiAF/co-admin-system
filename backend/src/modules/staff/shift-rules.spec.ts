@@ -1,5 +1,5 @@
 import { authorize, normalizePermissions } from './permissions';
-import { autoEndAt, dayOpen, shiftMinutes, shiftPay, tunisDbDay, tunisWeekMonthStart } from './shift-rules';
+import { autoEndAt, dayOpen, shiftMinutes, shiftPay, tunisDbDay, tunisWeekMonthStart, withinRest } from './shift-rules';
 
 /** A Tunis wall-clock time (UTC+1), whatever the machine's time zone. */
 const tn = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(Date.UTC(y, mo, d, h - 1, mi));
@@ -57,4 +57,15 @@ it('any staff may send the space address, but not change the Wi-Fi mode', () => 
   const none = normalizePermissions({});
   expect(authorize(none, 'POST', '/organizations/space-wifi/beat').allowed).toBe(true);
   expect(authorize(none, 'PATCH', '/organizations/space-wifi').allowed).toBe(false);
+});
+
+describe('withinRest', () => {
+  const ended = new Date('2027-01-01T18:20:00Z'); // 19:20 in Tunis
+  it('a tab left open does not start a shift at midnight', () => {
+    expect(withinRest(ended, new Date('2027-01-01T23:20:00Z'))).toBe(true);
+  });
+  it('the next morning starts normally, even after an end at 1:00', () => {
+    expect(withinRest(ended, new Date('2027-01-02T06:30:00Z'))).toBe(false);
+    expect(withinRest(new Date('2027-01-02T00:00:00Z'), new Date('2027-01-02T06:30:00Z'))).toBe(false);
+  });
 });

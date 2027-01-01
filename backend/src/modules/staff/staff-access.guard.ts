@@ -114,6 +114,11 @@ export class StaffAccessGuard implements CanActivate {
           select: { organizationId: true, permissions: true, workDays: true, freeStart: true },
           orderBy: { createdAt: 'asc' },
         },
+        // A shift can pass midnight: the worker must still be able to count and finish
+        staffShifts: {
+          where: { endedAt: null, startedAt: { gte: new Date(Date.now() - 24 * 3_600_000) } },
+          select: { organizationId: true },
+        },
         staffDayAccess: { where: { day: tunisDbDay() }, select: { organizationId: true, open: true } },
       },
     });
@@ -129,7 +134,7 @@ export class StaffAccessGuard implements CanActivate {
           m.workDays,
           user.staffDayAccess.find((d) => d.organizationId === m.organizationId)?.open,
           now,
-          m.freeStart,
+          m.freeStart || user.staffShifts.some((s) => s.organizationId === m.organizationId),
         ),
       })),
     };

@@ -59,7 +59,7 @@ export function StaffStartReview() {
     <div
       key={s.id}
       role="status"
-      className="staff-row-in fixed inset-x-3 bottom-[calc(118px+env(safe-area-inset-bottom))] z-40 rounded-3xl border bg-card p-4 shadow-xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-80"
+      className="staff-row-in pointer-events-auto rounded-3xl border bg-card p-4 shadow-xl"
     >
       <p className="font-bold">👋 {s.fullname || "Employé"} a commencé</p>
       <p className="text-sm text-muted-foreground">

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'database/prisma.service';
 import { Prisma } from '@prisma/client';
 import { addDays, startOfDay } from 'date-fns';
+import { RequestContext } from 'common/request-context';
 
 export type SeatStayDto = {
   seatId: string;
@@ -49,6 +50,10 @@ export class OpsEventsService {
   async list(params: { from?: string; to?: string; type?: string }) {
     const where: Prisma.OpsEventWhereInput = {};
     if (params.type) where.type = params.type;
+    // A day closing carries the expected amount: workers count the drawer without knowing it
+    if (RequestContext.get()?.isStaff) {
+      where.NOT = [{ type: { startsWith: 'caisse.' } }, { type: { startsWith: 'coffre.' } }];
+    }
     if (params.from || params.to) {
       where.occurredAt = {};
       if (params.from) where.occurredAt.gte = new Date(params.from);

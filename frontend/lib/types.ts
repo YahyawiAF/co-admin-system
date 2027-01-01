@@ -642,6 +642,8 @@ export interface DayFinanceSummary {
     kind: "MENSUEL" | "JOURNALIER";
     source: "CAISSE" | "COFFRE" | "AUTRE";
     Summary?: string | null;
+    /** Worker who added it during their shift */
+    createdBy?: { fullname: string | null } | null;
     createdAt: string;
   }>;
   dailyProducts?: Array<{

@@ -8,7 +8,8 @@ import { ListPager } from "@/components/ui/list-pager";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { staffShiftsApi, type StaffShiftBoardRow } from "@/lib/api/resources";
 import { CaisseHistory, CaisseTill } from "@/components/admin/CaisseHandover";
-import { formatHm } from "@/components/admin/StaffShiftClock";
+import { CountsToAnswer } from "@/components/admin/CaisseCountReview";
+import { formatHm } from "@/components/admin/StaffCaisse";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -98,6 +99,7 @@ export function StaffShifts() {
 
       {tab === "today" ? (
         <>
+        <CountsToAnswer />
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {staff.map((r, i) => (
             <TodayCard

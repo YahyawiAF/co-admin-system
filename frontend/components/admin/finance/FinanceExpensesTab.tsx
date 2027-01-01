@@ -733,7 +733,7 @@ export function FinanceExpensesTab({
                           <div className="min-w-0 flex-1">
                             <div className="truncate font-medium">{r.label}</div>
                             <div className="text-xs text-muted-foreground">
-                              {r.date ? dayLabel(format(new Date(r.date), "yyyy-MM-dd")) : ""} · {EXPENSE_SOURCE_LABEL[r.source]}
+                              {r.date ? dayLabel(format(new Date(r.date), "yyyy-MM-dd")) : ""} · {EXPENSE_SOURCE_LABEL[r.source]}{r.createdBy?.fullname ? ` · ${r.createdBy.fullname}` : ""}
                             </div>
                           </div>
                           <span className="font-medium tabular-nums text-rose-600">−{dt(r.amount, 2)}</span>
