@@ -46,6 +46,7 @@ import {
 } from "@/components/admin/VisitTarifSpacePickers";
 import { CheckInOccupancyStep } from "@/components/admin/CheckInOccupancyStep";
 import { Badge } from "@/components/ui/badge";
+import { parseMemberRef } from "@/lib/member-label";
 
 const STEP_TAB =
   "rounded-t-md rounded-b-none border border-b-0 px-4 data-[state=inactive]:bg-muted/50 max-sm:h-11 max-sm:rounded-xl max-sm:border-0 max-sm:px-1 max-sm:text-[13px] max-sm:font-semibold max-sm:transition-[background-color,color,box-shadow] max-sm:duration-200 max-sm:data-[state=inactive]:bg-transparent max-sm:data-[state=active]:bg-indigo-600 max-sm:data-[state=active]:text-white max-sm:data-[state=active]:shadow-md motion-reduce:transition-none";
@@ -85,6 +86,7 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
   const [occupyMode, setOccupyMode] = useState<OccupyMode>("bureau");
   const [seatLabel, setSeatLabel] = useState("");
   const [seatLabels, setSeatLabels] = useState<string[]>([]);
+  const [seatSpaceId, setSeatSpaceId] = useState<string | null>(null);
   const [blockers, setBlockers] = useState<SeatOccupant[]>([]);
 
   const { data: membersRaw } = useQuery({
@@ -108,10 +110,14 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
   const filteredMembers = useMemo(() => {
     if (!search || search.length < 2) return members.slice(0, 12);
     const fuse = new Fuse(members, {
-      keys: ["firstName", "lastName", "phone", "visitorNumber"],
+      keys: ["firstName", "lastName", "phone", "visitorNumber", "ref"],
       threshold: 0.3,
     });
-    return fuse.search(search).map((r) => r.item).slice(0, 12);
+    // The reference said at the desk: that person first
+    const ref = parseMemberRef(search);
+    const owner = ref ? members.find((m) => m.ref === ref) : undefined;
+    const found = fuse.search(search).map((r) => r.item);
+    return (owner ? [owner, ...found.filter((m) => m.id !== owner.id)] : found).slice(0, 12);
   }, [members, search]);
 
   const journeePacks = useMemo(() => {
@@ -251,7 +257,7 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
             eventKey: BOOKING_EVENT_KEY,
             seats: labels,
             memberId,
-            spaceId: occupy.spaceId,
+            spaceId: occupy.spaceId ?? seatSpaceId ?? undefined,
           });
         } else if (occupy.spaceId || occupy.reserveKind || occupy.tableId) {
           await mobileApi.bookSpace({
@@ -522,6 +528,8 @@ export function ReservationPanel({ journalDate, onDone, openRequest = 0 }: Props
                 seatLabels={seatLabels}
                 onSeatLabel={setSeatLabel}
                 onSeatLabels={setSeatLabels}
+                seatSpaceId={seatSpaceId}
+                onSeatSpace={setSeatSpaceId}
                 reserveKind={reserveKind}
                 spaceId={spaceId}
                 tableId={tableId}

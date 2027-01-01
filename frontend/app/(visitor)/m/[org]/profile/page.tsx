@@ -188,6 +188,7 @@ function ProfileInner() {
           firstName: updated.firstName,
           lastName: updated.lastName,
           visitorNumber: updated.visitorNumber,
+          ref: updated.ref,
         },
         undefined,
         slug
@@ -259,7 +260,7 @@ function ProfileInner() {
           name={displayName}
           subtitle={[
             member?.functionality || null,
-            member?.visitorNumber ? `#${member.visitorNumber}` : null,
+            member?.ref || null,
           ]
             .filter(Boolean)
             .join(" · ") || "Ajouter un métier"}

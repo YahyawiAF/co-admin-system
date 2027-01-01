@@ -1,7 +1,8 @@
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import type { Journal } from "@/lib/types";
-import { memberOf, priceOf, visitStatus } from "@/lib/journal-utils";
+import { memberOf, priceOf, visitStatus, visitorLabel } from "@/lib/journal-utils";
+import { personName } from "@/lib/member-label";
 
 export type ExportSeatMap = Map<string, string>; // memberId -> seatId
 
@@ -18,9 +19,7 @@ function rowLine(row: Journal, seats?: ExportSeatMap) {
   const seat =
     m?.id && seats?.get(m.id) ? ` · Place ${seats.get(m.id)}` : "";
   const paid = row.isPayed ? "Payé" : "Non payé";
-  return `${m?.firstName || "Visiteur"}${
-    m?.visitorNumber ? ` #${m.visitorNumber}` : ""
-  } · ${p?.name || "—"} · ${format(new Date(row.registredTime), "HH:mm")}${
+  return `${visitorLabel(row)} · ${p?.name || "—"} · ${format(new Date(row.registredTime), "HH:mm")}${
     row.leaveTime ? `→${format(new Date(row.leaveTime), "HH:mm")}` : ""
   } · ${row.payedAmount} DT · ${paid} · ${statusLabel}${seat}`;
 }
@@ -104,8 +103,8 @@ export function openDayPrintView(
       const seat =
         m?.id && seats?.get(m.id) ? seats.get(m.id)! : "—";
       return `<tr>
-        <td>${m?.visitorNumber ? `#${m.visitorNumber}` : "—"}</td>
-        <td>${escapeHtml(m?.firstName || "Visiteur")}<br/><small>${escapeHtml(
+        <td>${m?.ref || "—"}</td>
+        <td>${escapeHtml(personName(m) || (row.isAnonymous ? row.guestName : null) || "—")}<br/><small>${escapeHtml(
           m?.phone || ""
         )}</small></td>
         <td>${escapeHtml(p?.name || "—")}</td>

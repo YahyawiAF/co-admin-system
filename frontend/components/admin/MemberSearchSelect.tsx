@@ -6,6 +6,7 @@ import { VisitorAvatar } from "@/components/visitor/MobileHeader";
 import { fuzzySearchByName } from "@/lib/fuzzy-search";
 import type { Member } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { RefChip } from "@/components/admin/MemberTag";
 
 const MAX_RESULTS = 50;
 
@@ -51,6 +52,7 @@ export function MemberSearchSelect({
           lastName: m.lastName,
           phone: m.phone,
           visitorNumber: m.visitorNumber,
+          ref: m.ref,
           extra: [m.email, m.functionality],
         }))
       : members;
@@ -138,7 +140,7 @@ export function MemberSearchSelect({
                   setOpen(false);
                 }
               }}
-              placeholder="Nom, prénom, téléphone, n°…"
+              placeholder="Nom, téléphone, réf…"
               className="h-10 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
             {q ? (
@@ -196,11 +198,7 @@ export function MemberSearchSelect({
                         )}
                       >
                         {label(m)}
-                        {m.visitorNumber ? (
-                          <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                            #{m.visitorNumber}
-                          </span>
-                        ) : null}
+                        <RefChip value={m.ref} className="ml-1.5" />
                       </span>
                       {lock ? (
                         <span className="mt-0.5 block text-xs">

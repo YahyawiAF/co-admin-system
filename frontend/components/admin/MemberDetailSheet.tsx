@@ -29,6 +29,8 @@ import { queryKeys } from "@/lib/query-client";
 import type { Member } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { subscriptionExpiryLabel } from "@/lib/subscription-utils";
+import { MemberTag } from "@/components/admin/MemberTag";
+import { memberLabel, personName } from "@/lib/member-label";
 
 function StaffAdminThread({ memberId }: { memberId: string }) {
   const { data: thread = [] } = useQuery({
@@ -275,6 +277,7 @@ export function MemberDetailSheet({ member, open, onOpenChange }: Props) {
           m.lastName,
           m.phone,
           m.visitorNumber != null ? String(m.visitorNumber) : "",
+          m.ref,
         ]
           .filter(Boolean)
           .join(" ")
@@ -289,10 +292,7 @@ export function MemberDetailSheet({ member, open, onOpenChange }: Props) {
     ...data?.member,
     group: member?.group || data?.member?.group,
   };
-  const name =
-    [m?.firstName, m?.lastName].filter(Boolean).join(" ") ||
-    m?.firstName ||
-    "Visiteur";
+  const name = personName(m) || m?.ref || "Visiteur";
   const hasPin = !!(
     m?.hasPin ||
     (data?.member as Member & { pinHash?: string | null })?.pinHash
@@ -323,10 +323,12 @@ export function MemberDetailSheet({ member, open, onOpenChange }: Props) {
             <div className="flex items-center gap-3">
               <VisitorAvatar name={name} src={m.avatarUrl} className="h-16 w-16" />
               <div>
-                <p className="text-lg font-semibold">{name}</p>
+                <div className="text-lg font-semibold">
+                  <MemberTag person={m} memberId={m.id} canName />
+                </div>
                 <p className="text-sm text-muted-foreground">
                   {m.phone || "—"}
-                  {m.visitorNumber ? ` · #${m.visitorNumber}` : ""}
+                  {m.visitorNumber ? ` · ancien n° ${m.visitorNumber}` : ""}
                 </p>
                 <Badge variant="secondary" className="mt-1">
                   {m.plan === "Membership" ? "Abonné" : "Visiteur"}
@@ -458,10 +460,7 @@ export function MemberDetailSheet({ member, open, onOpenChange }: Props) {
                             )}
                           >
                             <span className="font-medium">
-                              {[m.firstName, m.lastName]
-                                .filter(Boolean)
-                                .join(" ") || "Visiteur"}
-                              {m.visitorNumber ? ` #${m.visitorNumber}` : ""}
+                              {memberLabel(m)}
                             </span>
                             <span className="text-xs text-muted-foreground">
                               {m.phone || "—"}

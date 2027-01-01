@@ -1,3 +1,5 @@
+import { parseMemberRef } from "@/lib/member-label";
+
 /** Value encoded in the per-session QR (read by the admin scanner). */
 export function checkInQrPayload(code: string) {
   return `CHECKIN:${code}`;
@@ -23,6 +25,14 @@ export function parseCheckInCode(raw: string): string | null {
   const cleaned = (raw || "").trim().toUpperCase().replace(/[\s-]/g, "");
   const match = cleaned.match(/(?:CHECKIN[:=/])?([A-Z0-9]{6})$/);
   return match ? match[1] : null;
+}
+
+/**
+ * What « Scanner » accepts: « Mon QR », the session QR, a typed 6-character session code,
+ * or a typed 4-character reference. The server tells them apart by their length too.
+ */
+export function parseScan(raw: string): string | null {
+  return parseMemberRef(raw) ?? parseCheckInCode(raw);
 }
 
 /** "ABC123" → "ABC 123" for reading aloud / typing. */

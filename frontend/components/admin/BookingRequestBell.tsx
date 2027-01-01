@@ -20,6 +20,7 @@ import { bookingRequestsApi } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import type { BookingRequest } from "@/lib/types";
+import { memberLabel } from "@/lib/member-label";
 
 export function BookingRequestBell() {
   const queryClient = useQueryClient();
@@ -120,8 +121,7 @@ export function BookingRequestBell() {
           {current ? (
             <div className="space-y-2 text-sm">
               <p className="font-semibold">
-                {current.memberName}
-                {current.visitorNumber ? ` #${current.visitorNumber}` : ""}
+                {memberLabel(current)}
               </p>
               <p>
                 {current.kind === "ROOM" ? "Salle" : "Place"}

@@ -56,6 +56,7 @@ import {
 import { queryKeys } from "@/lib/query-client";
 import type { Member, MemberGroup, Abonnement, NewcomersOverview } from "@/lib/types";
 import { Label } from "@/components/ui/label";
+import { RefChip } from "@/components/admin/MemberTag";
 
 const PROFILE_LABEL: Record<string, string> = { STUDENT: "Étudiant", PUPIL: "Élève", PRO: "Pro" };
 
@@ -572,7 +573,7 @@ export default function MembersPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>#</TableHead>
+                  <TableHead>Réf.</TableHead>
                   <TableHead>Nom</TableHead>
                   <TableHead>Téléphone</TableHead>
                   <TableHead>Plan</TableHead>
@@ -589,7 +590,7 @@ export default function MembersPage() {
                 {members.map((m) => (
                   <TableRow key={m.id}>
                     <TableCell>
-                      {m.visitorNumber ? `#${m.visitorNumber}` : "—"}
+                      <RefChip value={m.ref} />
                     </TableCell>
                     <TableCell className="font-medium">
                       <button

@@ -144,6 +144,8 @@ export interface Member {
   lastName?: string | null;
   phone?: string | null;
   visitorNumber?: number | null;
+  /** Fixed 4-character reference (« 12AF »): a name tag, never a password */
+  ref?: string | null;
   plan?: Subscription | null;
   credits?: number;
   /** Gamification points credited in PWA */
@@ -288,6 +290,8 @@ export interface Journal {
   isAnonymous?: boolean;
   /** App pointage made outside the space Wi-Fi */
   offWifi?: boolean;
+  /** Started from the member's phone */
+  viaApp?: boolean;
   guestName?: string | null;
   groupVisitId?: string | null;
   /** Friends on this one visit: amount owed = people × tarif, counts as 1 visit */
@@ -437,6 +441,8 @@ export interface ProductOrder {
   memberId?: string | null;
   memberName?: string | null;
   visitorNumber?: number | null;
+  /** Fixed 4-character reference (« 12AF »): a name tag, never a password */
+  ref?: string | null;
   phone?: string | null;
   avatarUrl?: string | null;
   forfaitName?: string | null;
@@ -813,6 +819,8 @@ export interface AnalyticsMemberRef {
   firstName?: string | null;
   lastName?: string | null;
   visitorNumber?: number | null;
+  /** Fixed 4-character reference (« 12AF »): a name tag, never a password */
+  ref?: string | null;
   phone?: string | null;
   avatarUrl?: string | null;
   points?: number;
@@ -1333,6 +1341,8 @@ export interface StaffMessage {
   direction?: "TO_MEMBER" | "TO_STAFF";
   memberName?: string | null;
   visitorNumber?: number | null;
+  /** Fixed 4-character reference (« 12AF »): a name tag, never a password */
+  ref?: string | null;
   phone?: string | null;
   avatarUrl?: string | null;
   unread?: boolean;
@@ -1553,6 +1563,7 @@ export interface DebtorItem {
   memberId: string;
   memberName: string;
   visitorNumber: number | null;
+  ref?: string | null;
   seatLabel?: string | null;
   paymentRemindAt?: string | null;
 }
@@ -1562,6 +1573,7 @@ export interface DebtorMember {
   firstName: string;
   lastName?: string | null;
   visitorNumber: number | null;
+  ref?: string | null;
   owedFromVisits: number;
   owedFromAbos: number;
   owedFromLedger: number;
@@ -1574,6 +1586,7 @@ export interface AwayArrival {
   memberId: string | null;
   name: string;
   visitorNumber: number | null;
+  ref?: string | null;
   forfait: string | null;
   seatLabel: string | null;
   spaceName: string | null;
@@ -1612,6 +1625,8 @@ export interface BookingRequest {
   createdAt: string;
   memberName?: string | null;
   visitorNumber?: number | null;
+  /** Fixed 4-character reference (« 12AF »): a name tag, never a password */
+  ref?: string | null;
   phone?: string | null;
   avatarUrl?: string | null;
   /** Day list only: accepted seats already marked as taken on the plan */

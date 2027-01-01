@@ -2454,7 +2454,7 @@ export class MobileService {
 
     try {
       await this.applyVisitSpaceBooking(dto.memberId, price, {
-        spaceId: dto.spaceId,
+        spaceId: dto.spaceId || (dto.seatLabel || dto.seatLabels?.length ? dto.seatSpaceId : undefined),
         reserveKind: dto.reserveKind,
         tableId: dto.tableId,
         seatLabel: dto.seatLabel,
@@ -3506,6 +3506,7 @@ export class MobileService {
       hours: dto.hours,
       tableId: dto.tableId,
       seatLabel: dto.seatLabel || unique[0],
+      seatSpaceId: dto.seatSpaceId,
       seatLabels: dto.seatLabels,
       groupVisitId: dto.groupVisitId,
       bundleIds: dto.bundleIds,
@@ -3732,10 +3733,10 @@ export class MobileService {
         if (dto.bookForMemberId) {
           await this.bookSeatForMember(dto.bookForMemberId, seat, {
             keepExisting: true,
-            spaceId: dto.spaceId,
+            spaceId: dto.spaceId || dto.seatSpaceId,
           });
         } else {
-          await this.bookAnonymousSeat(seat, journal.id, dto.spaceId);
+          await this.bookAnonymousSeat(seat, journal.id, dto.spaceId || dto.seatSpaceId);
         }
       }
     } catch (err) {

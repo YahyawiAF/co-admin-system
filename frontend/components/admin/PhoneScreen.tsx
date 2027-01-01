@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
 /** Phones: a full screen that slides over the page, with a back arrow and an optional fixed footer. */
@@ -11,6 +12,7 @@ export function PhoneScreen({
   title,
   side = "right",
   footer,
+  wide = false,
   children,
 }: {
   open: boolean;
@@ -18,6 +20,8 @@ export function PhoneScreen({
   title: string;
   side?: "left" | "right";
   footer?: ReactNode;
+  /** Used up to 768 px (seat screens), not only on phones under 640 px */
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -26,7 +30,12 @@ export function PhoneScreen({
       <SheetContent
         side={side}
         aria-describedby={undefined}
-        className="flex w-full flex-col gap-0 border-0 bg-background p-0 pt-[env(safe-area-inset-top)] sm:hidden [&>button:last-child]:hidden"
+        className={cn(
+          "flex w-full flex-col gap-0 border-0 bg-background p-0 pt-[env(safe-area-inset-top)] [&>button:last-child]:hidden",
+          wide
+            ? "duration-300 motion-reduce:animate-none data-[state=open]:duration-300 sm:max-w-none md:hidden"
+            : "sm:hidden",
+        )}
       >
         <div className="flex h-[60px] shrink-0 items-center gap-1 pl-1.5 pr-4">
           <SheetClose aria-label="Retour" className="grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors duration-150 active:bg-muted">

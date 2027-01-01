@@ -9,6 +9,8 @@ export type VisitorCache = {
   lastName?: string;
   accessToken?: string;
   visitorNumber?: number | null;
+  /** « 12AF »: shown in the header even offline */
+  ref?: string | null;
   orgSlug?: string;
 };
 
@@ -143,6 +145,7 @@ export function saveVisitorCache(
     firstName?: string | null;
     lastName?: string | null;
     visitorNumber?: number | null;
+    ref?: string | null;
   },
   accessToken?: string,
   org?: string
@@ -154,6 +157,7 @@ export function saveVisitorCache(
     firstName: member.firstName || undefined,
     lastName: member.lastName || undefined,
     visitorNumber: member.visitorNumber,
+    ref: member.ref,
     accessToken,
     orgSlug: slug,
   };
@@ -199,6 +203,7 @@ export type PendingRegister = {
     firstName?: string | null;
     lastName?: string | null;
     visitorNumber?: number | null;
+    ref?: string | null;
   };
   accessToken?: string;
   firstName: string;

@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAdminOrg } from "@/lib/admin-org-context";
 import { VisitorAvatar } from "@/components/visitor/MobileHeader";
 import { mobileApi } from "@/lib/api/resources";
+import { memberLabel } from "@/lib/member-label";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import type { StaffMessage } from "@/lib/types";
 import { useOpenRequest } from "@/lib/use-open-request";
@@ -99,7 +100,7 @@ export function StaffInboxBell({ openRequest = 0 }: { openRequest?: number }) {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const name = (m: StaffMessage) => m.memberName || "Visiteur";
+  const name = (m: StaffMessage) => memberLabel(m);
 
   const openInbox = () => {
     // Computer: first conversation open beside the list. Phone: the list first.
@@ -239,7 +240,6 @@ export function StaffInboxBell({ openRequest = 0 }: { openRequest?: number }) {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold">
                         {name(active)}
-                        {active.visitorNumber ? ` · #${active.visitorNumber}` : ""}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">{active.phone || "Sans téléphone"}</p>
                     </div>

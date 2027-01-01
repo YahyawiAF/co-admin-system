@@ -249,6 +249,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         qc.invalidateQueries({ queryKey: ["journal"] });
         debouncedInvalidate(qc, [["mobile-history"], ["mobile-subscriptions"]]);
       }
+      // Someone came in from their phone: show them now, not at the next refresh (only staff screens hold these lists)
+      if (/session|checkin|arrived/.test(type)) debouncedInvalidate(qc, [["journal"]]);
+      if (type === "scan_code") debouncedInvalidate(qc, [["scan-codes"], ["journal"]]);
       if (type.startsWith("product_order")) {
         debouncedInvalidate(qc, [
           ["daily-products"],

@@ -1,4 +1,5 @@
 import Fuse, { type IFuseOptions } from "fuse.js";
+import { parseMemberRef } from "@/lib/member-label";
 
 /** Strip accents / case so "Béatrice" ≈ "beatrice", "Mohamed" ≈ "mohammed" typos still fuzzy-match. */
 export function normalizeSearchText(value: string): string {
@@ -28,6 +29,7 @@ type NameParts = {
   guestName?: string | null;
   phone?: string | null;
   visitorNumber?: number | string | null;
+  ref?: string | null;
   extra?: (string | null | undefined)[];
 };
 
@@ -42,6 +44,7 @@ export function personSearchBlob(p: NameParts): string {
       p.visitorNumber != null && p.visitorNumber !== ""
         ? String(p.visitorNumber)
         : "",
+      p.ref,
       ...(p.extra || []),
     ]
       .filter(Boolean)
@@ -82,5 +85,9 @@ export function fuzzySearchByName<T>(
     ],
   });
 
-  return fuse.search(q).map((r) => r.item.item);
+  const found = fuse.search(q).map((r) => r.item.item);
+  // « 12AF » typed in full: that person first, whatever the names look like
+  const ref = parseMemberRef(query);
+  const owner = ref ? items.find((i) => getParts(i).ref === ref) : undefined;
+  return owner ? [owner, ...found.filter((i) => i !== owner)] : found;
 }

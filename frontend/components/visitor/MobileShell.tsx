@@ -22,6 +22,7 @@ import { HouseRulesProvider } from "@/components/visitor/HouseRules";
 import { AppGuideProvider, useAppGuide } from "@/components/visitor/AppGuide";
 import { LevelUpWatcher } from "@/components/visitor/LevelUp";
 import { useModalGate } from "@/lib/modal-gate";
+import { ScanNoteToast } from "@/components/visitor/MemberRef";
 import { OfflineBanner } from "@/components/visitor/OfflineBanner";
 import { CheckinBar } from "@/components/visitor/StartSessionCard";
 
@@ -136,6 +137,7 @@ function MobileShellInner({ children }: { children: ReactNode }) {
         <div className="px-3 pb-3 pt-1.5">
           <MobileHeader />
           <OfflineBanner />
+          <ScanNoteToast />
           {onboarded ? <VisitorAlerts promptNotify={rest === "" || rest === "/"} /> : null}
           {children}
           {onboarded ? (

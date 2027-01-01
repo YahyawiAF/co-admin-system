@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { realName } from '../member/member-name';
 import { PrismaService } from 'database/prisma.service';
 import { Prisma } from '@prisma/client';
 import { addDays, startOfDay } from 'date-fns';
@@ -83,17 +84,15 @@ export class OpsEventsService {
           select: {
             id: true,
             firstName: true,
-            visitorNumber: true,
+            ref: true,
           },
         })
       : [];
     const nameById = new Map(
-      members.map((m) => [
-        m.id,
-        m.visitorNumber
-          ? `${m.firstName || 'Visiteur'} #${m.visitorNumber}`
-          : m.firstName || 'Visiteur',
-      ]),
+      members.map((m) => {
+        const name = realName(m.firstName);
+        return [m.id, name ? `${name} · ${m.ref}` : m.ref];
+      }),
     );
 
     type Open = {

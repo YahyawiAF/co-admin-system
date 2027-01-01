@@ -12,6 +12,7 @@ import { mobileApi } from "@/lib/api/resources";
 import type { ProductOrder } from "@/lib/types";
 import { queryKeys } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
+import { memberLabel } from "@/lib/member-label";
 
 function OrderCard({
   order,
@@ -40,8 +41,7 @@ function OrderCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="font-semibold">
-            {order.memberName || "Visiteur"}
-            {order.visitorNumber ? ` #${order.visitorNumber}` : ""}
+            {memberLabel(order)}
           </p>
           <p className="text-sm text-muted-foreground">
             {order.quantity}× {order.productName} · {order.amount.toFixed(2)} DT

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Bell, ChevronLeft, LogIn, MessageCircle, ScrollText } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, ChevronLeft, LogIn, MessageCircle, QrCode, RefreshCw, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -24,6 +24,8 @@ import {
   readLocalCache,
   writeLocalCache,
 } from "@/lib/visitor-local-cache";
+import { MemberQrSheet } from "@/components/visitor/MemberQrSheet";
+import { MyRefChip } from "@/components/visitor/MemberRef";
 import { VisitorLoginDialog } from "@/components/visitor/VisitorLoginDialog";
 import { RefreshButton } from "@/components/RefreshButton";
 import { useHouseRules } from "@/components/visitor/HouseRules";
@@ -62,6 +64,8 @@ export function MobileHeader() {
   const { org, slug, href } = useOrg();
   const { memberId, onboarded, ready } = useVisitorSession();
   const [loginOpen, setLoginOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const queryClient = useQueryClient();
   const { showRules, hasRules } = useHouseRules();
   const base = `/m/${slug}`;
   const suffix =
@@ -172,7 +176,11 @@ export function MobileHeader() {
             <p className="truncate text-[15px] font-semibold leading-tight">
               {title}
             </p>
-            <p className="truncate text-[11px] text-slate-600">{facilityName}</p>
+            {onboarded ? (
+              <MyRefChip />
+            ) : (
+              <p className="truncate text-xs text-slate-600">{facilityName}</p>
+            )}
           </div>
           {showLogin ? (
             <Button
@@ -185,6 +193,17 @@ export function MobileHeader() {
               Connexion
             </Button>
           ) : null}
+          {onboarded && memberId ? (
+            <button
+              type="button"
+              onClick={() => setQrOpen(true)}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm transition-transform duration-150 active:scale-95 motion-reduce:transition-none"
+              aria-label="Mon QR"
+              title="Mon QR"
+            >
+              <QrCode className="h-5 w-5" />
+            </button>
+          ) : null}
           {onboarded && hasRules ? (
             <button
               type="button"
@@ -196,7 +215,7 @@ export function MobileHeader() {
               <ScrollText className="h-5 w-5" />
             </button>
           ) : null}
-          <RefreshButton className="h-10 w-10 rounded-full bg-slate-50 text-indigo-600" />
+          {onboarded ? null : <RefreshButton className="h-10 w-10 rounded-full bg-slate-50 text-indigo-600" />}
           {onboarded ? (
             <Button
               variant="ghost"
@@ -250,10 +269,20 @@ export function MobileHeader() {
                   {unread > 1 ? "s" : ""}
                 </DropdownMenuItem>
               ) : null}
+              {onboarded ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem className="min-h-[44px]" onClick={() => void queryClient.invalidateQueries({ refetchType: "active" })}>
+                    <RefreshCw className="mr-2 h-4 w-4 text-indigo-600" />
+                    Actualiser
+                  </DropdownMenuItem>
+                </>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </header>
+      {onboarded && memberId ? <MemberQrSheet open={qrOpen} onOpenChange={setQrOpen} memberId={memberId} /> : null}
       <VisitorLoginDialog open={loginOpen} onOpenChange={setLoginOpen} />
     </>
   );

@@ -87,6 +87,12 @@ export class MobileLoginDto {
 }
 
 export class StartDaySessionDto {
+  /** Space of the chosen seat: the same label can exist in two spaces */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  seatSpaceId?: string;
+
   @ApiProperty()
   @IsString()
   @IsNotEmpty()
@@ -228,6 +234,12 @@ export class FixSessionTariffDto {
 }
 
 export class QuickCheckInDto {
+  /** Space of the chosen seat: the same label can exist in two spaces */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  seatSpaceId?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

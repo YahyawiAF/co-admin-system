@@ -27,7 +27,7 @@ export function restoreVisitor(org: string, timeoutMs = 2500): Promise<string | 
       return null;
     }
     saveVisitorCache(
-      { id: m.id, phone: m.phone, firstName: m.firstName, lastName: m.lastName, visitorNumber: m.visitorNumber },
+      { id: m.id, phone: m.phone, firstName: m.firstName, lastName: m.lastName, visitorNumber: m.visitorNumber, ref: m.ref },
       undefined,
       org
     );

@@ -17,6 +17,9 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { SeatPickerScreen } from "@/components/admin/seats/SeatPickerScreen";
+import type { SlotTaken } from "@/lib/seat-plan";
+import { useIsNarrow } from "@/lib/use-is-phone";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChairMap, type SeatInfo } from "@/components/visitor/reserve/ChairMap";
@@ -27,6 +30,8 @@ import { PhoneScreen } from "@/components/admin/PhoneScreen";
 import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { ABONNE_COLOR, dt, initialsOf, labelsOf, overlaps, seatSpacesOf, spaceOfBooking, tableOfLabel } from "./shared";
+import { RefChip } from "@/components/admin/MemberTag";
+import { memberLabel, personName } from "@/lib/member-label";
 
 type Status = BookingRequest["status"];
 
@@ -148,7 +153,7 @@ export function DemandesView({
                     {initialsOf(r.memberName)}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-base font-extrabold">{r.memberName || "Visiteur"}</span>
+                    <span className="block truncate text-base font-extrabold">{memberLabel(r)}</span>
                     <span className="block text-sm text-muted-foreground">
                       {formatDistanceToNow(new Date(r.createdAt), { locale: fr, addSuffix: true })}
                     </span>
@@ -433,9 +438,9 @@ function RequestDetail({
   }, [others, spaces, space?.id, taken]);
   const queryClient = useQueryClient();
   const saveSeats = useMutation({
-    mutationFn: () => bookingRequestsApi.changeSeats(r.id, draft, space?.id),
-    onSuccess: () => {
-      toast.success(`Place changée : ${draft.join(", ")}`);
+    mutationFn: (to: { labels: string[]; spaceId?: string }) => bookingRequestsApi.changeSeats(r.id, to.labels, to.spaceId),
+    onSuccess: (_r, to) => {
+      toast.success(`Place changée : ${to.labels.join(", ")}`);
       setEditing(false);
       queryClient.invalidateQueries({ queryKey: ["booking-requests"] });
       queryClient.invalidateQueries({ queryKey: ["booking-taken-seats"] });
@@ -456,6 +461,17 @@ function RequestDetail({
     setEditSpaceId(bookedSpace?.id ?? null);
     setEditing(true);
   };
+  const narrow = useIsNarrow();
+  // The server list also holds this reservation's own seats only when someone else has them
+  const slot = useMemo<SlotTaken[]>(
+    () => [
+      ...taken,
+      ...others
+        .filter((o) => o.kind === "SEAT")
+        .flatMap((o) => labelsOf(o).map((label) => ({ spaceId: spaceOfBooking(o, spaces)?.id ?? null, label, by: "booking", name: o.memberName ?? null }))),
+    ],
+    [taken, others, spaces]
+  );
   const conflicts =
     r.kind === "SEAT"
       ? (space?.id === bookedSpace?.id ? labels : []).filter((l) => seatInfo[l]).map((l) => `${l} (${seatInfo[l].title})`)
@@ -465,14 +481,29 @@ function RequestDetail({
 
   return (
     <section className="v-rise rounded-2xl border bg-card p-4 max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
+      {narrow ? (
+        <SeatPickerScreen
+          open={editing}
+          onOpenChange={setEditing}
+          title={personName(r) || r.ref || "Changer la place"}
+          note={`${format(new Date(r.startAt), "EEEE d MMM HH:mm", { locale: fr })} · Place actuelle : ${labels.join(", ")}`}
+          multiple={labels.length > 1}
+          count={labels.length}
+          slot={slot}
+          spaceId={bookedSpace?.id}
+          action={(picked) => `Changer pour ${picked}`}
+          pending={saveSeats.isPending}
+          onConfirm={(seats) => saveSeats.mutate({ labels: seats.map((s) => s.label), spaceId: seats[0].spaceId })}
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-3 max-sm:[&>button]:h-12 max-sm:[&>button]:flex-1 max-sm:[&>button]:rounded-full max-sm:[&>button]:font-bold">
         <span className="flex h-12 w-12 max-sm:hidden items-center justify-center rounded-2xl bg-indigo-600 text-base font-black text-white">
           {initialsOf(r.memberName)}
         </span>
         <div className="min-w-0 flex-1 max-sm:basis-full">
           <p className="flex items-center gap-2 text-lg font-extrabold">
-            <span className="max-sm:hidden">{r.memberName || "Visiteur"}</span>
-            {r.visitorNumber != null ? <span className="text-sm font-bold text-muted-foreground">#{r.visitorNumber}</span> : null}
+            <span className="max-sm:hidden">{personName(r) || "Sans nom"}</span>
+            <RefChip value={r.ref} />
             <StatusPill status={r.status} cancelled={!!r.cancelledAt} />
             <CancelFeeChip r={r} />
           </p>
@@ -637,7 +668,7 @@ function RequestDetail({
               draft.length !== labels.length ||
               (space?.id === bookedSpace?.id && draft.every((l) => labels.includes(l)))
             }
-            onClick={() => saveSeats.mutate()}
+            onClick={() => saveSeats.mutate({ labels: draft, spaceId: space?.id })}
           >
             <Check className="mr-1 h-4 w-4" />
             Enregistrer

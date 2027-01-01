@@ -43,7 +43,7 @@ import {
 } from "@/lib/api/resources";
 import { BreakEvenCard } from "@/components/admin/finance/BreakEvenCard";
 import { queryKeys } from "@/lib/query-client";
-import { isPendingReservation, memberOf } from "@/lib/journal-utils";
+import { isPendingReservation, visitorLabel } from "@/lib/journal-utils";
 import {
   asAbonnementList,
   isPaymentRemindDue,
@@ -51,6 +51,9 @@ import {
   paymentRemindDaysLeft,
 } from "@/lib/subscription-utils";
 import { VisitorQrCard } from "@/components/admin/VisitorQrCard";
+import { ArrivalScan } from "@/components/admin/ArrivalScan";
+import { PresentList } from "@/components/admin/PresentList";
+import { memberLabel } from "@/lib/member-label";
 
 export default function DashboardPage() {
   const today = useMemo(() => new Date(), []);
@@ -207,6 +210,9 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      <ArrivalScan className="sm:max-w-md" />
+      <PresentList rows={rows} />
+
       {finance ? (
         <Card>
           <CardHeader className="pb-2">
@@ -345,10 +351,7 @@ export default function DashboardPage() {
                 className="flex items-center justify-between rounded-lg border border-violet-200 bg-background px-3 py-2 text-sm"
               >
                 <span>
-                  {memberOf(r)?.firstName || "Visiteur"}
-                  {memberOf(r)?.visitorNumber
-                    ? ` #${memberOf(r)?.visitorNumber}`
-                    : ""}
+                  {visitorLabel(r)}
                 </span>
                 <Badge variant="outline" className="border-violet-400">
                   {r.prices?.name || r.price?.name || "Forfait"}
@@ -387,10 +390,7 @@ export default function DashboardPage() {
                   className="flex items-center justify-between rounded-lg border border-orange-200 bg-background px-3 py-2 text-sm"
                 >
                   <span>
-                    {a.members?.firstName || "Client"}
-                    {a.members?.visitorNumber
-                      ? ` #${a.members.visitorNumber}`
-                      : ""}
+                    {memberLabel(a.members)}
                   </span>
                   <Badge
                     variant="outline"
@@ -432,7 +432,7 @@ export default function DashboardPage() {
                   className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
                 >
                   <span>
-                    {a.members?.firstName || a.memberID.slice(0, 8)}
+                    {memberLabel(a.members)}
                   </span>
                   <Badge variant="secondary">
                     {a.leaveDate
@@ -459,7 +459,7 @@ export default function DashboardPage() {
                   className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
                 >
                   <span className="truncate">
-                    {req.member?.firstName || "Visiteur"} · {req.price?.name}
+                    {memberLabel(req.member)} · {req.price?.name}
                   </span>
                   <Badge>{req.type}</Badge>
                 </div>

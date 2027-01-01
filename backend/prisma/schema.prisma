@@ -163,7 +163,7 @@ model ScanCode {
   createdByUserId String?
   seatLabel       String?
   seatSpaceId     String?
-  /// WAITING | USED | CLOSED (expired = WAITING past expiresAt)
+  /// WAITING | USED (expired = WAITING past expiresAt)
   state           String       @default("WAITING")
   memberId        String?
   member          Member?      @relation(fields: [memberId], references: [id], onDelete: SetNull)
