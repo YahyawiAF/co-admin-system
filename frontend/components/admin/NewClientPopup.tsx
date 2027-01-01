@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { MemberDetailSheet } from "@/components/admin/MemberDetailSheet";
 import { membersApi } from "@/lib/api/resources";
+import { useArrivalPopupsHeld } from "@/lib/arrival-screen";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import type { Member } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -38,6 +39,7 @@ export function NewClientPopup() {
   const [detail, setDetail] = useState<Member | null>(null);
   const timers = useRef(new Map<string, number>());
   const [mounted, setMounted] = useState(false);
+  const { held } = useArrivalPopupsHeld();
   useEffect(() => setMounted(true), []);
 
   const dismiss = useCallback((key: string) => {
@@ -161,7 +163,7 @@ export function NewClientPopup() {
 
   return (
     <>
-      {mounted ? createPortal(stack, document.body) : null}
+      {mounted && !held ? createPortal(stack, document.body) : null}
       <MemberDetailSheet
         member={detail}
         open={!!detail}

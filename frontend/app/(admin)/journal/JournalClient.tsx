@@ -268,17 +268,25 @@ export default function JournalClient() {
   const [resaRequest, setResaRequest] = useState(0);
   const [cafeRequest, setCafeRequest] = useState(0);
   const doParam = searchParams.get("do");
+  // The screen opens once the address is clean: opened while the page is still changing,
+  // it loses the focus and fights with the next screen on top (seat picker).
+  const askedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!doParam) return;
-    const q = new URLSearchParams(window.location.search);
-    q.delete("do");
-    router.replace(q.size ? `/journal?${q}` : "/journal", { scroll: false });
-    if (doParam === "arrivee") setCheckInRequest((n) => n + 1);
-    if (doParam === "scanner") setScanKind("scan");
-    if (doParam === "faire-scanner") setScanKind("share");
-    if (doParam === "resa") setResaRequest((n) => n + 1);
-    if (doParam === "cafe") setCafeRequest((n) => n + 1);
-    if (doParam === "depense") setExpensesOpen(true);
+    if (doParam) {
+      askedRef.current = doParam;
+      const q = new URLSearchParams(window.location.search);
+      q.delete("do");
+      router.replace(q.size ? `/journal?${q}` : "/journal", { scroll: false });
+      return;
+    }
+    const asked = askedRef.current;
+    askedRef.current = null;
+    if (asked === "arrivee") setCheckInRequest((n) => n + 1);
+    if (asked === "scanner") setScanKind("scan");
+    if (asked === "faire-scanner") setScanKind("share");
+    if (asked === "resa") setResaRequest((n) => n + 1);
+    if (asked === "cafe") setCafeRequest((n) => n + 1);
+    if (asked === "depense") setExpensesOpen(true);
   }, [doParam, router]);
   const isPhone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches;
   const [search, setSearch] = useState("");
@@ -2186,7 +2194,7 @@ export default function JournalClient() {
             ) : null}
           </button>
         </div>
-        <ArrivalScanButtons glass onOpen={setScanKind} />
+        <ArrivalScanButtons glass onOpen={setScanKind} className="mt-4" />
       </div>
 
       {/* Wide screens: the date and « Accueil » live in the top bar, always visible while scrolling */}

@@ -54,7 +54,7 @@ export function MemberQrSheet({
 }) {
   const { data: status } = useMobileStatus({ intervalMs: open ? 4_000 : undefined });
   const { player } = usePlayer(memberId);
-  const { data: qr, isLoading, isError, refetch } = useQuery({
+  const { data: qr, isLoading, refetch } = useQuery({
     queryKey: ["member-qr", memberId],
     queryFn: async () => {
       const fresh = await mobileApi.memberQr(memberId);
@@ -165,7 +165,7 @@ export function MemberQrSheet({
             </span>
           ) : isLoading || (qr && !qrSrc) ? (
             <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
-          ) : isError || !qr ? (
+          ) : !qr ? (
             <button
               type="button"
               onClick={() => void refetch()}

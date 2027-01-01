@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
 import { AssignSeatDialog } from "@/components/admin/AssignSeatDialog";
 import { AddNameButton, AppMark, RefChip } from "@/components/admin/MemberTag";
-import { bookingApi } from "@/lib/api/resources";
+import { bookingApi, facilityApi } from "@/lib/api/resources";
 import { isActiveVisit, memberOf, visitorLabel } from "@/lib/journal-utils";
 import { personName } from "@/lib/member-label";
 import type { Journal } from "@/lib/types";
@@ -18,8 +18,15 @@ export function PresentList({ rows }: { rows: Journal[] }) {
   const [all, setAll] = useState(false);
   const [seating, setSeating] = useState<Journal | null>(null);
   const { data: bookings = [] } = useQuery({ queryKey: ["bookings"], queryFn: () => bookingApi.list() });
-  const places = new Map<string, string[]>();
-  for (const b of bookings) if (b.isBooked && b.memberId) places.set(b.memberId, [...(places.get(b.memberId) ?? []), b.seatId]);
+  const { data: layout } = useQuery({ queryKey: ["facility-layout"], queryFn: () => facilityApi.layout() });
+  const spaces = layout?.spaces ?? [];
+  const places = new Map<string, { seats: string[]; space: string | null }>();
+  for (const b of bookings) {
+    if (!b.isBooked || !b.memberId) continue;
+    const seats = [...(places.get(b.memberId)?.seats ?? []), b.seatId];
+    // Two spaces can both have a place 1
+    places.set(b.memberId, { seats, space: spaces.length > 1 ? (spaces.find((s) => s.id === b.spaceId)?.name ?? null) : null });
+  }
   const here = rows
     .filter((r) => isActiveVisit(r))
     .sort((a, b) => new Date(b.registredTime).getTime() - new Date(a.registredTime).getTime());
@@ -35,7 +42,7 @@ export function PresentList({ rows }: { rows: Journal[] }) {
           {shown.map((r) => {
             const m = memberOf(r);
             const name = r.memberID ? personName(m) : visitorLabel(r);
-            const seat = r.memberID ? places.get(r.memberID)?.join(", ") : null;
+            const seat = r.memberID ? places.get(r.memberID) : null;
             return (
               <li key={r.id} className="flex min-h-[60px] items-center gap-2 py-1.5 md:border-b">
                 <div className="min-w-0 flex-1">
@@ -55,11 +62,12 @@ export function PresentList({ rows }: { rows: Journal[] }) {
                     type="button"
                     onClick={() => setSeating(r)}
                     className={cn(
-                      "h-11 shrink-0 rounded-full px-4 text-sm font-extrabold transition-transform duration-150 active:scale-95 motion-reduce:transition-none",
+                      "min-h-[46px] shrink-0 rounded-2xl px-4 text-sm font-extrabold leading-tight transition-transform duration-150 active:scale-95 motion-reduce:transition-none",
                       seat ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-100",
                     )}
                   >
-                    {seat ? `Place ${seat}` : "Sans place"}
+                    {seat ? `Place ${seat.seats.join(", ")}` : "Sans place"}
+                    {seat?.space ? <span className="block text-xs font-semibold leading-tight">{seat.space}</span> : null}
                   </button>
                 ) : null}
               </li>

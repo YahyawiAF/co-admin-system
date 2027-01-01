@@ -24,6 +24,20 @@ export function RefChip({ value, className }: { value?: string | null; className
   );
 }
 
+/** « Sami Trabelsi · 12AF », large; the reference never splits from its dot. */
+export function BigName({ person }: { person: PersonLike | null | undefined }) {
+  const name = personName(person);
+  return (
+    <>
+      {name}{" "}
+      <span className="whitespace-nowrap">
+        {name && person?.ref ? "· " : null}
+        {person?.ref ?? (name ? null : "Visiteur")}
+      </span>
+    </>
+  );
+}
+
 /** Small mark: this visit started from the member's phone. */
 export function AppMark({ className }: { className?: string }) {
   return (

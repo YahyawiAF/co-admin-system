@@ -214,6 +214,7 @@ export class ScanCodeService {
     });
     if (!member) throw new NotFoundException('Membre introuvable');
     await this.mobile.startAutoSession(member.id);
+    await this.receivedByHand(member.id, null);
     return this.person(member);
   }
 
@@ -337,9 +338,21 @@ export class ScanCodeService {
         seatProblem: result === 'seat-taken' ? 'TAKEN' : null,
       },
     });
+    await this.receivedByHand(memberId, result === 'linked' ? row : null);
     this.tell(row.id);
     const withSeat = row.seatLabel ? await this.mobile.enrichSessionWithSeat(session) : session;
     return { ...session, ...withSeat, scan: result };
+  }
+
+  /** Reception has this person in front of them: not one more arrival to « receive » later. */
+  private async receivedByHand(memberId: string, place: { seatLabel: string | null; seatSpaceId: string | null } | null) {
+    await this.prisma.visitRequest.updateMany({
+      where: { memberId, autoApproved: true, receptionAckedAt: null, createdAt: { gte: startOfDay(new Date()) } },
+      data: {
+        receptionAckedAt: new Date(),
+        ...(place?.seatLabel ? { seatLabel: place.seatLabel, spaceId: place.seatSpaceId } : {}),
+      },
+    });
   }
 
   private async seat(memberId: string, label: string, spaceId: string | null) {

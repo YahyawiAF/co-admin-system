@@ -161,7 +161,8 @@ export default function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
+          {/* Phones: Finance is in the menu, the check-in in the bar below */}
+          <Button asChild variant="outline" className="max-sm:hidden">
             <Link href="/finance">
               Finance / Caisse
               <ArrowRight className="ml-2 h-4 w-4" />
@@ -201,7 +202,7 @@ export default function DashboardPage() {
               )}
             </DialogContent>
           </Dialog>
-          <Button asChild>
+          <Button asChild className="max-sm:hidden">
             <Link href="/journal">
               Check-in rapide
               <ArrowRight className="ml-2 h-4 w-4" />

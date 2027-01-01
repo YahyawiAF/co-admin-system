@@ -7,7 +7,7 @@ import { Check, Loader2, MapPin, TriangleAlert, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { AbonnementSeatMap } from "@/components/admin/AbonnementSeatMap";
 import { AssignSeatDialog } from "@/components/admin/AssignSeatDialog";
-import { AddNameButton } from "@/components/admin/MemberTag";
+import { AddNameButton, BigName } from "@/components/admin/MemberTag";
 import { ResponsiveScreen } from "@/components/admin/ResponsiveScreen";
 import { SeatField, SeatPickerScreen } from "@/components/admin/seats/SeatPickerScreen";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { memberLabel, personName, shortLabel } from "@/lib/member-label";
 import { scanEntryUrl } from "@/lib/scan-code";
 import { sameSeat, type SeatRef } from "@/lib/seat-plan";
 import type { Journal } from "@/lib/types";
+import { useHoldArrivalPopups } from "@/lib/arrival-screen";
 import { useIsNarrow } from "@/lib/use-is-phone";
 
 const KEY = ["scan-codes"];
@@ -34,6 +35,7 @@ const seatOf = (c: ScanCodeView | null): SeatRef | null =>
 export function ScanShareScreen({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const qc = useQueryClient();
   const narrow = useIsNarrow();
+  useHoldArrivalPopups(open);
   const { organization } = useAdminOrg();
   const [id, setId] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -176,12 +178,12 @@ export function ScanShareScreen({ open, onOpenChange }: { open: boolean; onOpenC
                 <Check className="h-12 w-12" strokeWidth={3} />
               </span>
               <p role="status" className="text-balance text-3xl font-black leading-tight">
-                {memberLabel(done.member)}
+                <BigName person={done.member} />
                 {done.seat ? <span className="block text-emerald-700 dark:text-emerald-300">Place {done.seat.label}</span> : null}
               </p>
               {!done.seat ? (
                 <p className="text-base font-semibold text-muted-foreground">
-                  {done.seatProblem === "TAKEN" ? `Place ${done.seatLabel} déjà prise. Choisis-en une autre.` : "Entré. Sans place."}
+                  {done.seatProblem === "TAKEN" ? `Place ${done.seatLabel} déjà prise. Choisis-en une autre.` : "Sans place"}
                 </p>
               ) : null}
               {done.member && !personName(done.member) ? <AddNameButton memberId={done.member.id} refLabel={done.member.ref} /> : null}
@@ -282,7 +284,7 @@ export function ScanShareScreen({ open, onOpenChange }: { open: boolean; onOpenC
         }}
       />
       <span className="sr-only" aria-live="polite">
-        {done ? `${shortLabel(done.member)} est entré` : ""}
+        {done ? `${shortLabel(done.member)} est là` : ""}
       </span>
     </>
   );

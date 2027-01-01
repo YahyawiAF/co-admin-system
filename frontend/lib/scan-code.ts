@@ -84,13 +84,13 @@ export function scanNoteFor(outcome?: ScanOutcome | null, seatLabel?: string | n
     case "linked":
       return seatLabel ? { good: true, text: `Bienvenue ! Ta place : ${seatLabel}` } : null;
     case "seat-taken":
-      return { good: false, text: "Tu es bien entré. Cette place vient d’être prise : l’accueil t’en donne une autre." };
+      return { good: false, text: "Ton entrée est notée. Cette place vient d’être prise : l’accueil t’en donne une autre." };
     case "used":
-      return { good: false, text: "Tu es bien entré. Ce QR a déjà servi : l’accueil choisit ta place." };
+      return { good: false, text: "Ton entrée est notée. Ce QR a déjà servi : l’accueil choisit ta place." };
     case "expired":
-      return { good: false, text: "Tu es bien entré. Ce QR a expiré : l’accueil choisit ta place." };
+      return { good: false, text: "Ton entrée est notée. Ce QR a expiré : l’accueil choisit ta place." };
     case "unknown":
-      return { good: false, text: "Tu es bien entré. QR non reconnu : l’accueil choisit ta place." };
+      return { good: false, text: "Ton entrée est notée. QR non reconnu : l’accueil choisit ta place." };
     default:
       return null;
   }

@@ -22,6 +22,7 @@ import {
   mobileApi,
 } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
+import { useArrivalPopupsHeld } from "@/lib/arrival-screen";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import type { ProductOrder } from "@/lib/types";
 import { memberLabel } from "@/lib/member-label";
@@ -29,6 +30,7 @@ import { memberLabel } from "@/lib/member-label";
 export function ProductOrderBell({ openRequest = 0 }: { openRequest?: number }) {
   const queryClient = useQueryClient();
   const { socket } = useRealtime();
+  const { ref: heldRef } = useArrivalPopupsHeld();
   const [current, setCurrent] = useState<ProductOrder | null>(null);
 
   const { data: pending = [] } = useQuery({
@@ -64,7 +66,7 @@ export function ProductOrderBell({ openRequest = 0 }: { openRequest?: number }) 
       queryClient.invalidateQueries({
         queryKey: queryKeys.productOrdersPending,
       });
-      setCurrent(payload);
+      if (!heldRef.current) setCurrent(payload);
     };
     socket.on("product_order", onOrder);
     return () => {

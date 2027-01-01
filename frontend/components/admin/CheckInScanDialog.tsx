@@ -5,13 +5,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { AssignSeatDialog } from "@/components/admin/AssignSeatDialog";
-import { AddNameButton } from "@/components/admin/MemberTag";
+import { AddNameButton, BigName } from "@/components/admin/MemberTag";
 import { ResponsiveScreen } from "@/components/admin/ResponsiveScreen";
 import { asVisit } from "@/components/admin/ScanShareScreen";
+import { useHoldArrivalPopups } from "@/lib/arrival-screen";
 import { scanApi, type ScanFound } from "@/lib/api/resources";
 import { parseScan } from "@/lib/check-in-code";
 import { useQrCamera } from "@/lib/hooks/use-qr-camera";
-import { memberLabel, personName, shortLabel } from "@/lib/member-label";
+import { personName, shortLabel } from "@/lib/member-label";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 
@@ -24,6 +25,7 @@ const MAIN =
  */
 export function CheckInScanDialog({ open, onOpenChange }: Props) {
   const qc = useQueryClient();
+  useHoldArrivalPopups(open);
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [found, setFound] = useState<ScanFound | null>(null);
@@ -43,7 +45,7 @@ export function CheckInScanDialog({ open, onOpenChange }: Props) {
   const checkIn = useMutation({
     mutationFn: (memberId: string) => scanApi.checkIn(memberId),
     onSuccess: (res) => {
-      toast.success(`${shortLabel(res.member)} est entré`);
+      toast.success(`${shortLabel(res.member)} est là`);
       for (const key of ["journal", "bookings", "facility-occupancy"]) void qc.invalidateQueries({ queryKey: [key] });
       setFound(res);
       setSeating(true);
@@ -91,8 +93,9 @@ export function CheckInScanDialog({ open, onOpenChange }: Props) {
 
   return (
     <>
+      {/* One screen at a time: two open together fight for the focus */}
       <ResponsiveScreen
-        open={open}
+        open={open && !seating}
         onOpenChange={onOpenChange}
         title="Scanner"
         footer={
@@ -120,9 +123,9 @@ export function CheckInScanDialog({ open, onOpenChange }: Props) {
       >
         {found ? (
           <div className="animate-in fade-in-0 zoom-in-95 space-y-3 py-10 text-center duration-300 motion-reduce:animate-none">
-            <p className="text-balance text-3xl font-black leading-tight">{memberLabel(found.member)}</p>
+            <p className="text-balance text-3xl font-black leading-tight"><BigName person={found.member} /></p>
             <p className="text-lg font-bold text-muted-foreground">
-              {!found.journal ? "Pas encore entré" : found.seat ? `Place ${found.seat.label}` : "Entré, sans place"}
+              {!found.journal ? "Pas encore là" : found.seat ? `Place ${found.seat.label}` : "Déjà là, sans place"}
             </p>
             {!found.journal ? <p className="text-base font-semibold text-muted-foreground">Tarif auto</p> : null}
             {!personName(found.member) ? <AddNameButton memberId={found.member.id} refLabel={found.member.ref} /> : null}

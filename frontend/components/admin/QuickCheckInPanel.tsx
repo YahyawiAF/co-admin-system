@@ -924,7 +924,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                         className="h-11 rounded-xl"
                         placeholder={
                           isPhone
-                            ? "Nom ou téléphone"
+                            ? "Nom, téléphone ou 12AF"
                             : "Nom, téléphone ou #visiteur — Entrée pour ajouter, ↑↓ pour choisir"
                         }
                         value={search}

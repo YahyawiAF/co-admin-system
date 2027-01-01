@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { bookingRequestsApi } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
+import { useArrivalPopupsHeld } from "@/lib/arrival-screen";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import type { BookingRequest } from "@/lib/types";
 import { memberLabel } from "@/lib/member-label";
@@ -25,6 +26,7 @@ import { memberLabel } from "@/lib/member-label";
 export function BookingRequestBell() {
   const queryClient = useQueryClient();
   const { socket } = useRealtime();
+  const { ref: heldRef } = useArrivalPopupsHeld();
   const [current, setCurrent] = useState<BookingRequest | null>(null);
 
   const { data: pending = [] } = useQuery({
@@ -60,7 +62,7 @@ export function BookingRequestBell() {
         queryKey: queryKeys.bookingRequestsPending,
       });
       queryClient.invalidateQueries({ queryKey: ["booking-requests"] });
-      setCurrent(payload);
+      if (!heldRef.current) setCurrent(payload);
     };
     const onDone = () => {
       queryClient.invalidateQueries({

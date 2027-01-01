@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { SeatField, SeatPickerScreen } from "@/components/admin/seats/SeatPickerScreen";
+import { useArrivalPopupsHeld } from "@/lib/arrival-screen";
 import { useIsNarrow } from "@/lib/use-is-phone";
 import { FloorPlanCanvas } from "@/components/admin/FloorPlanCanvas";
 import {
@@ -82,6 +83,7 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
   const [seatLabel, setSeatLabel] = useState<string | null>(null);
   const [allowOverflow, setAllowOverflow] = useState(false);
   const narrow = useIsNarrow();
+  const { held, ref: heldRef } = useArrivalPopupsHeld();
   const [picking, setPicking] = useState(false);
 
   const { data: pending = [] } = useQuery({
@@ -167,6 +169,7 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
     };
     const onArrival = (payload: VisitRequest) => {
       invalidateAll();
+      if (heldRef.current) return;
       setCurrent(null);
       setArrivalsOpen(true);
       setFocusArrivalId(payload.id);
@@ -179,7 +182,7 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
       autoApproved?: boolean;
     }) => {
       invalidateAll();
-      if (payload.autoApproved) {
+      if (payload.autoApproved && !heldRef.current) {
         setCurrent(null);
         setArrivalsOpen(true);
         if (payload.id) setFocusArrivalId(payload.id);
@@ -399,7 +402,7 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
   };
 
   const pendingDialogOpen =
-    !!current && current.status === "PENDING" && !arrivalsOpen;
+    !!current && current.status === "PENDING" && !arrivalsOpen && !held;
 
   return (
     <>
@@ -729,7 +732,7 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
 
       {/* Auto arrivals: acknowledge reception saw them */}
       <Dialog
-        open={arrivalsOpen && arrivals.length > 0}
+        open={arrivalsOpen && arrivals.length > 0 && !held}
         onOpenChange={(o) => {
           if (!o) {
             setArrivalsOpen(false);

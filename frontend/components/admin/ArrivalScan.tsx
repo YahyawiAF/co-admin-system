@@ -31,11 +31,11 @@ export function ArrivalScanButtons({ onOpen, glass = false, className }: { onOpe
           type="button"
           onClick={() => onOpen(kind)}
           className={cn(
-            "flex h-14 min-w-0 items-center justify-center gap-2 rounded-2xl px-2 text-base font-extrabold transition-transform duration-150 active:scale-95 motion-reduce:transition-none",
+            "flex h-14 min-w-0 items-center justify-center gap-1.5 rounded-2xl px-1.5 text-[15px] font-extrabold transition-transform duration-150 active:scale-95 motion-reduce:transition-none",
             look,
           )}
         >
-          <Icon className="h-6 w-6 shrink-0" />
+          <Icon className="h-5 w-5 shrink-0" />
           <span className="truncate">{label}</span>
         </button>
       ))}

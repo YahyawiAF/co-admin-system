@@ -40,6 +40,7 @@ function setup(opts: { wifi?: 'ok' | 'tag' | 'block' } = {}) {
     scanCode,
     member: { findUnique: async ({ where }: any) => (orgOf[where.id] ? { organizationId: orgOf[where.id] } : null) },
     journal: { update: async ({ where, data }: any) => Object.assign(visits.find((v) => v.id === where.id), data) },
+    visitRequest: { updateMany: async () => ({ count: 1 }) },
     seatBooking: { findMany: async ({ where }: any) => places.filter((p) => p.memberId === where.memberId) },
   };
   const open = (memberId: string) => visits.find((v) => v.memberID === memberId && !v.leaveTime) ?? null;
