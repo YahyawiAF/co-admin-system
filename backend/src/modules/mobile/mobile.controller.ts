@@ -7,6 +7,7 @@ import {
   Delete,
   Get,
   Header,
+  Headers,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -76,8 +77,21 @@ export class MobileController {
 
   @Post('auth/set-pin')
   @Public()
-  setPin(@Body() body: { memberId: string; pin: string }) {
-    return this.mobileService.setPin(body);
+  setPin(@Headers('authorization') auth: string | undefined, @Body() body: { memberId: string; pin: string }) {
+    return this.mobileService.setOwnPin(auth, body);
+  }
+
+  @Post('auth/renew')
+  @Public()
+  renew(@Headers('authorization') auth: string | undefined, @Body() body: { memberId?: string; phone?: string }) {
+    return this.mobileService.renewMemberToken(auth, body);
+  }
+
+  /** Reception: define or reset a visitor's PIN. */
+  @Post('admin/members/:id/pin')
+  async adminSetPin(@Param('id', ParseUUIDPipe) id: string, @Body() body: { pin: string }) {
+    const { member } = await this.mobileService.setPin({ memberId: id, pin: body.pin });
+    return { member };
   }
 
   @Post('auth/magic-consume')

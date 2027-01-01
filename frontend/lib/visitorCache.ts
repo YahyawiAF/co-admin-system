@@ -108,19 +108,36 @@ export function loadVisitorCache(org?: string): VisitorCache | null {
  */
 export const REMEMBER_URL = "/api/visitor-remember";
 
-export function rememberVisitor(org: string, memberId: string) {
+export function rememberVisitor(org: string, memberId: string, accessToken?: string) {
   if (typeof window === "undefined") return;
   try {
     void fetch(REMEMBER_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ org, memberId }),
+      body: JSON.stringify({ org, memberId, accessToken }),
       credentials: "same-origin",
       keepalive: true,
     }).catch(() => undefined);
   } catch {
     /* ignore */
   }
+}
+
+/** Puts a renewed token in the cache, unless another visitor signed in meanwhile. */
+export function saveVisitorToken(org: string, memberId: string, accessToken: string) {
+  const cache = loadVisitorCache(org);
+  if (cache?.memberId !== memberId) return;
+  localStorage.setItem(cacheKey(org), JSON.stringify({ ...cache, accessToken }));
+  sessionStorage.setItem(sessionTokenKey(org), accessToken);
+  rememberVisitor(org, memberId, accessToken);
+}
+
+/** Authorization header of the visitor app (/m/<org>/…); empty on every other page. */
+export function visitorAuthHeader(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  const org = window.location.pathname.match(/^\/m\/([^/]+)/)?.[1];
+  const token = org && loadVisitorCache(decodeURIComponent(org))?.accessToken;
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export function forgetVisitor(org: string) {
@@ -148,6 +165,9 @@ export function saveVisitorCache(
   org?: string
 ) {
   const slug = requireOrg(org);
+  // A profile edit has no new token: keep this member's
+  const before = loadVisitorCache(slug);
+  accessToken ||= before?.memberId === member.id ? before.accessToken : undefined;
   const data: VisitorCache = {
     memberId: member.id,
     phone: member.phone || undefined,
@@ -158,7 +178,7 @@ export function saveVisitorCache(
     orgSlug: slug,
   };
   localStorage.setItem(cacheKey(slug), JSON.stringify(data));
-  rememberVisitor(slug, member.id);
+  rememberVisitor(slug, member.id, accessToken);
   sessionStorage.setItem(sessionMemberKey(slug), member.id);
   if (accessToken) sessionStorage.setItem(sessionTokenKey(slug), accessToken);
   if (member.phone) sessionStorage.setItem(sessionPhoneKey(slug), member.phone);

@@ -32,6 +32,7 @@ POST /mobile/auth/register
 POST /mobile/auth/login
 POST /mobile/auth/pin-login
 POST /mobile/auth/set-pin
+POST /mobile/auth/renew
 POST /mobile/auth/magic-consume
 POST /mobile/auth/quick-register
 POST /mobile/auth/lookup-phone

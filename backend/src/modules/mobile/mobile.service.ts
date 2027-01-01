@@ -1,3 +1,4 @@
+import { LoginAttempts } from './login-attempts';
 import { randomUUID, createHash, randomBytes } from 'crypto';
 import {
   BadRequestException,
@@ -136,6 +137,9 @@ const ADMIN_ORDER_PRODUCT = { select: { name: true, sellingPrice: true, stock: t
 export const BOOKING_CANCEL_SOURCE = 'reservation-cancel';
 /** MemberLedger source of the fee owed once the booker has arrived. */
 export const BOOKING_ARRIVAL_SOURCE = 'reservation-fee';
+
+/** Same as the « remember this phone » cookie (the longest a browser keeps one) */
+const MEMBER_TOKEN_DAYS = 400;
 
 @Injectable()
 export class MobileService {
@@ -958,14 +962,83 @@ export class MobileService {
     });
   }
 
+  private readonly attempts = new LoginAttempts();
+
   private async signMemberToken(memberId: string, phone: string | null) {
+    const member = await this.prisma.member.findUnique({
+      where: { id: memberId },
+      select: { sessionVersion: true },
+    });
     return this.jwtService.signAsync(
-      { sub: memberId, phone, kind: 'member' },
+      { sub: memberId, phone, kind: 'member', v: member?.sessionVersion ?? 0 },
       {
         secret: process.env.JWT_ACCESS_SECRET,
-        expiresIn: '7d',
+        expiresIn: MEMBER_TOKEN_DAYS * 86_400,
       },
     );
+  }
+
+  /** The member a visitor token belongs to, or null. Made before the last PIN change = refused. */
+  private async memberFromToken(authorization?: string, opts: { expired?: boolean } = {}) {
+    const [type, token] = (authorization || '').split(' ');
+    if (type !== 'Bearer' || !token) return null;
+    let payload: { sub?: string; kind?: string; v?: number; iat?: number };
+    try {
+      payload = this.jwtService.verify(token, {
+        secret: process.env.JWT_ACCESS_SECRET,
+        ignoreExpiration: !!opts.expired,
+      });
+    } catch {
+      return null;
+    }
+    if (payload?.kind !== 'member' || !payload.sub) return null;
+    if (Date.now() / 1000 - (payload.iat ?? 0) > MEMBER_TOKEN_DAYS * 86_400) return null;
+    const member = await this.prisma.member.findUnique({ where: { id: payload.sub } });
+    if (!member || member.deletedAt || member.sessionVersion !== (payload.v ?? 0)) return null;
+    return member;
+  }
+
+  /**
+   * New token for a phone already signed in: from its old one (the first ones lasted
+   * 7 days), or from the phone number when the account has no PIN or password.
+   */
+  async renewMemberToken(authorization: string | undefined, dto: { memberId?: string; phone?: string }) {
+    const known = await this.memberFromToken(authorization, { expired: true });
+    if (known && known.id === dto.memberId) {
+      return { accessToken: await this.signMemberToken(known.id, known.phone) };
+    }
+    const member = dto.memberId
+      ? await this.prisma.member.findUnique({ where: { id: dto.memberId } })
+      : null;
+    if (
+      !member ||
+      member.deletedAt ||
+      member.pinHash ||
+      member.passwordHash ||
+      !dto.phone ||
+      !this.phonesEqual(member.phone, dto.phone)
+    ) {
+      throw new UnauthorizedException('Reconnecte-toi avec ton numéro');
+    }
+    return { accessToken: await this.signMemberToken(member.id, member.phone) };
+  }
+
+  /** A phone number alone never opens an account that has a PIN or a password. */
+  private assertOpensByPhone(member: { pinHash?: string | null; passwordHash?: string | null }) {
+    if (member.pinHash) {
+      throw new BadRequestException('Ce compte utilise un PIN — saisissez votre code PIN');
+    }
+    if (member.passwordHash) {
+      throw new BadRequestException('Ce compte a un mot de passe — connectez-vous');
+    }
+  }
+
+  private async checkPassword(member: { id: string; passwordHash: string | null }, password: string) {
+    this.attempts.take(`password:${member.id}`);
+    if (!(await bcrypt.compare(password, member.passwordHash!))) {
+      throw new UnauthorizedException('Invalid phone or password');
+    }
+    this.attempts.clear(`password:${member.id}`);
   }
 
   private todayVisitLabel(d = new Date()): string {
@@ -1038,6 +1111,7 @@ export class MobileService {
 
     const existing = await this.findMemberByPhone(phone, org.id);
     if (existing) {
+      if (existing.pinHash || !dto.password) this.assertOpensByPhone(existing);
       if (dto.password) {
         if (!existing.passwordHash) {
           const passwordHash = await bcrypt.hash(dto.password, roundsOfHashing);
@@ -1052,10 +1126,7 @@ export class MobileService {
             },
           });
         } else {
-          const ok = await bcrypt.compare(dto.password, existing.passwordHash);
-          if (!ok) {
-            throw new UnauthorizedException('Invalid phone or password');
-          }
+          await this.checkPassword(existing, dto.password);
         }
       }
 
@@ -1112,11 +1183,14 @@ export class MobileService {
     const phone = this.parseTunisiaPhone(dto.phone);
     let member = await this.findMemberByPhone(phone, org.id);
     if (member) {
+      this.assertOpensByPhone(member);
+      // Known visitor: their name stays, only a missing one is filled in
+      const named = !!member.firstName && !member.firstName.startsWith('Visite ');
       member = await this.prisma.member.update({
         where: { id: member.id },
         data: {
-          firstName,
-          lastName,
+          firstName: named ? undefined : firstName,
+          lastName: named ? undefined : lastName,
           phone,
           visitorNumber:
             member.visitorNumber == null
@@ -1163,10 +1237,7 @@ export class MobileService {
       if (!dto.password) {
         throw new BadRequestException('Password required');
       }
-      const ok = await bcrypt.compare(dto.password, member.passwordHash);
-      if (!ok) {
-        throw new UnauthorizedException('Invalid phone or password');
-      }
+      await this.checkPassword(member, dto.password);
     }
     const ensured = await this.ensureVisitorIdentity(member, {
       requirePassword: !!member.passwordHash,
@@ -1263,6 +1334,15 @@ export class MobileService {
     return String(Math.floor(100000 + Math.random() * 900000));
   }
 
+  /** Visitor app: only for the account this phone is signed in to. */
+  async setOwnPin(authorization: string | undefined, dto: { memberId: string; pin: string }) {
+    const me = await this.memberFromToken(authorization);
+    if (!me || me.id !== dto.memberId) {
+      throw new UnauthorizedException('Reconnecte-toi avec ton numéro, puis réessaie');
+    }
+    return this.setPin(dto);
+  }
+
   async setPin(dto: { memberId: string; pin: string }) {
     const pin = (dto.pin || '').trim();
     if (!/^\d{4}$/.test(pin)) {
@@ -1275,8 +1355,10 @@ export class MobileService {
     const pinHash = await bcrypt.hash(pin, roundsOfHashing);
     const updated = await this.prisma.member.update({
       where: { id: member.id },
-      data: { pinHash },
+      // Other phones signed in to this account are signed out
+      data: { pinHash, sessionVersion: { increment: 1 } },
     });
+    this.attempts.clear(`pin:${member.id}`);
     const accessToken = await this.signMemberToken(updated.id, updated.phone);
     return { member: this.sanitizeMember(updated as any), accessToken };
   }
@@ -1295,8 +1377,10 @@ export class MobileService {
         'Aucun code PIN défini — utilisez un lien de récupération à l’accueil',
       );
     }
+    this.attempts.take(`pin:${member.id}`);
     const ok = await bcrypt.compare(pin, member.pinHash);
     if (!ok) throw new UnauthorizedException('PIN incorrect');
+    this.attempts.clear(`pin:${member.id}`);
     const activated = await this.activateMemberPresence(member);
     const accessToken = await this.signMemberToken(
       activated.id,
@@ -1381,6 +1465,7 @@ export class MobileService {
       const phone = this.parseTunisiaPhone(dto.phone);
       const member = await this.findMemberByPhone(phone, org.id);
       if (!member) throw new NotFoundException('Numéro inconnu');
+      this.attempts.take(`code:${member.id}`);
       row = await this.prisma.memberLoginToken.findFirst({
         where: {
           memberId: member.id,
@@ -1391,6 +1476,7 @@ export class MobileService {
         include: { member: true },
         orderBy: { createdAt: 'desc' },
       });
+      if (row) this.attempts.clear(`code:${member.id}`);
     } else {
       throw new BadRequestException('Token ou code requis');
     }
@@ -2507,6 +2593,7 @@ export class MobileService {
     if (!organizationId) throw new NotFoundException('Organisation introuvable');
     const member = await this.findMemberByPhone(phone, organizationId);
     if (!member) throw new NotFoundException('Member not found');
+    this.assertOpensByPhone(member);
     const accessToken = await this.signMemberToken(member.id, member.phone);
     const status = await this.getStatus(member.id);
     return {

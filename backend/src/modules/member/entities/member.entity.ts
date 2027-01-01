@@ -67,6 +67,8 @@ export class MemberEntity implements Member {
   })
   pinHash: string | null;
 
+  sessionVersion: number;
+
   @ApiProperty({ description: 'Admin-only visitor number', required: false })
   visitorNumber: number | null;
 

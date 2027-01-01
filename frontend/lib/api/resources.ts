@@ -1912,6 +1912,13 @@ export const mobileApi = {
       { skipAuth: true },
     );
   },
+  renewToken(data: { memberId: string; phone?: string }) {
+    return http.post<{ accessToken: string }>("/mobile/auth/renew", data, { skipAuth: true });
+  },
+  /** Reception: define or reset a visitor's PIN */
+  adminSetPin(memberId: string, pin: string) {
+    return http.post<{ member: Member }>(`/mobile/admin/members/${memberId}/pin`, { pin });
+  },
   consumeMagicLogin(data: {
     token?: string;
     shortCode?: string;

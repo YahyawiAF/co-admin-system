@@ -15,7 +15,7 @@ import {
   saveVisitorCache,
   setActiveOrg,
 } from "@/lib/visitorCache";
-import { restoreVisitor } from "@/lib/visitor-remember";
+import { renewVisitorToken, restoreVisitor } from "@/lib/visitor-remember";
 import type { Member } from "@/lib/types";
 
 type VisitorSessionValue = {
@@ -55,7 +55,8 @@ export function VisitorSessionProvider({
       setMemberId(cache.memberId);
       setReady(true);
       // Keep the long-lived cookie fresh (also gives it to visitors logged in before it existed)
-      rememberVisitor(orgSlug, cache.memberId);
+      rememberVisitor(orgSlug, cache.memberId, cache.accessToken);
+      void renewVisitorToken(orgSlug);
       return;
     }
     // iPhone Safari may have wiped localStorage: get the visitor back from the cookie
@@ -63,6 +64,7 @@ export function VisitorSessionProvider({
       setOnboarded(!!id);
       setMemberId(id);
       setReady(true);
+      if (id) void renewVisitorToken(orgSlug);
     });
   };
 
