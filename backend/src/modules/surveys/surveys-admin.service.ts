@@ -666,6 +666,7 @@ export class SurveysAdminService {
         lastName: true,
         phone: true,
         visitorNumber: true,
+        ref: true,
         createdAt: true,
       },
       take: 5,

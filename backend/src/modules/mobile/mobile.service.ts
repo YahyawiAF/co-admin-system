@@ -26,6 +26,9 @@ import {
   phoneLookupVariants,
 } from './member-phone';
 import { issueMemberQr } from './member-qr';
+import { createMember, parseMemberRef } from '../member/member-ref';
+import { realName } from '../member/member-name';
+import { withMemberLock } from './member-lock';
 import {
   CheckoutSessionDto,
   CreateVisitRequestDto,
@@ -127,6 +130,11 @@ import { firstVisitTodayIds } from '../member/first-visit';
 import { isOnSpaceWifi, wifiVerdict } from './wifi-presence';
 
 export const roundsOfHashing = 10;
+/** Two people chose the same place at once: the database keeps the first (anything else is rethrown) */
+const seatJustTaken = (e: unknown): true => {
+  if ((e as { code?: string })?.code === 'P2002') return true;
+  throw e;
+};
 /** Re-check-in this soon after a checkout resumes the same visit. */
 const REOPEN_WINDOW_MS = 59 * 60_000;
 /** Product fields the admin order replies need: the photo stays out (it can be a large inline image). */
@@ -850,6 +858,7 @@ export class MobileService {
     organizationId: string;
     isActive: boolean;
     visitorNumber: number | null;
+    ref?: string | null;
     showInDirectory: boolean | null;
     plan: Subscription | null;
     firstName?: string | null;
@@ -888,6 +897,7 @@ export class MobileService {
     lastName?: string | null;
     phone?: string | null;
     visitorNumber?: number | null;
+    ref?: string | null;
     avatarUrl?: string | null;
   }) {
     const existing = await this.prisma.staffMessage.findFirst({
@@ -916,6 +926,7 @@ export class MobileService {
       from: member.firstName || 'Visiteur',
       memberName,
       visitorNumber: member.visitorNumber,
+      ref: member.ref,
       phone: member.phone,
       avatarUrl: member.avatarUrl,
     });
@@ -968,13 +979,6 @@ export class MobileService {
     );
   }
 
-  private todayVisitLabel(d = new Date()): string {
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const yyyy = d.getFullYear();
-    return `Visite ${dd}/${mm}/${yyyy}`;
-  }
-
   private async nextVisitorNumber(organizationId: string): Promise<number> {
     return nextVisitorNumber(this.prisma, organizationId);
   }
@@ -985,14 +989,16 @@ export class MobileService {
       organizationId: string;
       firstName: string | null;
       visitorNumber: number | null;
+      ref?: string | null;
       plan: Subscription | null;
       passwordHash: string | null;
     },
-    opts: { requirePassword: boolean; firstName?: string },
+    opts: { requirePassword: boolean; firstName?: string; lastName?: string },
   ) {
     const updates: {
       visitorNumber?: number;
       firstName?: string;
+      lastName?: string;
       plan?: Subscription;
     } = {};
 
@@ -1002,14 +1008,11 @@ export class MobileService {
       );
     }
 
-    // Non-subscribers keep a "Visite dd/mm/yyyy" label unless they set a real name after subscribe
-    const isSubscribing = opts.requirePassword;
-    if (!isSubscribing) {
-      if (!member.firstName || member.firstName.startsWith('Visite ')) {
-        updates.firstName = this.todayVisitLabel();
-      }
-    } else if (opts.firstName) {
-      updates.firstName = opts.firstName;
+    // A real name replaces an empty or invented one, never another real name
+    const firstName = opts.firstName?.trim();
+    if (firstName && (opts.requirePassword || !realName(member.firstName))) {
+      updates.firstName = firstName;
+      if (opts.lastName?.trim()) updates.lastName = opts.lastName.trim();
     }
 
     if (Object.keys(updates).length === 0) {
@@ -1076,11 +1079,9 @@ export class MobileService {
       : null;
 
     const visitorNumber = await this.nextVisitorNumber(org.id);
-    const firstName = dto.requirePassword
-      ? dto.firstName || null
-      : dto.firstName || this.todayVisitLabel();
+    const firstName = dto.firstName?.trim() || null;
 
-    const member = await this.prisma.member.create({
+    const member = await createMember(this.prisma, {
       data: {
         organizationId: org.id,
         phone,
@@ -1105,10 +1106,10 @@ export class MobileService {
     const org = await this.resolveOrganizationBySlug(dto.orgSlug);
     await this.resolveFacilityBySlug(dto.orgSlug);
     const firstName = (dto.firstName || '').trim();
-    const lastName = (dto.lastName || '').trim();
-    if (!firstName || !lastName) {
-      throw new BadRequestException('Nom et prénom obligatoires');
-    }
+    // One word typed in « Prénom et nom »: older app versions send it twice
+    const typedLast = (dto.lastName || '').trim();
+    const lastName = typedLast === firstName ? null : typedLast || null;
+    if (!firstName) throw new BadRequestException('Indiquez votre prénom');
     const phone = this.parseTunisiaPhone(dto.phone);
     let member = await this.findMemberByPhone(phone, org.id);
     if (member) {
@@ -1126,7 +1127,7 @@ export class MobileService {
         },
       });
     } else {
-      member = await this.prisma.member.create({
+      member = await createMember(this.prisma, {
         data: {
           organizationId: org.id,
           phone,
@@ -1190,6 +1191,7 @@ export class MobileService {
     plan: Subscription | null;
     isActive: boolean;
     visitorNumber?: number | null;
+    ref?: string | null;
     passwordHash?: string | null;
     pinHash?: string | null;
     bio?: string | null;
@@ -1225,6 +1227,7 @@ export class MobileService {
       plan: member.plan,
       isActive: member.isActive,
       visitorNumber: member.visitorNumber ?? null,
+      ref: member.ref ?? null,
       isSubscribed:
         member.plan === Subscription.Membership || !!member.passwordHash,
       hasPin: !!member.pinHash,
@@ -1796,17 +1799,6 @@ export class MobileService {
     return isOnSpaceWifi({ spaceIp: org?.spaceIp, seenAt: org?.spaceIpSeenAt, ip });
   }
 
-  /** Shows « 4G » on the Journal row of a pointage made outside the space Wi-Fi */
-  async tagOffWifi(memberId: string) {
-    const open = await this.getOpenSession(memberId);
-    if (open) {
-      await this.prisma.journal.update({
-        where: { id: open.id },
-        data: { offWifi: true },
-      });
-    }
-  }
-
   async getOpenSession(memberId: string) {
     const now = new Date();
     return this.prisma.journal.findFirst({
@@ -2339,6 +2331,10 @@ export class MobileService {
   }
 
   async startDaySession(dto: StartDaySessionDto) {
+    return withMemberLock(dto.memberId, () => this.startDaySessionNow(dto));
+  }
+
+  private async startDaySessionNow(dto: StartDaySessionDto) {
     const member = await this.prisma.member.findUnique({
       where: { id: dto.memberId },
     });
@@ -2685,6 +2681,7 @@ export class MobileService {
       journalId: updated.id,
       memberId: updated.memberID,
       visitorNumber: updated.members?.visitorNumber ?? null,
+      ref: updated.members?.ref ?? null,
       visitLabel: updated.members?.firstName || 'Visiteur',
       memberPhone: updated.members?.phone || null,
       priceName: updated.prices?.name || null,
@@ -2824,6 +2821,10 @@ export class MobileService {
    * the price follows the day pack tiers (2h → 4h → …).
    */
   async startAutoSession(memberId: string, reservationId?: string) {
+    return withMemberLock(memberId, () => this.startAutoSessionNow(memberId, reservationId));
+  }
+
+  private async startAutoSessionNow(memberId: string, reservationId?: string) {
     const member = await this.prisma.member.findUnique({
       where: { id: memberId },
       include: { group: true, organization: { select: { slug: true } } },
@@ -2960,6 +2961,7 @@ export class MobileService {
         'Visiteur',
       memberPhone: member.phone,
       visitorNumber: member.visitorNumber,
+      ref: member.ref,
       priceName: `Auto (${price.name})`,
       seatLabel: seatInfo?.seatLabel || null,
       spaceId: seat?.spaceId || null,
@@ -3459,11 +3461,11 @@ export class MobileService {
       let member = await this.findMemberByPhone(phone, organizationId);
       if (!member) {
         const visitorNumber = await this.nextVisitorNumber(organizationId);
-        member = await this.prisma.member.create({
+        member = await createMember(this.prisma, {
           data: {
             organizationId,
             phone,
-            firstName: dto.firstName || this.todayVisitLabel(),
+            firstName: dto.firstName?.trim() || null,
             lastName: dto.lastName || null,
             visitorNumber,
             credits: 0,
@@ -3475,6 +3477,7 @@ export class MobileService {
         member = (await this.ensureVisitorIdentity(member, {
           requirePassword: false,
           firstName: dto.firstName,
+          lastName: dto.lastName,
         })) as typeof member;
       }
       memberId = member.id;
@@ -3819,11 +3822,7 @@ export class MobileService {
         },
       },
     });
-    if (
-      existing?.isBooked &&
-      existing.memberId &&
-      existing.memberId !== memberId
-    ) {
+    if (existing?.isBooked && existing.memberId !== memberId) {
       await this.throwOccupied('Cette place est déjà prise', [seatLabel], spaceId);
     }
     const previous = await this.prisma.seatBooking.findMany({
@@ -3833,6 +3832,24 @@ export class MobileService {
         eventKey: 'collabora-hub',
       },
     });
+    // Take the new place first: when someone else just took it, the member keeps the old one
+    const data = {
+      isBooked: true,
+      memberId,
+      isPermanent: permanent || existing?.isPermanent || false,
+      bookedAt: new Date(),
+    };
+    const taken = existing
+      ? (
+          await this.prisma.seatBooking.updateMany({
+            where: { id: existing.id, OR: [{ isBooked: false }, { memberId }] },
+            data,
+          })
+        ).count === 0
+      : await this.prisma.seatBooking
+          .create({ data: { ...data, eventKey: 'collabora-hub', seatId: seatLabel, spaceId } })
+          .then(() => false, seatJustTaken);
+    if (taken) await this.throwOccupied('Cette place vient d’être prise', [seatLabel], spaceId);
     if (!opts?.keepExisting) {
       await this.prisma.seatBooking.deleteMany({
         where: {
@@ -3844,28 +3861,9 @@ export class MobileService {
         },
       });
     }
-    const booked = await this.prisma.seatBooking.upsert({
+    const booked = await this.prisma.seatBooking.findUniqueOrThrow({
       where: {
-        eventKey_spaceId_seatId: {
-          eventKey: 'collabora-hub',
-          spaceId,
-          seatId: seatLabel,
-        },
-      },
-      create: {
-        eventKey: 'collabora-hub',
-        seatId: seatLabel,
-        spaceId,
-        isBooked: true,
-        isPermanent: permanent,
-        bookedAt: new Date(),
-        memberId,
-      },
-      update: {
-        isBooked: true,
-        memberId,
-        isPermanent: permanent || existing?.isPermanent || false,
-        bookedAt: new Date(),
+        eventKey_spaceId_seatId: { eventKey: 'collabora-hub', spaceId, seatId: seatLabel },
       },
     });
     const from = previous.find(
@@ -3921,7 +3919,7 @@ export class MobileService {
       );
     }
     const id = randomUUID();
-    const [booking] = await this.prisma.$transaction([
+    const done = await this.prisma.$transaction([
       this.prisma.seatBooking.create({
         data: {
           id,
@@ -3936,8 +3934,11 @@ export class MobileService {
       this.prisma.opsEvent.create({
         data: guestSeatEvent(journalId, { id, seatId: seatLabel }),
       }),
-    ]);
-    return booking;
+    ]).catch((e) => {
+      seatJustTaken(e);
+      return this.throwOccupied('Cette place vient d’être prise', [seatLabel], seat.spaceId);
+    });
+    return done[0];
   }
 
     async applyVisitSpaceBooking(
@@ -4118,14 +4119,19 @@ export class MobileService {
       throw new BadRequestException('Cette place n’appartient pas au visiteur');
     }
 
-    const updated = await this.prisma.seatBooking.update({
-      where: { id: booking.id },
-      data: {
-        seatId: toLabel,
-        spaceId: destSeat.spaceId,
-        bookedAt: new Date(),
-      },
-    });
+    const updated = await this.prisma.seatBooking
+      .update({
+        where: { id: booking.id },
+        data: {
+          seatId: toLabel,
+          spaceId: destSeat.spaceId,
+          bookedAt: new Date(),
+        },
+      })
+      .catch((e) => {
+        seatJustTaken(e);
+        return this.throwOccupied('Cette place vient d’être prise', [toLabel], destSeat.spaceId);
+      });
     const journalId = booking.memberId
       ? await this.openJournalIdForMember(booking.memberId)
       : null;
@@ -4173,24 +4179,31 @@ export class MobileService {
         taken.map((t) => t.seatId),
       );
     }
-    await this.prisma.seatBooking.deleteMany({
-      where: {
-        memberId,
-        isBooked: true,
-        eventKey: 'collabora-hub',
-        isPermanent: false,
-      },
-    });
-    await this.prisma.seatBooking.createMany({
-      data: seats.map((s) => ({
-        eventKey: 'collabora-hub',
-        seatId: s.label,
-        spaceId: s.spaceId,
-        isBooked: true,
-        bookedAt: new Date(),
-        memberId,
-      })),
-    });
+    await this.prisma
+      .$transaction([
+        this.prisma.seatBooking.deleteMany({
+          where: {
+            memberId,
+            isBooked: true,
+            eventKey: 'collabora-hub',
+            isPermanent: false,
+          },
+        }),
+        this.prisma.seatBooking.createMany({
+          data: seats.map((s) => ({
+            eventKey: 'collabora-hub',
+            seatId: s.label,
+            spaceId: s.spaceId,
+            isBooked: true,
+            bookedAt: new Date(),
+            memberId,
+          })),
+        }),
+      ])
+      .catch((e) => {
+        seatJustTaken(e);
+        return this.throwOccupied(`${label} vient d’être pris`, seats.map((x) => x.label));
+      });
     const journalId = await this.openJournalIdForMember(memberId);
     for (const s of seats) {
       await this.recordSeatStay({
@@ -4209,6 +4222,10 @@ export class MobileService {
 
   /** Check-in for active subscription — creates a journal row (visible in admin journal). */
   async startSubscriptionSession(memberId: string) {
+    return withMemberLock(memberId, () => this.startSubscriptionSessionNow(memberId));
+  }
+
+  private async startSubscriptionSessionNow(memberId: string) {
     const sub = await this.getActiveSubscription(memberId);
     if (!sub?.price) {
       throw new BadRequestException('Aucun abonnement actif');
@@ -4325,6 +4342,10 @@ export class MobileService {
   }
 
   async scanIn(memberId: string) {
+    return withMemberLock(memberId, () => this.scanInNow(memberId));
+  }
+
+  private async scanInNow(memberId: string) {
     const alreadyOpen = await this.openSessionForRescan(memberId);
     if (alreadyOpen) return alreadyOpen;
     return this.startSubscriptionSession(memberId);
@@ -4682,6 +4703,7 @@ export class MobileService {
           .join(' ') || 'Visiteur',
       memberPhone: request.member.phone,
       visitorNumber: request.member.visitorNumber,
+      ref: request.member.ref,
       memberId: request.memberId,
       priceId: request.priceId,
       createdAt: request.createdAt,
@@ -4950,6 +4972,7 @@ export class MobileService {
             .join(' ') || 'Visiteur',
         memberPhone: updated.member.phone,
         visitorNumber: updated.member.visitorNumber,
+        ref: updated.member.ref,
         priceName: updated.price?.name,
         seatLabel: updated.seatLabel,
         spaceId: updated.spaceId,
@@ -5509,7 +5532,7 @@ export class MobileService {
 
   /** Public-facing member shape: no phone / email for other members. */
   private communityMember(m: Parameters<MobileService['sanitizeMember']>[0]) {
-    const { phone: _phone, email: _email, ...rest } = this.sanitizeMember(m);
+    const { phone: _phone, email: _email, ref: _ref, ...rest } = this.sanitizeMember(m);
     return rest;
   }
 
@@ -5754,6 +5777,7 @@ export class MobileService {
       memberId: dto.memberId,
       memberName: member.firstName || 'Visiteur',
       visitorNumber: member.visitorNumber,
+      ref: member.ref,
       phone: member.phone,
       avatarUrl: member.avatarUrl,
       productId: product.id,
@@ -6303,6 +6327,7 @@ export class MobileService {
           r.member?.firstName ||
           'Visiteur',
         visitorNumber: r.member?.visitorNumber || null,
+        ref: r.member?.ref || null,
         phone: r.member?.phone || null,
         avatarUrl: r.member?.avatarUrl || null,
         seat: seatRow
@@ -6347,6 +6372,7 @@ export class MobileService {
         r.member?.firstName ||
         'Visiteur',
       visitorNumber: r.member?.visitorNumber || null,
+      ref: r.member?.ref || null,
       phone: r.member?.phone || null,
       avatarUrl: r.member?.avatarUrl || null,
     }));
@@ -6449,7 +6475,7 @@ export class MobileService {
         const peer =
           msg.fromMemberId === memberId ? msg.toMember : msg.fromMember;
         byPeer.set(peerId, {
-          peer: this.sanitizeMember(peer as any),
+          peer: { ...this.sanitizeMember(peer as any), ref: undefined },
           lastMessage: msg.text,
           lastAt: msg.createdAt,
           unreadHint: msg.toMemberId === memberId,
@@ -6594,6 +6620,7 @@ export class MobileService {
         member.firstName ||
         'Visiteur',
       visitorNumber: member.visitorNumber,
+      ref: member.ref,
       phone: member.phone,
       avatarUrl: member.avatarUrl,
     };
@@ -6637,15 +6664,17 @@ export class MobileService {
       lastName: true,
       phone: true,
       visitorNumber: true,
+      ref: true,
       avatarUrl: true,
       createdAt: true,
     } as const;
-    type M = { id: string; firstName: string | null; lastName: string | null; phone: string | null; visitorNumber: number | null; avatarUrl: string | null; createdAt: Date };
+    type M = { id: string; firstName: string | null; lastName: string | null; phone: string | null; visitorNumber: number | null; ref: string; avatarUrl: string | null; createdAt: Date };
     const query = q?.trim() ?? '';
 
     let members: M[];
     if (query.length >= 2) {
       const num = /^#?\d+$/.test(query) ? Number(query.replace('#', '')) : null;
+      const ref = parseMemberRef(query);
       members = await this.prisma.member.findMany({
         where: {
           ...(organizationId ? { organizationId } : {}),
@@ -6654,12 +6683,14 @@ export class MobileService {
             { lastName: { contains: query, mode: 'insensitive' } },
             { phone: { contains: query.replace(/\s+/g, '') } },
             ...(num != null ? [{ visitorNumber: num }] : []),
+            ...(ref ? [{ ref }] : []),
           ],
         },
         select: memberSelect,
         orderBy: { updatedAt: 'desc' },
         take: 20,
       });
+      if (ref) members.sort((a, b) => Number(b.ref === ref) - Number(a.ref === ref));
     } else {
       const since = new Date(Date.now() - 24 * 3600_000);
       const [open, unread] = await Promise.all([
@@ -6732,6 +6763,7 @@ export class MobileService {
           present: presentIds.has(mb.id),
           memberName: [mb.firstName, mb.lastName].filter(Boolean).join(' ') || 'Visiteur',
           visitorNumber: mb.visitorNumber,
+          ref: mb.ref,
           phone: mb.phone,
           avatarUrl: mb.avatarUrl,
         };
@@ -6853,6 +6885,7 @@ export class MobileService {
       lastName: string | null;
       phone: string | null;
       visitorNumber: number | null;
+      ref?: string | null;
       avatarUrl: string | null;
     } | null;
   }) {
@@ -6890,6 +6923,7 @@ export class MobileService {
       waitingSince: row.waitingSince ?? null,
       memberName,
       visitorNumber: row.member?.visitorNumber ?? null,
+      ref: row.member?.ref ?? null,
       phone: row.member?.phone ?? null,
       avatarUrl: row.member?.avatarUrl ?? null,
     };
@@ -6985,7 +7019,7 @@ export class MobileService {
     const phone = this.parseTunisiaPhone(dto.phone || '');
     let member = await this.findMemberByPhone(phone, organizationId);
     if (!member) {
-      member = await this.prisma.member.create({
+      member = await createMember(this.prisma, {
         data: {
           organizationId,
           phone,

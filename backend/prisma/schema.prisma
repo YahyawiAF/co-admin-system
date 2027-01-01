@@ -54,6 +54,8 @@ model Member {
   passwordHash             String?
   pinHash                  String?
   visitorNumber            Int?
+  /// Public name tag (4 hex characters, at least one letter): fixed for life, never a password
+  ref                      String              @default(dbgenerated("gen_member_ref()")) @db.VarChar(4)
   userId                   Int?
   groupId                  String?
   group                    MemberGroup?        @relation(fields: [groupId], references: [id], onDelete: SetNull)
@@ -132,11 +134,52 @@ model Member {
   /// Finance › Clients: staff note on the client file
   staffNote                String?
 
+  scanCodes ScanCode[]
+
   @@unique([organizationId, phone])
   @@unique([organizationId, visitorNumber])
+  @@unique([organizationId, ref])
   @@index([organizationId])
   @@index([groupId])
   @@map("members")
+}
+
+/// References of members that no longer exist (merged profiles): never given again
+model RetiredMemberRef {
+  organizationId String
+  ref            String
+  createdAt      DateTime @default(now())
+
+  @@id([organizationId, ref])
+  @@map("retired_member_refs")
+}
+
+/// QR a staff member shows from their phone (« Faire scanner »): one person, 10 minutes, optional place
+model ScanCode {
+  id              String       @id @default(uuid())
+  code            String       @unique
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdByUserId String?
+  seatLabel       String?
+  seatSpaceId     String?
+  /// WAITING | USED | CLOSED (expired = WAITING past expiresAt)
+  state           String       @default("WAITING")
+  memberId        String?
+  member          Member?      @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  journalId       String?
+  /// This code stood in for the space Wi-Fi check of that one check-in
+  presenceProof   Boolean      @default(false)
+  /// Why the chosen place could not be given (shown to staff)
+  seatProblem     String?
+  /// Other people who scanned it after it was used
+  extraScans      Int          @default(0)
+  usedAt          DateTime?
+  expiresAt       DateTime
+  createdAt       DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@map("scan_codes")
 }
 
 enum MemberProfileType {
@@ -393,6 +436,8 @@ model Journal {
   isAnonymous        Boolean            @default(false)
   /// App pointage made outside the space Wi-Fi (wifiCheck NOTE)
   offWifi            Boolean            @default(false)
+  /// Opened by the member from the app or the web page (« App » mark)
+  viaApp             Boolean            @default(false)
   guestName          String?
   priceId            String?
   /// Catalog name at sale time (stable for analytics)
@@ -798,6 +843,7 @@ model Organization {
   prices         Price[]
   priceHistories PriceHistory[]
   memberships    OrganizationMembership[]
+  scanCodes        ScanCode[]
 
   @@map("organizations")
 }

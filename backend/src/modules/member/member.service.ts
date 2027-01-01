@@ -21,6 +21,7 @@ import { PaginatedResult } from 'common/dtos/PaginatedOutputDto';
 import { createPaginator } from 'prisma-pagination';
 import { ErrorCode, GeneralException } from '@/exceptions';
 import { MemberEntity } from './entities/member.entity';
+import { createMember, parseMemberRef } from './member-ref';
 import { localDayKey } from '../../../common/parse-local-day';
 import {
   startOfWeek,
@@ -94,7 +95,7 @@ export class MemberService {
         organizationId = org.id;
       }
       const visitorNumber = await this.nextVisitorNumber(organizationId);
-      const member = await this.prisma.member.create({
+      const member = await createMember(this.prisma, {
         data: {
           ...addMemberDto,
           organizationId,
@@ -281,16 +282,16 @@ export class MemberService {
 
     const q = search?.trim();
     if (q) {
-      const asNum = Number(q);
+      const asNum = /^#?\d+$/.test(q) ? Number(q.replace('#', '')) : null;
+      const ref = parseMemberRef(q);
       const or: Prisma.MemberWhereInput[] = [
         { firstName: { contains: q, mode: 'insensitive' } },
         { lastName: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q } },
         { email: { contains: q, mode: 'insensitive' } },
       ];
-      if (Number.isFinite(asNum) && String(asNum) === q) {
-        or.push({ visitorNumber: asNum });
-      }
+      if (asNum != null && asNum <= 2_147_483_647) or.push({ visitorNumber: asNum });
+      if (ref) or.push({ ref });
       base.OR = or;
     }
 
@@ -364,6 +365,9 @@ export class MemberService {
       intersectIds([...stats].filter(([, v]) => v.status === returnStatus).map(([id]) => id));
     }
 
+    // An exact reference comes first, whatever the sort
+    const refHit = await this.refHit(search, base, pageNum);
+
     const paginate = createPaginator({ perPage: perPageNum });
     const paginatedResult = await paginate(
       this.prisma.member,
@@ -374,6 +378,12 @@ export class MemberService {
       },
       { page: pageNum },
     );
+    if (refHit) {
+      paginatedResult.data = [
+        refHit,
+        ...paginatedResult.data.filter((m: { id: string }) => m.id !== refHit.id),
+      ].slice(0, perPageNum);
+    }
     const pageIds = paginatedResult.data.map((m: { id: string }) => m.id);
     const [newToday, stats] = await Promise.all([
       firstVisitTodayIds(this.prisma, pageIds),
@@ -392,6 +402,13 @@ export class MemberService {
       }),
       meta: paginatedResult.meta,
     };
+  }
+
+  /** Member whose reference is exactly the search text, within the same filters (first page only). */
+  private async refHit(search: string | undefined, where: Prisma.MemberWhereInput, page: number) {
+    const ref = parseMemberRef(search);
+    if (!ref || page > 1) return null;
+    return this.prisma.member.findFirst({ where: { AND: [where, { ref }] }, include: { group: true } });
   }
 
   /**
@@ -1045,6 +1062,14 @@ export class MemberService {
         where: { id: sourceId },
         data: { phone: null, visitorNumber: null, email: null },
       });
+      await tx.scanCode.updateMany({
+        where: { memberId: sourceId },
+        data: { memberId: targetId },
+      });
+      // The merged profile's reference is never given to someone else
+      await tx.retiredMemberRef.create({
+        data: { organizationId: source.organizationId, ref: source.ref },
+      });
       await tx.member.delete({ where: { id: sourceId } });
     });
 
@@ -1163,7 +1188,7 @@ export class MemberService {
           ...(memberWhere ? { members: memberWhere } : {}),
         },
         include: {
-          members: { select: { id: true, firstName: true, lastName: true, visitorNumber: true } },
+          members: { select: { id: true, firstName: true, lastName: true, visitorNumber: true, ref: true } },
           prices: { select: { name: true, price: true } },
         },
         orderBy: { registredTime: 'desc' },
@@ -1175,7 +1200,7 @@ export class MemberService {
           ...(memberWhere ? { members: memberWhere } : {}),
         },
         include: {
-          members: { select: { id: true, firstName: true, lastName: true, visitorNumber: true } },
+          members: { select: { id: true, firstName: true, lastName: true, visitorNumber: true, ref: true } },
           price: { select: { name: true, price: true } },
         },
         orderBy: { registredDate: 'desc' },
@@ -1188,7 +1213,7 @@ export class MemberService {
           ...(memberWhere ? { member: memberWhere } : {}),
         },
         include: {
-          member: { select: { id: true, firstName: true, lastName: true, visitorNumber: true } },
+          member: { select: { id: true, firstName: true, lastName: true, visitorNumber: true, ref: true } },
         },
         orderBy: { createdAt: 'desc' },
         take: 400,
@@ -1202,6 +1227,7 @@ export class MemberService {
         firstName: string;
         lastName: string | null;
         visitorNumber: number | null;
+        ref?: string | null;
         owedFromVisits: number;
         owedFromAbos: number;
         owedFromLedger: number;
@@ -1221,6 +1247,7 @@ export class MemberService {
           memberId: string;
           memberName: string;
           visitorNumber: number | null;
+          ref?: string | null;
           paymentRemindAt?: string | null;
           /** VISIT: the pass's catalog price and when the person left */
           listPrice?: number | null;
@@ -1234,6 +1261,7 @@ export class MemberService {
       firstName?: string | null;
       lastName?: string | null;
       visitorNumber?: number | null;
+      ref?: string | null;
     }) => {
       let row = byMember.get(m.id);
       if (!row) {
@@ -1242,6 +1270,7 @@ export class MemberService {
           firstName: m.firstName || 'Visiteur',
           lastName: m.lastName || null,
           visitorNumber: m.visitorNumber ?? null,
+          ref: m.ref ?? null,
           owedFromVisits: 0,
           owedFromAbos: 0,
           owedFromLedger: 0,
@@ -1285,6 +1314,7 @@ export class MemberService {
         memberId: j.memberID,
         memberName: memberName(j.members),
         visitorNumber: j.members.visitorNumber ?? null,
+        ref: j.members.ref ?? null,
       });
     }
 
@@ -1311,6 +1341,7 @@ export class MemberService {
         memberId: a.memberID,
         memberName: memberName(a.members),
         visitorNumber: a.members.visitorNumber ?? null,
+        ref: a.members.ref ?? null,
         paymentRemindAt: a.paymentRemindAt
           ? a.paymentRemindAt.toISOString()
           : null,
@@ -1334,6 +1365,7 @@ export class MemberService {
         memberId: l.memberId,
         memberName: memberName(l.member),
         visitorNumber: l.member.visitorNumber ?? null,
+        ref: l.member.ref ?? null,
       });
     }
 

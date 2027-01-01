@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Body,
   Controller,
   Delete,
@@ -46,6 +45,7 @@ import {
 } from './dtos/mobile.dto';
 import { PriceService } from '../price/price.service';
 import { requestIp } from './wifi-presence';
+import { ScanCodeService } from './scan-code.service';
 
 @Controller('mobile')
 @ApiTags('mobile')
@@ -53,6 +53,7 @@ export class MobileController {
   constructor(
     private readonly mobileService: MobileService,
     private readonly priceService: PriceService,
+    private readonly scanCodes: ScanCodeService,
   ) {}
 
   @Post('auth/register')
@@ -361,13 +362,7 @@ export class MobileController {
     @Body() dto: StartAutoSessionDto,
     @Req() req: { headers: Record<string, string | string[] | undefined>; ip?: string },
   ) {
-    const verdict = await this.mobileService.wifiVerdictFor(dto.memberId, requestIp(req));
-    if (verdict === 'block') throw new ForbiddenException('OFF_WIFI');
-    const session = await this.mobileService.startAutoSession(dto.memberId);
-    if (verdict === 'tag' && !(session as { alreadyOpen?: boolean } | null)?.alreadyOpen) {
-      await this.mobileService.tagOffWifi(dto.memberId);
-    }
-    return session;
+    return this.scanCodes.startAuto(dto.memberId, dto.scanCode, requestIp(req));
   }
 
   @Patch('session/:id/fix-tariff')
@@ -541,6 +536,7 @@ export class MobileController {
   }
 
   @Get('admin/staff-inbox')
+  @UseGuards(JwtAuthGuard)
   staffInbox(@Query('q') q?: string, @Query('organizationId') organizationId?: string) {
     return this.mobileService.listStaffInbox(q, organizationId);
   }

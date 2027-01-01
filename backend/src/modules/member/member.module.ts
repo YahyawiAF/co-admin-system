@@ -1,3 +1,4 @@
+import { JwtModule } from '@nestjs/jwt';
 import { Module } from '@nestjs/common';
 import { MemberController } from './member.controller';
 import { MemberService } from './member.service';
@@ -7,7 +8,7 @@ import { TypedEventEmitterModule } from '../event-emitter/typed-event-emitter.mo
 import { ErpSyncModule } from '../erp-sync/erp-sync.module';
 
 @Module({
-  imports: [EventsModule, TypedEventEmitterModule, ErpSyncModule],
+  imports: [JwtModule.register({ secret: process.env.JWT_ACCESS_SECRET }), EventsModule, TypedEventEmitterModule, ErpSyncModule],
   controllers: [MemberController],
   providers: [MemberService, PrismaService],
   exports: [MemberService],

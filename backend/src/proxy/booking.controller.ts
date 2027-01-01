@@ -25,6 +25,7 @@ export class BookingController {
       throw new HttpException(
         {
           status: 'error',
+          message: error.message,
           error: error.message,
           suggestion: this.getSuggestion(error.message),
         },
@@ -107,7 +108,7 @@ export class BookingController {
   }
 
   private getSuggestion(errorMsg: string): string {
-    if (errorMsg.includes('already booked')) {
+    if (errorMsg.includes('déjà prise')) {
       return 'Please choose different seats';
     }
     if (errorMsg.includes('Member not found')) {

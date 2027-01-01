@@ -10,6 +10,7 @@ import {
   IsString,
   Min,
   MinLength,
+  MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -57,10 +58,10 @@ export class QuickRegisterDto {
   @IsNotEmpty()
   firstName: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  lastName: string;
+  lastName?: string;
 
   @ApiProperty({ example: '+21620123456' })
   @IsString()
@@ -192,6 +193,13 @@ export class StartAutoSessionDto {
   @IsString()
   @IsNotEmpty()
   memberId: string;
+
+  /** Code of the QR a staff member showed (« Faire scanner ») */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  scanCode?: string;
 }
 
 export class FixSessionTariffDto {
