@@ -22,6 +22,7 @@ import { queryKeys } from "@/lib/query-client";
 import type { AwayArrival, MobileSeatMode } from "@/lib/types";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
+import { memberLabel } from "@/lib/member-label";
 
 /** `compact`: one « Accueil » button showing the state, the switches inside (computers). */
 export function JournalReceptionToggles({ compact = false }: { compact?: boolean }) {
@@ -196,10 +197,7 @@ export function JournalReceptionToggles({ compact = false }: { compact?: boolean
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="font-medium">
-                        {row.name}
-                        {row.visitorNumber != null
-                          ? ` · #${row.visitorNumber}`
-                          : ""}
+                        {memberLabel(row)}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {row.forfait || "Forfait"}

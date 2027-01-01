@@ -47,6 +47,8 @@ import { queryKeys } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { useStaffAccess } from "@/lib/staff-access";
 import type { DebtorItem, DebtorSource } from "@/lib/types";
+import { RefChip } from "@/components/admin/MemberTag";
+import { personName } from "@/lib/member-label";
 
 type Filter = "OPEN" | "VISIT" | "ABONNEMENT" | "RELANCE" | "LEDGER" | "HISTORY";
 
@@ -381,12 +383,10 @@ export default function ImpayesPage() {
                     )}
                   >
                     <TableCell>
-                      {item.visitorNumber != null
-                        ? `#${item.visitorNumber}`
-                        : "—"}
+                      <RefChip value={item.ref} />
                     </TableCell>
                     <TableCell className="font-medium">
-                      {item.memberName}
+                      {personName(item) || "Sans nom"}
                     </TableCell>
                     <TableCell>
                       <SourceBadge

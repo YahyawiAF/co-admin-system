@@ -1,3 +1,4 @@
+import { memberLabel } from "@/lib/member-label";
 /** Indexed like `Date.getDay()` (0 = dimanche). */
 export const WEEKDAY_LABELS = [
   "Dimanche",
@@ -28,11 +29,9 @@ export function decimalHourLabel(h: number) {
 export function memberName(m?: {
   firstName?: string | null;
   lastName?: string | null;
-  visitorNumber?: number | null;
+  ref?: string | null;
 } | null) {
-  if (!m) return "Membre";
-  const name = [m.firstName, m.lastName].filter(Boolean).join(" ").trim() || "Membre";
-  return m.visitorNumber != null ? `${name} #${m.visitorNumber}` : name;
+  return m ? memberLabel(m) : "Membre";
 }
 
 export function percentDelta(value: number, base: number): number | null {

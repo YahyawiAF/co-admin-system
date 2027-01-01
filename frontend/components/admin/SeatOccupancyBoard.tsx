@@ -1,18 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, Fragment } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Map as MapIcon, Timer, Eraser } from "lucide-react";
-import { toast } from "sonner";
+import { ClearSpaceDialog } from "@/components/admin/seats/ClearSpaceDialog";
+import { SeatBoardPhone } from "@/components/admin/seats/SeatBoardPhone";
+import { SeatTodayHistory } from "@/components/admin/seats/SeatTodayHistory";
+import { useIsNarrow } from "@/lib/use-is-phone";
 import { RelocateSeatDialog } from "@/components/admin/RelocateSeatDialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -24,8 +25,6 @@ import {
   journalApi,
   abonnementsApi,
   opsEventsApi,
-  mobileApi,
-  pricesApi,
 } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
 import type { Abonnement, Journal, SeatStay, Space, SpaceSeat } from "@/lib/types";
@@ -38,7 +37,6 @@ import {
   remainingMs,
   visitorLabel,
   groupOf,
-  isJournalPack,
 } from "@/lib/journal-utils";
 import { cn } from "@/lib/utils";
 import { compareNaturalLabel } from "@/lib/seat-booking";
@@ -62,56 +60,6 @@ function formatRemain(ms: number | null) {
   else if (m <= 0) core = `${h} h`;
   else core = `${h} h ${String(m).padStart(2, "0")} min`;
   return ms < 0 ? `+${core}` : core;
-}
-
-function SeatTodayHistory({
-  stays,
-  occupied,
-  excludeJournalId,
-  excludeMemberId,
-}: {
-  stays: SeatStay[];
-  occupied: boolean;
-  excludeJournalId?: string | null;
-  excludeMemberId?: string | null;
-}) {
-  const previous = stays
-    .filter((s) => !!s.to)
-    .filter((s) => !excludeJournalId || s.journalId !== excludeJournalId)
-    .filter(
-      (s) =>
-        !excludeMemberId || !s.memberId || s.memberId !== excludeMemberId
-    )
-    .sort(
-      (a, b) =>
-        new Date(b.to as string).getTime() - new Date(a.to as string).getTime()
-    )
-    .slice(0, 3);
-  if (!previous.length) return null;
-  return (
-    <div className="mt-3 border-t border-dashed pt-2">
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {occupied ? "Avant sur cette place" : "Plus tôt aujourd'hui"}
-      </p>
-      <ul className="mt-1 space-y-0.5">
-        {previous.map((s, i) => (
-          <li
-            key={`${s.memberId || s.memberName}-${s.from}-${i}`}
-            className="text-[11px] text-muted-foreground"
-          >
-            <span className="font-medium text-foreground/70">
-              {s.memberName}
-            </span>
-            <span className="tabular-nums">
-              {" "}
-              {format(new Date(s.from), "HH:mm")}–
-              {format(new Date(s.to as string), "HH:mm")}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
 }
 
 type OccupancyRow = {
@@ -138,7 +86,37 @@ type Props = {
   focusSpaceId?: string | null;
 };
 
-export function SeatOccupancyBoard({
+/** Phones and small tablets: the list for the thumb. Wider: the plan. */
+export function SeatOccupancyBoard(props: Props) {
+  const narrow = useIsNarrow();
+  const [open, setOpen] = useState(false);
+  if (!narrow) return <SeatPlanBoard {...props} />;
+  const controlled = props.open !== undefined;
+  const change = (o: boolean) => (controlled ? props.onOpenChange?.(o) : setOpen(o));
+  return (
+    <>
+      <Button
+        variant={props.variant === "icon" ? "ghost" : "outline"}
+        size={props.variant === "icon" ? "icon" : "default"}
+        className={cn("gap-2", props.triggerClassName)}
+        title="Places"
+        onClick={() => change(true)}
+      >
+        <MapIcon className="h-5 w-5" />
+        {props.variant === "icon" ? null : "Places"}
+      </Button>
+      <SeatBoardPhone
+        open={controlled ? !!props.open : open}
+        onOpenChange={change}
+        date={props.date}
+        focusSeatLabel={props.focusSeatLabel}
+        focusSpaceId={props.focusSpaceId}
+      />
+    </>
+  );
+}
+
+function SeatPlanBoard({
   date,
   triggerClassName,
   variant = "default",
@@ -160,8 +138,6 @@ export function SeatOccupancyBoard({
   );
   const [relocateOpen, setRelocateOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
-  const [convertToForfait, setConvertToForfait] = useState(true);
-  const [clearPriceId, setClearPriceId] = useState("");
   const [personFilter, setPersonFilter] = useState<"all" | "abonnement" | "visitor">(
     "all"
   );
@@ -169,7 +145,6 @@ export function SeatOccupancyBoard({
   const listItemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [now, setNow] = useState(Date.now());
   const day = date || new Date();
-  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!open) return;
@@ -194,15 +169,6 @@ export function SeatOccupancyBoard({
     enabled: open,
     refetchInterval: open ? 15_000 : false,
   });
-  const { data: prices = [] } = useQuery({
-    queryKey: queryKeys.prices,
-    queryFn: () => pricesApi.list(),
-    enabled: open && clearOpen,
-  });
-  const dayPacks = useMemo(
-    () => (prices || []).filter((p) => isJournalPack(p)),
-    [prices]
-  );
   const { data: journalPage } = useQuery({
     queryKey: queryKeys.journal(day),
     queryFn: () => journalApi.list({ journalDate: day, perPage: 200 }),
@@ -506,36 +472,6 @@ export function SeatOccupancyBoard({
     [bookings, spaceId]
   );
 
-  const clearSpace = useMutation({
-    mutationFn: async () => {
-      if (!spaceId) throw new Error("Choisissez un espace");
-      if (convertToForfait) {
-        const priceId = clearPriceId || dayPacks[0]?.id;
-        if (!priceId) throw new Error("Choisissez un forfait");
-        return mobileApi.clearSpaceToForfait({
-          spaceId,
-          priceId,
-          convert: true,
-        });
-      }
-      return facilityApi.clearSpaceSeats(spaceId);
-    },
-    onSuccess: (res) => {
-      toast.success(
-        `${res.cleared} place(s) libérée(s)${
-          "converted" in res && Array.isArray(res.converted)
-            ? ` · ${res.converted.filter((c) => c.ok).length} forfait(s)`
-            : ""
-        }`
-      );
-      setClearOpen(false);
-      queryClient.invalidateQueries({ queryKey: ["bookings"] });
-      queryClient.invalidateQueries({ queryKey: ["facility-occupancy"] });
-      queryClient.invalidateQueries({ queryKey: ["journal"] });
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -590,70 +526,25 @@ export function SeatOccupancyBoard({
             );
           })}
           {spaceId ? (
-            <Dialog open={clearOpen} onOpenChange={setClearOpen}>
-              <DialogTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="gap-1.5 text-rose-700"
-                  disabled={!occupiedInSpace.length}
-                >
-                  <Eraser className="h-3.5 w-3.5" />
-                  Libérer l&apos;espace
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-md">
-                <DialogHeader>
-                  <DialogTitle>
-                    Libérer {activeSpace?.name || "cet espace"}
-                  </DialogTitle>
-                </DialogHeader>
-                <p className="text-sm text-muted-foreground">
-                  {occupiedInSpace.length} place(s) non permanente(s) seront
-                  libérées. Les bureaux d&apos;abonnement permanents sont
-                  conservés.
-                </p>
-                <label className="mt-3 flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={convertToForfait}
-                    onChange={(e) => setConvertToForfait(e.target.checked)}
-                  />
-                  Convertir les occupants en forfait jour
-                </label>
-                {convertToForfait ? (
-                  <div className="mt-2 space-y-1">
-                    <Label>Forfait</Label>
-                    <select
-                      className="h-10 w-full rounded-md border px-2 text-sm"
-                      value={clearPriceId || dayPacks[0]?.id || ""}
-                      onChange={(e) => setClearPriceId(e.target.value)}
-                    >
-                      {dayPacks.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} · {p.price} DT
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : null}
-                <DialogFooter className="mt-4 gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => setClearOpen(false)}
-                  >
-                    Annuler
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={clearSpace.isPending}
-                    onClick={() => clearSpace.mutate()}
-                  >
-                    Confirmer
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5 text-rose-700"
+                disabled={!occupiedInSpace.length}
+                onClick={() => setClearOpen(true)}
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                Libérer l&apos;espace
+              </Button>
+              <ClearSpaceDialog
+                open={clearOpen}
+                onOpenChange={setClearOpen}
+                spaceId={spaceId}
+                spaceName={activeSpace?.name}
+                count={occupiedInSpace.length}
+              />
+            </>
           ) : null}
         </div>
 

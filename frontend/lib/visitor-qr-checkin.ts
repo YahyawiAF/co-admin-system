@@ -5,6 +5,7 @@ import {
   isFreshScanTime,
   markCheckinReward,
 } from "@/lib/visitorCache";
+import { forgetScanCode, readScanCode, saveScanNote, scanNoteFor } from "@/lib/scan-code";
 
 /**
  * After a QR scan (+ optional signup): open or create the AUTO session.
@@ -27,11 +28,14 @@ export function startFromQrEntry(opts: {
   const running = inFlight.get(opts.memberId);
   if (running) return running;
   const job = (async () => {
-    const session = await mobileApi.startAutoSession(opts.memberId);
+    // QR shown by staff: proof of presence and maybe a place, for this check-in only
+    const session = await mobileApi.startAutoSession(opts.memberId, readScanCode(opts.org));
+    saveScanNote(opts.org, scanNoteFor(session?.scan, session?.seat?.seatLabel));
     if (session && !session.alreadyOpen && !session.resumed) {
       markCheckinReward(opts.org, !!session.firstVisit);
     }
     clearQrEntry(opts.org);
+    forgetScanCode(opts.org);
     return session;
   })().finally(() => {
     inFlight.delete(opts.memberId);
@@ -57,6 +61,6 @@ export function wantsQrCheckin(org: string): boolean {
 }
 
 /** Accueil URL that carries the scan time as check-in intent. */
-export function qrCheckinHref(org: string, at: number): string {
-  return `/m/${org}?checkin=${at}`;
+export function qrCheckinHref(org: string, at: number, scanCode?: string | null): string {
+  return `/m/${org}?checkin=${at}${scanCode ? `&c=${scanCode}` : ""}`;
 }

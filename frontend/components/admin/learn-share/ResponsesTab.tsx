@@ -26,6 +26,7 @@ import {
   type SurveyResponseRow,
 } from "@/lib/surveys";
 import { SourceTag, TypeBadge } from "./shared";
+import { memberLabel } from "@/lib/member-label";
 
 const PAGE = 50;
 
@@ -314,8 +315,8 @@ function LinkDialog({ survey, row, onClose }: { survey: SurveyDetail; row: Surve
                   {(m.firstName?.[0] ?? "?") + (m.lastName?.[0] ?? "")}
                 </span>
                 <span>
-                  <b className="block text-sm">{`${m.firstName ?? ""} ${m.lastName ?? ""}`.trim() || "Sans nom"}</b>
-                  <span className="text-xs text-muted-foreground">{m.phone}{m.visitorNumber ? ` · n° ${m.visitorNumber}` : ""}</span>
+                  <b className="block text-sm">{memberLabel(m)}</b>
+                  <span className="text-xs text-muted-foreground">{m.phone}</span>
                 </span>
               </button>
             ))}

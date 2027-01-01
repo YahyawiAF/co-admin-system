@@ -1,4 +1,6 @@
 import { BadRequestException, Injectable, HttpStatus } from '@nestjs/common';
+import { createMember } from '../member/member-ref';
+import { realName } from '../member/member-name';
 import { PrismaService } from '../../../database/prisma.service';
 import { firstVisitTimes, onFirstVisitDay, visitDaysByMember, visitNumberAt } from '../member/first-visit';
 import { UpdateJournalDto } from './dtos/updateJournal.dto';
@@ -835,14 +837,12 @@ export class JournalService {
         _max: { visitorNumber: true },
       });
       const visitorNumber = (max._max.visitorNumber || 0) + 1;
-      member = await this.prisma.member.create({
+      member = await createMember(this.prisma, {
         data: {
           organizationId: org.id,
           phone: phone || undefined,
           firstName:
-            data.firstName?.trim() ||
-            journal.guestName ||
-            `Visiteur ${visitorNumber}`,
+            data.firstName?.trim() || realName(journal.guestName),
           lastName: data.lastName?.trim() || undefined,
           visitorNumber,
           credits: 0,

@@ -66,6 +66,8 @@ type Props = {
   pending: boolean;
   error?: string | null;
   onStart: () => void;
+  /** In-app scan: the code of a staff QR, null for the printed one */
+  onScan: (code: string | null) => void;
 };
 
 /** "Mission du jour": the home hero — one glowing tap (or the QR) to check in, tarif auto. */
@@ -77,6 +79,7 @@ export function StartSessionCard({
   pending,
   error,
   onStart,
+  onScan,
 }: Props) {
   const { slug } = useOrg();
   const creditUsed =
@@ -130,7 +133,7 @@ export function StartSessionCard({
           </span>
           <span className="relative whitespace-nowrap">{pending ? "Pointage…" : "Je suis arrivé"}</span>
         </button>
-        <ScanQrPresence slug={slug} variant="icon" pending={pending} onConfirmed={onStart} />
+        <ScanQrPresence slug={slug} variant="icon" pending={pending} onConfirmed={onScan} />
       </div>
       {error ? (
         <p className="mt-2 rounded-xl bg-white/15 px-2 py-1 text-center text-xs font-semibold">{error}</p>

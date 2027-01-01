@@ -22,12 +22,15 @@ import {
   mobileApi,
 } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
+import { useArrivalPopupsHeld } from "@/lib/arrival-screen";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 import type { ProductOrder } from "@/lib/types";
+import { memberLabel } from "@/lib/member-label";
 
 export function ProductOrderBell({ openRequest = 0 }: { openRequest?: number }) {
   const queryClient = useQueryClient();
   const { socket } = useRealtime();
+  const { ref: heldRef } = useArrivalPopupsHeld();
   const [current, setCurrent] = useState<ProductOrder | null>(null);
 
   const { data: pending = [] } = useQuery({
@@ -63,7 +66,7 @@ export function ProductOrderBell({ openRequest = 0 }: { openRequest?: number }) 
       queryClient.invalidateQueries({
         queryKey: queryKeys.productOrdersPending,
       });
-      setCurrent(payload);
+      if (!heldRef.current) setCurrent(payload);
     };
     socket.on("product_order", onOrder);
     return () => {
@@ -161,8 +164,7 @@ export function ProductOrderBell({ openRequest = 0 }: { openRequest?: number }) 
                 />
                 <div className="min-w-0">
                   <p className="font-semibold">
-                    {display.memberName || "Visiteur"}
-                    {display.visitorNumber ? ` #${display.visitorNumber}` : ""}
+                    {memberLabel(display)}
                   </p>
                   <p className="text-sm text-muted-foreground">
                     {display.phone || "—"}
@@ -189,7 +191,7 @@ export function ProductOrderBell({ openRequest = 0 }: { openRequest?: number }) 
               </div>
 
               {activeSpace ? (
-                <div className="max-h-64 overflow-auto rounded-md border bg-muted/20 p-2">
+                <div className="max-h-64 overflow-auto rounded-md border bg-muted/20 p-2 max-md:hidden">
                   <FloorPlanCanvas
                     space={activeSpace}
                     bookings={bookings}
@@ -209,7 +211,7 @@ export function ProductOrderBell({ openRequest = 0 }: { openRequest?: number }) 
                       variant={p.id === display.id ? "default" : "outline"}
                       onClick={() => setCurrent(p)}
                     >
-                      {p.memberName || "Visiteur"}
+                      {memberLabel(p)}
                     </Button>
                   ))}
                 </div>

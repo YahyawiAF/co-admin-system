@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useQrCamera } from "@/lib/hooks/use-qr-camera";
+import { scanCodeIn } from "@/lib/scan-code";
 
 function isOrgQr(text: string, slug: string): boolean {
   const t = text.trim();
@@ -27,7 +28,8 @@ type Props = {
   disabled?: boolean;
   error?: string | null;
   hint?: string | null;
-  onConfirmed: () => void;
+  /** Code of a staff QR (« Faire scanner »), null for the printed QR */
+  onConfirmed: (code: string | null) => void;
   /** "tile": square action tile only — the parent renders hint / error; "icon": round glass button */
   variant?: "card" | "tile" | "icon";
 };
@@ -53,7 +55,7 @@ export function ScanQrPresence({
     onValue: (value) => {
       if (isOrgQr(value, slug)) {
         setOpen(false);
-        onConfirmedRef.current();
+        onConfirmedRef.current(scanCodeIn(value));
         return true;
       }
       if (lastBad.current !== value) {

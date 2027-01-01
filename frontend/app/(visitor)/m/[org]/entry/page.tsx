@@ -3,12 +3,20 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import {
+  clearQrEntry,
   isFreshScanTime,
   loadVisitorCache,
   markQrEntry,
 } from "@/lib/visitorCache";
 import { restoreVisitor } from "@/lib/visitor-remember";
 import { qrCheckinHref, startFromQrEntry } from "@/lib/visitor-qr-checkin";
+import {
+  forgetScanCode,
+  rememberScanCode,
+  saveScanNote,
+  scanCodeIn,
+  scanRefusedNote,
+} from "@/lib/scan-code";
 
 /**
  * First load (the scan): write the scan time into the URL as ?at=.
@@ -49,6 +57,9 @@ export default function VisitorEntryPage() {
         return;
       }
       markQrEntry(slug);
+      // « Faire scanner »: the staff QR carries a code; the printed one drops any old code
+      const scanCode = scanCodeIn(window.location.href);
+      rememberScanCode(slug, scanCode);
       // Safari can wipe localStorage after 7 days: fall back to the long-lived cookie
       const memberId = loadVisitorCache(slug)?.memberId || (await restoreVisitor(slug));
       if (memberId) {
@@ -61,16 +72,24 @@ export default function VisitorEntryPage() {
           if (cancelled) return;
           window.location.replace(`/m/${slug}/session`);
           return;
-        } catch {
+        } catch (e) {
           if (cancelled) return;
+          if (scanCode && e instanceof Error && !(e instanceof TypeError)) {
+            // The server said no to this QR: say it, never try again alone
+            saveScanNote(slug, scanRefusedNote(e.message));
+            clearQrEntry(slug);
+            forgetScanCode(slug);
+            window.location.replace(`/m/${slug}`);
+            return;
+          }
           setLabel("Accueil…");
-          window.location.replace(qrCheckinHref(slug, at));
+          window.location.replace(qrCheckinHref(slug, at, scanCode));
           return;
         }
       }
       if (cancelled) return;
       setLabel("Accueil…");
-      window.location.replace(qrCheckinHref(slug, at));
+      window.location.replace(qrCheckinHref(slug, at, scanCode));
     })();
 
     return () => {

@@ -33,6 +33,7 @@ import {
   peopleOf,
   visitAmountDue,
   visitPaidAmount,
+  visitorLabel,
 } from "@/lib/journal-utils";
 import { memberDiscountPercent } from "@/lib/member-discount";
 import { JournalPricingTimeline } from "@/components/admin/JournalPricingCells";
@@ -252,12 +253,7 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
     (p) => (p.isActive !== false && isJournalPack(p)) || p.id === priceId
   );
 
-  const name =
-    journal?.members?.firstName ||
-    journal?.member?.firstName ||
-    journal?.guestName ||
-    "Visiteur";
-  const number = journal?.members?.visitorNumber || journal?.member?.visitorNumber;
+  const name = journal ? visitorLabel(journal) : "Visiteur";
   const leftUnpaid = !!journal && !journal.isPayed && !!journal.leaveTime && !journal.isReservation;
   const dt = (n: number) => `${n.toFixed(3)} DT`;
 
@@ -280,7 +276,6 @@ export function JournalEditSheet({ journal, open, onOpenChange }: Props) {
               <div className="min-w-0">
                 <DialogTitle className="text-xl font-extrabold">
                   {name}
-                  {number ? ` #${number}` : ""}
                 </DialogTitle>
                 <div className="flex flex-wrap gap-1.5 pt-1 text-xs font-bold">
                   <span className="rounded-full bg-white/20 px-2.5 py-0.5">

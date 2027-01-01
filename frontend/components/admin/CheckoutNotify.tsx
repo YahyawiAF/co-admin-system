@@ -2,11 +2,12 @@
 
 import { useEffect } from "react";
 import { toast } from "sonner";
+import { memberLabel } from "@/lib/member-label";
 import { useRealtime } from "@/lib/realtime/RealtimeProvider";
 
 type CheckoutPayload = {
   visitLabel?: string;
-  visitorNumber?: number | null;
+  ref?: string | null;
   durationLabel?: string;
   priceName?: string | null;
   isPayed?: boolean;
@@ -18,9 +19,7 @@ export function CheckoutNotify() {
   useEffect(() => {
     if (!socket) return;
     const onCheckout = (payload: CheckoutPayload) => {
-      const who =
-        payload.visitLabel ||
-        (payload.visitorNumber ? `#${payload.visitorNumber}` : "Visiteur");
+      const who = memberLabel({ name: payload.visitLabel, ref: payload.ref });
       const desc = [
         payload.durationLabel,
         payload.priceName,

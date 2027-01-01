@@ -242,6 +242,7 @@ export class FacilityService {
             firstName: true,
             lastName: true,
             visitorNumber: true,
+            ref: true,
           },
         },
         prices: { select: { name: true } },
@@ -271,6 +272,7 @@ export class FacilityService {
       memberId: string | null;
       name: string;
       visitorNumber: number | null;
+      ref?: string | null;
       forfait: string | null;
       seatLabel: string | null;
       spaceName: string | null;
@@ -291,6 +293,7 @@ export class FacilityService {
         memberId: j.memberID,
         name,
         visitorNumber: j.members?.visitorNumber ?? null,
+        ref: j.members?.ref ?? null,
         forfait: j.prices?.name || null,
         seatLabel: seat?.seatLabel || null,
         spaceName: seat?.spaceName || null,
@@ -313,6 +316,7 @@ export class FacilityService {
             firstName: true,
             lastName: true,
             visitorNumber: true,
+            ref: true,
           },
         },
         price: { select: { name: true } },
@@ -329,6 +333,7 @@ export class FacilityService {
           [r.member.firstName, r.member.lastName].filter(Boolean).join(' ') ||
           'Visiteur',
         visitorNumber: r.member.visitorNumber ?? null,
+        ref: r.member.ref ?? null,
         forfait: r.price?.name || null,
         seatLabel: r.seatLabel || seat?.seatLabel || null,
         spaceName: seat?.spaceName || null,

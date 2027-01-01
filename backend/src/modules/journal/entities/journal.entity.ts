@@ -61,6 +61,10 @@ export class JournalEntity {
   @ApiProperty()
   isAnonymous: boolean;
 
+  /** Opened by the member from the app or the web page */
+  @ApiProperty()
+  viaApp: boolean;
+
   @ApiProperty({ required: false, nullable: true })
   guestName: string | null;
 

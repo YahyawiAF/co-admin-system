@@ -28,11 +28,12 @@ import { AbonnementSeatMap } from "@/components/admin/AbonnementSeatMap";
 import { visitRequestsApi } from "@/lib/api/resources";
 import { queryKeys } from "@/lib/query-client";
 import type { VisitRequest } from "@/lib/types";
+import { personName } from "@/lib/member-label";
+import { RefChip } from "@/components/admin/MemberTag";
 
 function memberLabel(req: VisitRequest) {
   const m = req.member;
-  const name = [m?.firstName, m?.lastName].filter(Boolean).join(" ").trim();
-  return name || m?.phone || "Visiteur";
+  return personName(m) || m?.phone || "Sans nom";
 }
 
 function needsReservedSeat(req: VisitRequest) {
@@ -158,9 +159,7 @@ export function SubscriptionRequestsPanel() {
                 return (
                   <TableRow key={req.id} className="bg-white/70">
                     <TableCell>
-                      {req.member?.visitorNumber != null
-                        ? `#${req.member.visitorNumber}`
-                        : "—"}
+                      <RefChip value={req.member?.ref} />
                     </TableCell>
                     <TableCell>
                       <div className="font-medium">{memberLabel(req)}</div>

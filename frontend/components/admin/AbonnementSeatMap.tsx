@@ -8,6 +8,8 @@ import { FloorPlanCanvas } from "@/components/admin/FloorPlanCanvas";
 import { bookingApi, facilityApi } from "@/lib/api/resources";
 import type { SpaceSeat } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { SeatField, SeatPickerScreen } from "@/components/admin/seats/SeatPickerScreen";
+import { useIsNarrow } from "@/lib/use-is-phone";
 
 type Props = {
   selectedLabel?: string | null;
@@ -28,6 +30,8 @@ export function AbonnementSeatMap({
   className,
   allowOccupied = false,
 }: Props) {
+  const narrow = useIsNarrow();
+  const [phoneOpen, setPhoneOpen] = useState(false);
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const { data: layout } = useQuery({
     queryKey: ["facility-layout"],
@@ -99,6 +103,11 @@ export function AbonnementSeatMap({
       .map((s) => s.id);
   }, [activeSpace, highlightLabels, selectedLabel]);
 
+  const phoneValue = useMemo(
+    () => (selectedLabel && spaceId ? [{ label: selectedLabel, spaceId }] : []),
+    [selectedLabel, spaceId],
+  );
+
   const pickSeat = (seat: SpaceSeat) => {
     if (!onSelect) return;
     const booking = bookedBySeat.get(seat.label);
@@ -113,6 +122,47 @@ export function AbonnementSeatMap({
     }
     onSelect(seat.label === selectedLabel ? null : seat.label, spaceId);
   };
+
+  if (narrow) {
+    // Nothing to choose: the fixed places as plain words
+    if (!onSelect) {
+      const labels = [...new Set([...(selectedLabel ? [selectedLabel] : []), ...highlightLabels])];
+      return labels.length ? <p className={cn("text-base font-bold", className)}>Place {labels.join(", ")}</p> : null;
+    }
+    return (
+      <div className={className}>
+        <SeatField labels={selectedLabel ? [selectedLabel] : []} onOpen={() => setPhoneOpen(true)} />
+        <SeatPickerScreen
+          open={phoneOpen}
+          onOpenChange={setPhoneOpen}
+          title="Place fixe"
+          memberId={currentMemberId}
+          allowTaken={allowOccupied}
+          spaceId={spaceId}
+          value={phoneValue}
+          action={(label) => `Garder la place ${label}`}
+          onConfirm={([seat]) => {
+            onSelect(seat.label, seat.spaceId);
+            setPhoneOpen(false);
+          }}
+          second={
+            selectedLabel ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelect(null, spaceId);
+                  setPhoneOpen(false);
+                }}
+                className="h-12 w-full rounded-2xl border-2 text-[15px] font-bold"
+              >
+                Sans place fixe
+              </button>
+            ) : null
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className={cn("space-y-2", className)}>

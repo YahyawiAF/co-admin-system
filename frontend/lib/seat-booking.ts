@@ -26,10 +26,10 @@ export function bookedLabelsForSpace(
   );
 }
 
-export function bookingForSeatInSpace(
-  bookings: Array<
-    Pick<SeatBooking, "isBooked" | "seatId"> & { spaceId?: string | null }
-  >,
+export function bookingForSeatInSpace<
+  B extends Pick<SeatBooking, "isBooked" | "seatId"> & { spaceId?: string | null },
+>(
+  bookings: B[],
   spaceId: string,
   seatLabel: string
 ) {
