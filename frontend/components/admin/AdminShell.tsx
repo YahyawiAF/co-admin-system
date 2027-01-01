@@ -18,6 +18,7 @@ import { ProductOrderBell } from "@/components/admin/ProductOrderBell";
 import { StaffInboxBell } from "@/components/admin/StaffInboxBell";
 import { BookingRequestBell } from "@/components/admin/BookingRequestBell";
 import { CheckoutNotify } from "@/components/admin/CheckoutNotify";
+import { AdminOffline } from "@/components/admin/AdminOffline";
 import { AdminAlerts } from "@/components/admin/AdminAlerts";
 import { disableAdminPush } from "@/lib/admin-alerts";
 import { JournalAlertNavBell } from "@/components/admin/JournalAlertCenter";
@@ -202,6 +203,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </>
           ) : null}
         </header>
+        <AdminOffline />
         {/* Phones: the page title is in the top bar */}
         <main className={cn("flex-1 p-4 md:p-6 max-sm:pt-2 max-sm:[&_h1]:sr-only", journalOps && "max-sm:pb-32")}>{children}</main>
         {journalOps ? <PhoneTabBar /> : null}

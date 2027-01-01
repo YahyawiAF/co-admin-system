@@ -77,13 +77,7 @@ export default function DashboardPage() {
 
   const { data: abonnements = [] } = useQuery({
     queryKey: queryKeys.abonnements,
-    queryFn: async () => {
-      try {
-        return await abonnementsApi.list();
-      } catch {
-        return [];
-      }
-    },
+    queryFn: () => abonnementsApi.list(),
   });
 
   const { data: pending = [] } = useQuery({

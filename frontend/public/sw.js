@@ -55,30 +55,52 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
+  // Admin: pages stored ahead by the app (lib/admin-offline.ts savePages)
+  if (req.headers.get("X-Save-Page")) {
+    event.respondWith(
+      fetch(req).then(async (res) => {
+        if (res.ok && !res.redirected) {
+          const copy = res.clone();
+          await caches.open(SHELL_CACHE).then((c) => c.put(url.pathname, copy));
+        }
+        return res;
+      })
+    );
+    return;
+  }
   // Never cache API
   if (url.pathname.startsWith("/api") || url.pathname.includes("/mobile/")) {
     return;
   }
   // Network-first for navigations / HTML; cache fallback when offline
   if (req.mode === "navigate" || req.destination === "document") {
+    const isVisitor = /^\/m(\/|$)/.test(url.pathname);
+    // Admin: one copy per page whatever its ?tab= / ?date=
+    const key = isVisitor ? req : url.pathname;
     const network = fetch(req).then((res) => {
       if (res.ok) {
         const copy = res.clone();
-        caches.open(SHELL_CACHE).then((c) => c.put(req, copy));
+        caches.open(SHELL_CACHE).then((c) => c.put(key, copy));
       }
       return res;
     });
     // Offline on a page never opened: the space's home (/m/<org>) is the next best page
     const orgHome = url.pathname.match(/^\/m\/[^/]+/)?.[0];
+    const savedPage = () => caches.match(key, { ignoreVary: !isVisitor });
     const fallback = () =>
-      caches
-        .match(req)
+      savedPage()
         .then((cached) => cached || (orgHome && caches.match(orgHome)))
+        .then(async (cached) => {
+          if (cached || isVisitor) return cached;
+          // Admin page not stored: the Journal if this device has it
+          const journal = url.pathname !== "/journal" && (await caches.match("/journal", { ignoreVary: true }));
+          return journal ? Response.redirect("/journal") : undefined;
+        })
         .then((cached) => cached || caches.match("/m"));
     const timeout = new Promise((resolve) => {
       setTimeout(() => {
         // Only bail out to the cache when we actually have something cached
-        caches.match(req).then((cached) => {
+        savedPage().then((cached) => {
           if (cached) resolve(cached);
         });
       }, NAV_TIMEOUT_MS);

@@ -61,7 +61,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const next = await authApi.refresh(refreshToken);
           persistUser(next);
           return next.accessToken;
-        } catch {
+        } catch (e) {
+          // No network (fetch → TypeError): still signed in, try again later
+          if (e instanceof TypeError) throw e;
           // Keep session if another request already rotated the RT
           // and we still have a usable access token.
           const stillValid = authApi.getStoredToken();
