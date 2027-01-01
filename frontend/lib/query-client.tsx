@@ -1,22 +1,44 @@
 "use client";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { format } from "date-fns";
+import { toast } from "sonner";
+import { NetworkError, isVisitorApp, keepQuery, restoreIfSlow, restoreQuery } from "@/lib/admin-offline";
 
 function makeQueryClient() {
+  const queryCache = new QueryCache({
+    onSuccess: (_, query) => keepQuery(query),
+    onError: (e, query) => {
+      if (e instanceof NetworkError) void restoreQuery(query);
+    },
+  });
+  queryCache.subscribe((e) => {
+    if (e.type === "updated" && e.action.type === "fetch") restoreIfSlow(e.query);
+  });
   return new QueryClient({
+    queryCache,
+    mutationCache: new MutationCache({
+      // Actions without their own error message must not fail in silence offline
+      onError: (e, _vars, _ctx, mutation) => {
+        if (e instanceof NetworkError && !mutation.options.onError && !isVisitorApp()) {
+          toast.error(e.message, { id: "offline" });
+        }
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,
         gcTime: 30 * 60_000,
         refetchOnWindowFocus: false,
         refetchOnReconnect: true,
-        retry: 1,
+        // Admin, no network: fail at once so the saved list shows (a retry would wait for the network)
+        retry: (count) => count < 1 && (isVisitorApp() || navigator.onLine),
         networkMode: "offlineFirst",
       },
       mutations: {
-        networkMode: "online",
+        // Admin: an action refused offline must not leave by itself once the network is back
+        networkMode: isVisitorApp() ? "online" : "always",
         retry: 0,
       },
     },

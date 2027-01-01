@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { serverFailed } from "@/lib/admin-offline";
 import { cn } from "@/lib/utils";
 
 /** Refetch every query on screen (and mark the rest stale) without reloading the page. */
@@ -17,7 +18,8 @@ export function RefreshButton({ className }: { className?: string }) {
     setBusy(true);
     try {
       await queryClient.invalidateQueries({ refetchType: "active" });
-      toast.success("Actualisé", { duration: 1500 });
+      if (serverFailed()) toast.error("Pas de connexion", { id: "offline" });
+      else toast.success("Actualisé", { duration: 1500 });
     } catch {
       toast.error("Actualisation impossible");
     } finally {

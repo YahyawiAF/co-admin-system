@@ -1,5 +1,6 @@
 // Centralized HTTP client with automatic token refresh
 import { visitorAuthHeader } from "@/lib/visitorCache";
+import { NetworkError, setServerFailed } from "@/lib/admin-offline";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
@@ -80,6 +81,26 @@ async function readBody<T>(response: Response): Promise<T> {
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/** fetch, with words staff understand when the server cannot be reached. */
+async function reach(url: string, init: RequestInit): Promise<Response> {
+  try {
+    const response = await fetch(url, init);
+    setServerFailed(false);
+    return response;
+  } catch (e) {
+    if (!(e instanceof TypeError)) throw e;
+    setServerFailed(true);
+    const reading = !init.method || init.method === "GET";
+    throw new NetworkError(
+      reading
+        ? "Pas de connexion"
+        : navigator.onLine
+          ? "Pas de réponse du serveur : vérifie avant de recommencer"
+          : "Hors ligne : rien n’est enregistré"
+    );
+  }
+}
+
 interface RequestOptions extends RequestInit {
   skipAuth?: boolean;
   skipAutoRefresh?: boolean;
@@ -94,7 +115,7 @@ export async function httpClient<T = unknown>(
   const fullUrl = url.startsWith("http") ? url : `${API_BASE_URL}${url}`;
 
   if (skipAuth) {
-    const response = await fetch(fullUrl, {
+    const response = await reach(fullUrl, {
       ...fetchOptions,
       headers: {
         "Content-Type": "application/json",
@@ -138,7 +159,7 @@ export async function httpClient<T = unknown>(
   if (currentToken) headers.Authorization = `Bearer ${currentToken}`;
   else Object.assign(headers, visitorAuthHeader());
 
-  let response = await fetch(fullUrl, {
+  let response = await reach(fullUrl, {
     ...fetchOptions,
     headers: headers as HeadersInit,
   });
@@ -148,7 +169,7 @@ export async function httpClient<T = unknown>(
       const newToken = await globalTokenRefreshCallback(true);
       const refreshed = newToken || getStoredToken();
       if (refreshed) {
-        response = await fetch(fullUrl, {
+        response = await reach(fullUrl, {
           ...fetchOptions,
           headers: {
             ...headers,
@@ -156,8 +177,9 @@ export async function httpClient<T = unknown>(
           } as HeadersInit,
         });
       }
-    } catch {
-      /* fall through */
+    } catch (e) {
+      // The network dropped while renewing the sign-in: not a reason to sign out
+      if (e instanceof TypeError) throw e;
     }
     if (response.status === 401 && globalSessionExpiredCallback) {
       globalSessionExpiredCallback();

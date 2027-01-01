@@ -15,6 +15,7 @@ import {
   getAdminOrganizationId,
   setAdminOrganizationId,
 } from "@/lib/admin-org";
+import { SPACES, loadAdminData, saveAdminData } from "@/lib/admin-offline";
 import { organizationsApi } from "@/lib/api/resources";
 import { Role, type Organization } from "@/lib/types";
 
@@ -63,7 +64,16 @@ export function AdminOrgProvider({ children }: { children: ReactNode }) {
         if (isSuperAdmin) {
           list = await organizationsApi
             .listCrm()
-            .catch(() => organizationsApi.list());
+            .catch(() => organizationsApi.list())
+            .then((l) => {
+              void saveAdminData(SPACES, l);
+              return l;
+            })
+            .catch(async (e) => {
+              const saved = await loadAdminData<Organization[]>(SPACES);
+              if (saved) return saved.data;
+              throw e;
+            });
         } else if (user?.organizations?.length) {
           list = user.organizations.map((o) => ({
             id: o.id,

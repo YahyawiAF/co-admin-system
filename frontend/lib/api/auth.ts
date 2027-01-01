@@ -1,4 +1,5 @@
 import { http, API_BASE_URL } from "./httpClient";
+import { clearAdminData } from "@/lib/admin-offline";
 import type { User } from "@/lib/types";
 
 export const authApi = {
@@ -50,5 +51,6 @@ export const authApi = {
     localStorage.removeItem("accessToken");
     localStorage.removeItem("refreshToken");
     localStorage.removeItem("user");
+    void clearAdminData();
   },
 };
