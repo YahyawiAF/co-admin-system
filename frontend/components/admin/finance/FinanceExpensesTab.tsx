@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
@@ -50,7 +50,7 @@ import {
 import { EXPENSE_CATEGORIES_KEY, useExpenseCategories } from "@/lib/expense-categories";
 import { EXPENSE_SOURCE_LABEL, dt, invalidateMoney } from "@/lib/finance-queries";
 import { QuickExpenseDialog } from "./QuickExpenseDialog";
-import { money } from "./finance-ui";
+import { Answer, money } from "./finance-ui";
 import { ExpenseMonthList, monthRows } from "./ExpenseMonthList";
 import { InfoButton, InfoCalc } from "./InfoModal";
 
@@ -453,7 +453,7 @@ export function FinanceExpensesTab({
   const [editing, setEditing] = useState<Charge | null>(null);
   const [manageOpen, setManageOpen] = useState(false);
   const [filter, setFilter] = useState("all");
-  const [view, setView] = useState<"list" | "day">("list");
+  const [view, setView] = useState<"list" | "day">("day");
 
   const { data, isLoading } = useQuery({
     queryKey: ["expenses-month", year, month],
@@ -481,7 +481,6 @@ export function FinanceExpensesTab({
   const rows = useMemo(() => (data ? monthRows(data) : []), [data]);
   const isCurrentMonth = todayKey().startsWith(monthKey);
   const late = data?.recurring.filter((c) => c.status === "late") ?? [];
-  const toPay = data?.recurring.filter((c) => c.status !== "paid") ?? [];
   const todo = rows.filter((r) => !r.category);
   // Archived categories still show while they hold expenses this month
   const tiles = allCats
@@ -490,174 +489,84 @@ export function FinanceExpensesTab({
       return { c, total: mine.reduce((a, r) => a + r.amount, 0), count: mine.length };
     })
     .filter((t) => !t.c.archived || t.count);
-  const maxTile = Math.max(1, ...tiles.filter((t) => !t.c.excludeFromProfit).map((t) => t.total));
-  const pickFilter = (f: string) => setFilter((cur) => (cur === f ? "all" : f));
+  const list = useRef<HTMLDivElement>(null);
+  const pickFilter = (f: string) => {
+    setFilter((cur) => (cur === f ? "all" : f));
+    // One column: the list is further down, show it
+    if (window.innerWidth < 1024) {
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      list.current?.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
+    }
+  };
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        {data ? (
-          <p className="min-w-0 flex-[1_1_240px] text-[17px] leading-snug sm:text-lg">
-            <b className="tabular-nums">{money(data.totals.spent)}</b> dépensés{isCurrentMonth ? " ce mois" : ` en ${monthName(monthKey)}`}.{" "}
-            {data.totals.chargesRemaining > 0 ? <>Il reste <b className="tabular-nums">{money(data.totals.chargesRemaining)}</b> à payer.</> : data.recurring.length ? "Toutes les charges sont payées." : ""}
-          </p>
-        ) : (
-          <div className="flex-1" />
-        )}
-        <Button
-          size="lg"
-          className="h-12 w-full gap-2 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 px-7 text-base font-extrabold text-white shadow-lg shadow-indigo-500/30 transition-transform duration-150 hover:from-indigo-600 hover:to-violet-700 active:scale-[0.97] motion-reduce:transition-none sm:w-auto"
-          onClick={() => setQuickDate(isCurrentMonth ? todayKey() : `${monthKey}-01`)}
+      {data ? (
+        <Answer
+          sub={
+            <span>
+              Payé avec : {(Object.keys(EXPENSE_SOURCE_LABEL) as ExpenseSource[]).map((x) => `${EXPENSE_SOURCE_LABEL[x].toLowerCase()} ${dt(data.totals.bySource[x] ?? 0)}`).join(", ")}.
+              {data.totals.personal ? ` Perso : ${dt(data.totals.personal)}, pas compté.` : ""}{" "}
+              <InfoButton title="Dépensé ce mois" className="-my-2 align-middle">
+                <p>Ce qui compte dans le bénéfice du mois : les dépenses <b>pour</b> ce mois, même payées avant ou après. Perso n&apos;est pas compté.</p>
+                <InfoCalc>
+                  Achats du jour {dt(data.totals.daily)} + Charges {dt(data.totals.chargesPaid)} = {dt(data.totals.spent)}
+                </InfoCalc>
+                <p>Payé ce mois pour un autre mois : {dt(data.totals.paidForOtherMonths ?? 0)} (pas compté ici).</p>
+              </InfoButton>
+            </span>
+          }
+          action={
+            <Button size="lg" className="h-12 gap-2 px-6 text-base font-semibold max-sm:w-full" onClick={() => setQuickDate(isCurrentMonth ? todayKey() : `${monthKey}-01`)}>
+              <Plus className="h-5 w-5" />
+              Dépense
+            </Button>
+          }
         >
-          <Plus className="h-5 w-5" />
-          Dépense
-        </Button>
-      </div>
+          <b className="tabular-nums">{money(data.totals.spent)}</b> dépensés{isCurrentMonth ? " ce mois" : ` en ${monthName(monthKey)}`}.{" "}
+          {data.totals.chargesRemaining > 0 ? (
+            <>Il reste <b className={cn("tabular-nums", late.length && "text-rose-700 dark:text-rose-400")}>{money(data.totals.chargesRemaining)}</b> à payer{late.length ? `, ${late.map((c) => c.name).join(", ")} en retard` : ""}.</>
+          ) : data.recurring.length ? "Toutes les charges sont payées." : null}
+        </Answer>
+      ) : null}
 
       {isLoading || !data ? (
         <Skeleton className="h-64" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1.3fr_1fr_1fr]">
-            <Card className="col-span-2 shadow-none lg:col-span-1">
-              <CardContent className="space-y-1 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                  Payé avec
-                  <InfoButton title="Dépensé ce mois">
-                    <p>Ce qui compte dans le bénéfice du mois : les dépenses <b>pour</b> ce mois, même payées avant ou après. Perso n&apos;est pas compté.</p>
-                    <InfoCalc>
-                      Achats du jour {dt(data.totals.daily)} + Charges {dt(data.totals.chargesPaid)} = {dt(data.totals.spent)}
-                    </InfoCalc>
-                    <p>Payé ce mois pour un autre mois : {dt(data.totals.paidForOtherMonths ?? 0)} (pas compté ici).</p>
-                  </InfoButton>
-                </div>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {(Object.keys(EXPENSE_SOURCE_LABEL) as ExpenseSource[]).map((s) => (
-                    <span key={s} className="rounded-full bg-muted px-2.5 py-1 text-xs tabular-nums text-muted-foreground">
-                      {EXPENSE_SOURCE_LABEL[s]} {dt(data.totals.bySource[s] ?? 0)}
-                    </span>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-            <Card className={cn("shadow-none transition-colors duration-300", late.length && "border-rose-200 bg-rose-50/60 dark:bg-rose-950/20")}>
-              <CardContent className="space-y-1 p-4">
-                <div className="text-xs font-semibold text-muted-foreground">À payer</div>
-                <div className={cn("text-3xl font-extrabold tabular-nums", late.length && "text-rose-600")}>{dt(data.totals.chargesRemaining)}</div>
-                <div className={cn("text-xs", late.length ? "font-semibold text-rose-700" : "text-muted-foreground")}>
-                  {toPay.length
-                    ? late.length
-                      ? `${late.map((c) => c.name).join(", ")} · en retard`
-                      : `${toPay.length} charge${toPay.length > 1 ? "s" : ""}`
-                    : data.recurring.length
-                      ? "Tout est payé"
-                      : "Aucune charge mensuelle"}
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="shadow-none">
-              <CardContent className="space-y-1 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                  Perso
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">pas compté</span>
-                </div>
-                <div className="text-3xl font-extrabold tabular-nums text-muted-foreground">{dt(data.totals.personal ?? 0)}</div>
-              </CardContent>
-            </Card>
-          </div>
+          {todo.length ? <TodoCard rows={todo} cats={allCats} onAll={() => pickFilter("todo")} /> : null}
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">Par catégorie</h3>
-              <Button size="sm" variant="ghost" className="gap-1 text-primary" onClick={() => setManageOpen(true)}>
-                <Pencil className="h-3.5 w-3.5" />
-                Gérer
-              </Button>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-              {tiles.map(({ c, total, count }) => (
-                <button
-                  key={c.key}
-                  type="button"
-                  onClick={() => pickFilter(c.key)}
-                  aria-pressed={filter === c.key}
-                  style={{ ["--c" as string]: c.color }}
-                  className={cn(
-                    "grid gap-1.5 rounded-2xl border-2 bg-card p-3 text-left shadow-sm transition-[border-color,opacity,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:transition-none",
-                    filter === c.key ? "border-[var(--c)]" : "border-transparent",
-                    filter !== "all" && filter !== c.key && "opacity-60",
-                  )}
-                >
-                  <span className="flex items-center gap-2">
-                    <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[color-mix(in_srgb,var(--c)_14%,transparent)]">
-                      {c.emoji}
-                    </span>
-                    <span className="text-sm font-semibold leading-tight">{c.name}</span>
-                  </span>
-                  <span className={cn("text-lg font-extrabold tabular-nums", c.excludeFromProfit && "text-muted-foreground")}>{dt(total)}</span>
-                  <span className="h-1.5 overflow-hidden rounded-full bg-muted">
-                    <span
-                      className="block h-full rounded-full bg-[var(--c)] transition-[width] duration-500 motion-reduce:transition-none"
-                      style={{ width: `${c.excludeFromProfit ? 0 : (total / maxTile) * 100}%` }}
-                    />
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {count}×{c.excludeFromProfit ? " · pas compté" : ""}
-                  </span>
-                </button>
-              ))}
-              {todo.length ? (
-                <button
-                  type="button"
-                  onClick={() => pickFilter("todo")}
-                  aria-pressed={filter === "todo"}
-                  className={cn(
-                    "grid gap-1.5 rounded-2xl border-2 bg-amber-50 p-3 text-left shadow-sm transition-[border-color,opacity] duration-200 dark:bg-amber-950/30 motion-reduce:transition-none",
-                    filter === "todo" ? "border-amber-500" : "border-transparent",
-                    filter !== "all" && filter !== "todo" && "opacity-60",
-                  )}
-                >
-                  <span className="flex items-center gap-2 text-sm font-semibold">
-                    <span aria-hidden className="grid h-8 w-8 place-items-center rounded-lg bg-amber-100 dark:bg-amber-900/40">❔</span>
-                    À classer
-                  </span>
-                  <span className="text-lg font-extrabold tabular-nums text-amber-700 dark:text-amber-400">{todo.length}</span>
-                  <span className="text-xs text-muted-foreground">{dt(todo.reduce((a, r) => a + r.amount, 0))} · un geste chacune</span>
-                </button>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
             <div className="space-y-4">
               <Card className="shadow-none">
-                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 p-4 pb-3 sm:p-5 sm:pb-3">
                   <CardTitle className="text-base">Charges du mois</CardTitle>
                   <div className="flex gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => setPaying({ charge: null })}>
+                    <Button size="sm" variant="ghost" className="px-2" title="Une grosse dépense de ce mois seulement" onClick={() => setPaying({ charge: null })}>
                       <Plus className="mr-1 h-4 w-4" />
-                      Ponctuelle
+                      Une seule fois
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
+                      className="px-2.5"
                       onClick={() => {
                         setEditing(null);
                         setTemplateOpen(true);
                       }}
                     >
                       <Plus className="mr-1 h-4 w-4" />
-                      Charge
+                      Chaque mois
                     </Button>
                   </div>
                 </CardHeader>
-                <CardContent className="space-y-2">
+                <CardContent className="space-y-2 p-4 pt-0 sm:p-5 sm:pt-0">
                   {!data.recurring.length && !data.oneOff.length ? (
                     <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
                       Ex. Loyer 2 000 DT le 5 : vous verrez chaque mois ce qui est payé.
                     </div>
                   ) : null}
-                  {data.recurring.map((c) => {
+                  {[...data.recurring].sort((a, b) => ORDER[a.status] - ORDER[b.status]).map((c) => {
                     const ui = STATUS_UI[c.status];
                     return (
                       <div
@@ -754,31 +663,10 @@ export function FinanceExpensesTab({
                 </CardContent>
               </Card>
 
-              {todo.length ? (
-                <Card className="border-amber-200 bg-amber-50/60 shadow-none dark:border-amber-900 dark:bg-amber-950/20">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base">❔ À classer · {todo.length}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {todo.slice(0, 4).map((r) => (
-                      <div key={r.id} className="space-y-1.5 animate-in fade-in-0 slide-in-from-left-1 duration-200 motion-reduce:animate-none">
-                        <div className="text-sm font-semibold">
-                          {r.label} · <span className="tabular-nums">{dt(r.amount, 2)}</span>
-                          <span className="ml-1 text-xs font-normal text-muted-foreground">{format(new Date(r.date ?? r.createdAt), "dd/MM")}</span>
-                        </div>
-                        <TodoChips row={r} cats={allCats} />
-                      </div>
-                    ))}
-                    {todo.length > 4 ? (
-                      <Button size="sm" variant="ghost" className="px-1 text-amber-800 dark:text-amber-300" onClick={() => setFilter("todo")}>
-                        Voir les {todo.length}
-                      </Button>
-                    ) : null}
-                  </CardContent>
-                </Card>
-              ) : null}
+              <CategoryList tiles={tiles} filter={filter} onPick={pickFilter} onManage={() => setManageOpen(true)} />
             </div>
 
+            <div ref={list} className="min-w-0 scroll-mt-20">
             <ExpenseMonthList
               data={data}
               monthKey={monthKey}
@@ -790,6 +678,7 @@ export function FinanceExpensesTab({
               onEdit={setEditingRow}
               onAddDay={setQuickDate}
             />
+            </div>
           </div>
         </>
       )}
@@ -816,6 +705,87 @@ export function FinanceExpensesTab({
   );
 }
 
+const ORDER: Record<Charge["status"], number> = { late: 0, soon: 1, todo: 2, paid: 3 };
+
+type Tile = { c: ExpenseCategoryDef; total: number; count: number };
+
+/** Where the money goes: biggest first, the empty categories folded. A tap shows only its expenses. */
+function CategoryList({ tiles, filter, onPick, onManage }: { tiles: Tile[]; filter: string; onPick: (key: string) => void; onManage: () => void }) {
+  const [all, setAll] = useState(false);
+  const used = tiles.filter((t) => t.count).sort((a, b) => Number(a.c.excludeFromProfit) - Number(b.c.excludeFromProfit) || b.total - a.total);
+  const empty = tiles.filter((t) => !t.count);
+  const max = Math.max(1, ...used.filter((t) => !t.c.excludeFromProfit).map((t) => t.total));
+  const row = ({ c, total, count }: Tile) => (
+    <button
+      key={c.key}
+      type="button"
+      onClick={() => onPick(c.key)}
+      aria-pressed={filter === c.key}
+      style={{ ["--c" as string]: c.color }}
+      className={cn("-mx-2 grid w-[calc(100%+1rem)] grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 rounded-lg px-2 py-2 text-left transition-colors duration-200 hover:bg-muted/60", filter === c.key && "bg-primary/10")}
+    >
+      <span aria-hidden className="text-lg">{c.emoji}</span>
+      <span className="text-[15px] font-medium">
+        {c.name}
+        {c.excludeFromProfit ? <span className="text-[13px] font-normal text-muted-foreground"> · pas compté</span> : null}
+      </span>
+      <span className={cn("font-semibold tabular-nums", (!count || c.excludeFromProfit) && "text-muted-foreground")}>{dt(total)}</span>
+      {count && !c.excludeFromProfit ? (
+        <span className="col-span-2 col-start-2 h-1.5 overflow-hidden rounded-full bg-muted">
+          <span className="block h-full rounded-full bg-[var(--c)] transition-[width] duration-500" style={{ width: `${(total / max) * 100}%` }} />
+        </span>
+      ) : null}
+    </button>
+  );
+  return (
+    <Card className="shadow-none">
+      <CardContent className="p-4 sm:p-5">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h3 className="text-base font-semibold">Où part l’argent</h3>
+          <Button size="sm" variant="ghost" className="gap-1 px-2 text-primary" onClick={onManage}>
+            <Pencil className="h-3.5 w-3.5" />
+            Catégories
+          </Button>
+        </div>
+        {used.length ? used.map(row) : <p className="py-2 text-sm text-muted-foreground">Rien de classé ce mois.</p>}
+        {empty.length ? (
+          <>
+            <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="mt-1 min-h-9 text-sm font-medium text-primary hover:underline">
+              {all ? "Cacher les catégories à 0 DT" : empty.length > 1 ? `${empty.length} catégories à 0 DT` : "1 catégorie à 0 DT"}
+            </button>
+            {all ? <div className="duration-300 animate-in fade-in-0">{empty.map(row)}</div> : null}
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Expenses the app could not file: one question at a time. */
+function TodoCard({ rows, cats, onAll }: { rows: DailyExpense[]; cats: ExpenseCategoryDef[]; onAll: () => void }) {
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const r = rows.find((x) => !skipped.includes(x.id)) ?? rows[0];
+  const next = () => setSkipped((s) => (rows.filter((x) => !s.includes(x.id) && x.id !== r.id).length ? [...s, r.id] : []));
+  return (
+    <Card className="border-amber-200 bg-amber-50/60 shadow-none dark:border-amber-900 dark:bg-amber-950/20">
+      <CardContent className="space-y-2.5 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <p key={r.id} className="text-[15px] duration-300 animate-in fade-in-0">
+            C’était pour quoi ? <b>{r.label}, {dt(r.amount, 2)}</b>, le {format(new Date(r.date ?? r.createdAt), "d MMMM", { locale: fr }).replace(/^1 /, "1er ")}
+          </p>
+          {rows.length > 1 ? (
+            <span className="flex gap-4 text-sm font-medium text-amber-900 dark:text-amber-200">
+              <button type="button" className="min-h-9 hover:underline" onClick={next}>Passer</button>
+              <button type="button" className="min-h-9 hover:underline" onClick={onAll}>Voir les {rows.length}</button>
+            </span>
+          ) : null}
+        </div>
+        <TodoChips row={r} cats={cats} />
+      </CardContent>
+    </Card>
+  );
+}
+
 /** One-tap category for an expense the app could not guess. */
 function TodoChips({ row, cats }: { row: DailyExpense; cats: ExpenseCategoryDef[] }) {
   const queryClient = useQueryClient();
@@ -836,7 +806,7 @@ function TodoChips({ row, cats }: { row: DailyExpense; cats: ExpenseCategoryDef[
           disabled={set.isPending}
           onClick={() => set.mutate(c.key)}
           style={{ ["--c" as string]: c.color }}
-          className="rounded-full border bg-card px-2.5 py-1 text-xs font-semibold transition-[border-color,transform] duration-150 hover:border-[var(--c)] active:scale-95 disabled:opacity-50 motion-reduce:transition-none"
+          className="rounded-full border bg-card px-3 py-1.5 text-[13px] font-medium transition-[border-color,transform] duration-150 hover:border-[var(--c)] active:scale-95 disabled:opacity-50 motion-reduce:transition-none"
         >
           <span aria-hidden>{c.emoji}</span> {c.name}
         </button>

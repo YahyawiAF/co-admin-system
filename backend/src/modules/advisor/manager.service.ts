@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { endOfMonth, startOfMonth, subDays, subMonths } from 'date-fns';
 import { PrismaService } from 'database/prisma.service';
 import { localDayKey } from '../../../common/parse-local-day';
+import { eventIncome } from './event-income';
 import {
   type AnswerRecord,
   computeMoneyPlan,
@@ -62,10 +63,16 @@ export class ManagerService {
   private async months(now: Date) {
     const keys = [2, 1, 0].map((i) => subMonths(startOfMonth(now), i));
     const years = [...new Set(keys.map((d) => d.getFullYear()))];
-    const all = (await Promise.all(years.map((y) => this.analytics.financeMonthly(y)))).flatMap((r) => r.months);
+    const [reports, places] = await Promise.all([
+      Promise.all(years.map((y) => this.analytics.financeMonthly(y))),
+      // Paid event places are money in, like everywhere in Finance
+      this.prisma.eventRegistration.findMany({ where: { paidAt: { gte: keys[0], lte: endOfMonth(now) } }, select: { paidAt: true, paidAmount: true } }),
+    ]);
+    const all = reports.flatMap((r) => r.months);
     return keys.map((d) => {
       const m = all.find((x) => x.year === d.getFullYear() && x.month === d.getMonth() + 1);
-      const income = m ? r1(m.revenueJournal + m.revenueAbonnements + m.revenueProducts) : 0;
+      const events = eventIncome(places, d);
+      const income = r1((m ? m.revenueJournal + m.revenueAbonnements + m.revenueProducts : 0) + events);
       const current = d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
       return {
         month: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
@@ -75,6 +82,7 @@ export class ManagerService {
         visits: m ? r1(m.revenueJournal) : 0,
         subscriptions: m ? r1(m.revenueAbonnements) : 0,
         cafe: m ? r1(m.revenueProducts) : 0,
+        events,
         current,
         asOfDay: current ? now.getDate() : null,
       };
@@ -137,7 +145,7 @@ export class ManagerService {
       },
       {
         title: `Encaissé en ${currentMonth.longLabel}`,
-        detail: `${dt(currentMonth.visits)} passages · ${dt(currentMonth.subscriptions)} abonnements · ${dt(currentMonth.cafe)} café`,
+        detail: `${dt(currentMonth.visits)} passages · ${dt(currentMonth.subscriptions)} abonnements · ${dt(currentMonth.cafe)} café${currentMonth.events ? ` · ${dt(currentMonth.events)} événements` : ''}`,
         value: dt(currentMonth.income),
         source: 'Journal',
       },
