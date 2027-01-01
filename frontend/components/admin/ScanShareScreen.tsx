@@ -137,8 +137,9 @@ export function ScanShareScreen({ open, onOpenChange }: { open: boolean; onOpenC
 
   return (
     <>
+      {/* One screen at a time: two open together fight for the focus */}
       <ResponsiveScreen
-        open={open}
+        open={open && !picking && !seating}
         onOpenChange={onOpenChange}
         title="Faire scanner"
         footer={
