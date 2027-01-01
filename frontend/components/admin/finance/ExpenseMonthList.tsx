@@ -54,11 +54,12 @@ export function CategoryMenu({ row, cats }: { row: DailyExpense; cats: ExpenseCa
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          aria-label={`Catégorie : ${c.name}. Changer`}
+          title="Changer la catégorie"
           style={{ ["--c" as string]: c.color }}
-          className={cn(pill, "bg-[color-mix(in_srgb,var(--c)_16%,transparent)] text-foreground transition-transform duration-150 hover:scale-105 motion-reduce:transition-none")}
+          className="fin-icon grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--c)_14%,transparent)] text-lg transition-[background-color] duration-200 hover:bg-[color-mix(in_srgb,var(--c)_30%,transparent)]"
         >
-          {c.name}
-          {row.categoryGuessed ? " ?" : ""} ▾
+          <span aria-hidden>{c.emoji}</span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
@@ -124,25 +125,20 @@ export function ExpenseMonthList({
     onError: (e: Error) => toast.error(e.message),
   });
 
+  /** « ? » = the app guessed the category */
+  const row = (r: ExpenseRow) => (r.categoryGuessed ? " ?" : "");
   const line = (r: ExpenseRow) => {
     const paid = r.paidAmount ?? r.amount;
     const c = categoryOf(cats, r.category);
     return (
-      <div key={`${r.id}-${r.group}`} className="flex items-center gap-3 border-b py-2.5 animate-in fade-in-0 duration-200 motion-reduce:animate-none last:border-0">
-        <span
-          aria-hidden
-          style={{ ["--c" as string]: c.color }}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--c)_14%,transparent)]"
-        >
-          {c.emoji}
-        </span>
+      <div key={`${r.id}-${r.group}`} className="flex items-center gap-3 border-b py-1.5 animate-in fade-in-0 duration-200 motion-reduce:animate-none last:border-0">
+        <CategoryMenu row={r} cats={cats} />
         <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">{r.label}</div>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            {view === "list" ? <span className="tabular-nums">{format(new Date(r.date ?? r.createdAt), "dd/MM")}</span> : null}
-            <span>{EXPENSE_SOURCE_LABEL[r.source]}</span>
-            <CategoryMenu row={r} cats={cats} />
-            {r.group === "fixe" ? <span className={cn(pill, "bg-muted text-muted-foreground")}>charge</span> : null}
+          <div className="text-[15px] font-medium leading-snug">{r.label}</div>
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-muted-foreground">
+            <span>
+              {[view === "list" ? format(new Date(r.date ?? r.createdAt), "dd/MM") : "", `${c.name}${row(r)}`, EXPENSE_SOURCE_LABEL[r.source], r.group === "fixe" ? "charge" : ""].filter(Boolean).join(" · ")}
+            </span>
             {r.afterCount ? <span className={cn(pill, "bg-orange-100 text-orange-800")}>déclarée après coup</span> : null}
             {r.otherMonth && r.months?.length ? (
               <span className={cn(pill, "bg-sky-100 text-sky-800")}>
@@ -151,8 +147,8 @@ export function ExpenseMonthList({
             ) : null}
           </div>
         </div>
-        <span className={cn("text-right font-bold tabular-nums", r.isPersonal ? "text-muted-foreground" : "text-rose-600")}>
-          −{dt(r.amount, 2)}
+        <span className={cn("text-right font-bold tabular-nums", r.isPersonal && "text-muted-foreground")}>
+          {dt(r.amount, 2)}
           {paid > r.amount + 0.01 ? <span className="block text-xs font-normal text-muted-foreground">sur {dt(paid, 2)} payés</span> : null}
         </span>
         <DropdownMenu>
@@ -223,12 +219,12 @@ export function ExpenseMonthList({
               Novembre ne bouge pas, même si l’argent est sorti en novembre
             </InfoCalc>
             <p>« Répartir » divise une grosse dépense (matériel, réparation) sur plusieurs mois : 600 DT sur 6 mois = 100 DT par mois.</p>
-            <p>Mal classée ? « ⋯ » → changez son mois. Mauvaise catégorie ? Cliquez son étiquette.</p>
+            <p>Mal classée ? « ⋯ » → changez son mois. Mauvaise catégorie ? Touchez son image.</p>
           </InfoButton>
         </div>
         <div className="inline-flex rounded-full bg-muted p-0.5">
+          {viewBtn("day", "Par jour")}
           {viewBtn("list", "Liste")}
-          {viewBtn("day", "Jour par jour")}
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -263,15 +259,14 @@ export function ExpenseMonthList({
                   const dayRows = paged.pageItems.filter((r) => dayKey(r) === d);
                   return (
                     <div key={d}>
-                      <div className="flex justify-between pb-1 pt-3 text-sm font-bold capitalize text-muted-foreground">
-                        <span>{format(new Date(`${d}T12:00:00`), "EEEE d MMM", { locale: fr })}</span>
-                        <span className="tabular-nums">−{dt(dayRows.reduce((a, r) => a + r.amount, 0))}</span>
+                      <div className="mt-2 flex items-center gap-2 rounded-lg bg-muted/60 pl-3 text-sm font-semibold">
+                        <span className="flex-1 first-letter:uppercase">{format(new Date(`${d}T12:00:00`), "EEEE d MMMM", { locale: fr })}</span>
+                        <span className="tabular-nums">{dt(shown.filter((r) => dayKey(r) === d).reduce((a, r) => a + r.amount, 0), 2)}</span>
+                        <Button size="icon" variant="ghost" className="fin-icon h-9 w-9" aria-label="Ajouter une dépense à ce jour" title="Ajouter une dépense à ce jour" onClick={() => onAddDay(d)}>
+                          <Plus className="h-4 w-4" />
+                        </Button>
                       </div>
                       {dayRows.map(line)}
-                      <Button size="sm" variant="ghost" className="h-7 gap-1 px-1 text-xs" onClick={() => onAddDay(d)}>
-                        <Plus className="h-3.5 w-3.5" />
-                        Ajouter à ce jour
-                      </Button>
                     </div>
                   );
                 })}

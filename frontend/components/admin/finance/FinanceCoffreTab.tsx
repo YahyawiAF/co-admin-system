@@ -4,19 +4,29 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { ChevronRight,
+import {
+  ChevronRight,
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
   Hand,
-  Landmark,
   Lock,
   Receipt,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -145,8 +155,99 @@ function CoffreDialog({
   );
 }
 
+type CoffreMonth = { key: string; in: number; out: number; entries: CoffreEntry[] };
+const day = (key: string, f: string) => format(new Date(`${key}T12:00:00`), f, { locale: fr });
+
+function Amount({ value, className }: { value: number; className?: string }) {
+  return (
+    <span className={cn("shrink-0 font-semibold tabular-nums", value >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400", className)}>
+      {value >= 0 ? "+" : "−"}
+      {dt(Math.abs(value), 2)}
+    </span>
+  );
+}
+
+/** One month: what was taken out or put in by hand, one by one; the daily closings in one line. */
+function Month({ m, defaultOpen, onRemove }: { m: CoffreMonth; defaultOpen: boolean; onRemove: (e: CoffreEntry) => void }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [all, setAll] = useState(false);
+  const closings = m.entries.filter((e) => e.kind === "CLOTURE");
+  const others = m.entries.filter((e) => e.kind !== "CLOTURE");
+  const names = [...new Set(others.map((e) => e.label || KIND_UI[e.kind].label))];
+  const row = (e: CoffreEntry) => {
+    const ui = KIND_UI[e.kind];
+    const Icon = ui.icon;
+    return (
+      <li key={e.id} className="flex min-h-11 items-center gap-3 py-1.5 text-sm">
+        <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">{e.label || ui.label}</div>
+          <div className="text-[13px] text-muted-foreground">
+            {day(e.dateKey, "EEEE d")}
+            {e.label && !ui.label.toLowerCase().startsWith(e.label.toLowerCase()) ? ` · ${ui.label.toLowerCase()}` : ""}
+          </div>
+        </div>
+        <Amount value={e.type === "IN" ? e.amount : -e.amount} />
+        {e.kind === "MANUEL" ? (
+          <Button size="icon" variant="ghost" aria-label={`Supprimer ${e.label || "ce mouvement"}`} className="fin-icon h-9 w-9 text-muted-foreground hover:text-destructive" onClick={() => onRemove(e)}>
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        ) : (
+          <span className="w-9 shrink-0 max-md:w-11" aria-hidden />
+        )}
+      </li>
+    );
+  };
+  return (
+    <div className="py-1">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-[52px] w-full items-center gap-2 text-left transition-colors duration-200 hover:bg-muted/50">
+        <ChevronRight className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200", open && "rotate-90")} aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold first-letter:uppercase">{day(`${m.key}-01`, "MMMM yyyy")}</span>
+          {!open && names.length ? <span className="block text-[13px] text-muted-foreground">{names.slice(0, 3).join(", ")}{names.length > 3 ? "…" : ""}</span> : null}
+        </span>
+        <span className="shrink-0 text-right text-[13px] tabular-nums text-muted-foreground">
+          <span className="block">{dt(m.in)} entrés</span>
+          <span className="block">{dt(m.out)} sortis</span>
+        </span>
+      </button>
+      {open ? (
+        <ul className="pb-2 pl-6 duration-300 animate-in fade-in-0">
+          {others.map(row)}
+          {closings.length ? (
+            <li>
+              <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="flex min-h-11 w-full items-center gap-3 py-1.5 text-left text-sm transition-colors duration-200 hover:bg-muted/50">
+                <Lock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{closings.length > 1 ? `${closings.length} clôtures de caisse` : "1 clôture de caisse"}</span>
+                  <span className="block text-[13px] text-primary">{all ? "Cacher les jours" : "Voir chaque jour"}</span>
+                </span>
+                <Amount value={closings.reduce((a, e) => a + (e.type === "IN" ? e.amount : -e.amount), 0)} />
+                <span className="grid w-9 shrink-0 place-items-center max-md:w-11">
+                  <ChevronRight className={cn("h-4 w-4 text-muted-foreground transition-transform duration-200", all && "rotate-90")} aria-hidden />
+                </span>
+              </button>
+              {all ? (
+                <ul className="grid gap-x-8 rounded-lg bg-muted/50 px-3 py-1.5 text-sm duration-300 animate-in fade-in-0 sm:grid-cols-2">
+                  {closings.map((e) => (
+                    <li key={e.id} className="flex justify-between gap-3 py-1">
+                      <span className="text-muted-foreground first-letter:uppercase">{day(e.dateKey, "EEEE d")}</span>
+                      <Amount value={e.type === "IN" ? e.amount : -e.amount} className="font-medium" />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 export function FinanceCoffreTab() {
   const queryClient = useQueryClient();
+  const [removing, setRemoving] = useState<CoffreEntry | null>(null);
   const [dialog, setDialog] = useState<"IN" | "OUT" | null>(null);
   const { data, isLoading } = useQuery({
     queryKey: ["coffre"],
@@ -163,7 +264,7 @@ export function FinanceCoffreTab() {
   });
 
   const months = useMemo(() => {
-    const groups = new Map<string, { key: string; in: number; out: number; entries: CoffreEntry[] }>();
+    const groups = new Map<string, CoffreMonth>();
     for (const e of data?.entries ?? []) {
       const key = e.dateKey.slice(0, 7);
       const g = groups.get(key) ?? { key, in: 0, out: 0, entries: [] };
@@ -177,28 +278,32 @@ export function FinanceCoffreTab() {
 
   const thisMonth = months.find((m) => m.key === format(new Date(), "yyyy-MM"));
   const lastClosing = data?.entries.find((e) => e.kind === "CLOTURE");
+  const kept = thisMonth ? thisMonth.in - thisMonth.out : 0;
 
   if (isLoading || !data) return <Skeleton className="h-64" />;
 
   return (
     <div className="space-y-4">
-      <Card className="shadow-none">
+      <Card className="border-indigo-200 bg-indigo-50/60 shadow-none dark:border-indigo-900 dark:bg-indigo-950/30">
         <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
-          <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950">
-              <Landmark className="h-6 w-6 text-indigo-600" />
-            </div>
-            <div>
-              <div className="text-sm font-medium text-muted-foreground">
-                Il y a dans le coffre
-              </div>
-              <div className="text-4xl font-bold tabular-nums tracking-tight">{dt(data.balance, 2)}</div>
-              <div className="text-sm text-muted-foreground">
-                {lastClosing
-                  ? `Dernier versement de caisse : ${format(new Date(`${lastClosing.dateKey}T12:00:00`), "EEEE d MMM", { locale: fr })} (${dt(lastClosing.amount, 2)})`
-                  : "Les clôtures de caisse versent automatiquement ici."}
-              </div>
-            </div>
+          <div className="min-w-0 flex-[1_1_280px]">
+            <div className="text-sm font-medium text-muted-foreground">Il y a dans le coffre</div>
+            <div className="text-4xl font-bold tabular-nums tracking-tight">{dt(data.balance, 2)}</div>
+            <p className="mt-1.5 text-[15px] leading-snug">
+              {thisMonth ? (
+                <>
+                  Ce mois : <b className="tabular-nums">{dt(thisMonth.in, 2)}</b> entrés, <b className="tabular-nums">{dt(thisMonth.out, 2)}</b> sortis.{" "}
+                  {kept >= 0 ? <>Le coffre a gagné {dt(kept, 2)}.</> : <>Le coffre a baissé de {dt(-kept, 2)}.</>}
+                </>
+              ) : (
+                "Rien n’est entré ni sorti ce mois."
+              )}
+            </p>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              {lastClosing
+                ? `Dernière clôture : ${day(lastClosing.dateKey, "EEEE d MMMM")}, ${dt(lastClosing.amount, 2)}.`
+                : "Chaque clôture de caisse arrive ici toute seule."}
+            </p>
           </div>
           <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
             <Button size="lg" variant="outline" onClick={() => setDialog("OUT")}>
@@ -213,89 +318,40 @@ export function FinanceCoffreTab() {
         </CardContent>
       </Card>
 
-      {thisMonth ? (
-        <div className="grid grid-cols-2 gap-3">
-          <Card className="shadow-none">
-            <CardContent className="p-4">
-              <div className="text-xs text-muted-foreground">Entré ce mois</div>
-              <div className="text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">+{dt(thisMonth.in, 2)}</div>
-            </CardContent>
-          </Card>
-          <Card className="shadow-none">
-            <CardContent className="p-4">
-              <div className="text-xs text-muted-foreground">Sorti ce mois</div>
-              <div className="text-xl font-semibold tabular-nums text-rose-700 dark:text-rose-400">−{dt(thisMonth.out, 2)}</div>
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
-
       <Card className="shadow-none">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Ce qui est entré et sorti</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-1">
+        <CardContent className="p-4 sm:p-5">
+          <h2 className="text-base font-semibold">Ce qui a bougé</h2>
           {!months.length ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
-              Aucun mouvement. Clôturez une journée de caisse ou faites un dépôt.
+              Rien pour l’instant. Clôturez une journée de caisse ou faites un dépôt.
             </p>
           ) : null}
-          {months.map((m, i) => (
-            <details key={m.key} open={i === 0} className="group">
-              <summary className="mb-1 flex min-h-11 cursor-pointer list-none items-center gap-2 border-b pb-1 transition-colors duration-200 hover:bg-muted/50 [&::-webkit-details-marker]:hidden">
-                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-90" aria-hidden />
-                <span className="text-sm font-semibold capitalize">
-                  {format(new Date(`${m.key}-01T12:00:00`), "MMMM yyyy", { locale: fr })}
-                </span>
-                <span className="ml-auto text-[13px] tabular-nums text-muted-foreground">
-                  <span className="text-emerald-700 dark:text-emerald-400">+{dt(m.in)}</span> ·{" "}
-                  <span className="text-rose-700 dark:text-rose-400">−{dt(m.out)}</span>
-                </span>
-              </summary>
-              <ul className="duration-300 animate-in fade-in-0">
-                {m.entries.map((e) => {
-                  const ui = KIND_UI[e.kind];
-                  const Icon = ui.icon;
-                  return (
-                    <li key={e.id} className="flex items-center gap-3 py-2 text-sm">
-                      <span className="w-12 shrink-0 text-[13px] capitalize text-muted-foreground">
-                        {format(new Date(`${e.dateKey}T12:00:00`), "EEE d", { locale: fr })}
-                      </span>
-                      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate">{e.label || ui.label}</div>
-                        {e.label && !ui.label.toLowerCase().startsWith(e.label.toLowerCase()) ? <div className="text-xs text-muted-foreground">{ui.label}</div> : null}
-                      </div>
-                      <span
-                        className={cn(
-                          "font-medium tabular-nums",
-                          e.type === "IN" ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400",
-                        )}
-                      >
-                        {e.type === "IN" ? "+" : "−"}
-                        {dt(e.amount, 2)}
-                      </span>
-                      {e.kind === "MANUEL" ? (
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label="Supprimer ce mouvement"
-                          className="fin-icon h-9 w-9 text-muted-foreground hover:text-destructive"
-                          onClick={() => remove.mutate(e.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      ) : (
-                        <span className="w-9 max-sm:hidden" />
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </details>
-          ))}
+          <div className="divide-y">
+            {months.map((m, i) => (
+              <Month key={m.key} m={m} defaultOpen={i === 0} onRemove={setRemoving} />
+            ))}
+          </div>
         </CardContent>
       </Card>
+
+      <AlertDialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)}>
+        <AlertDialogContent className="fin">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Supprimer ce mouvement ?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removing
+                ? `${removing.label || "Mouvement"}, ${day(removing.dateKey, "d MMMM")}, ${dt(removing.amount, 2)}. Le coffre passera à ${dt(data.balance + (removing.type === "IN" ? -removing.amount : removing.amount), 2)}.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Garder</AlertDialogCancel>
+            <AlertDialogAction className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => removing && remove.mutate(removing.id)}>
+              Supprimer
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <CoffreDialog type={dialog} onClose={() => setDialog(null)} balance={data.balance} />
     </div>
