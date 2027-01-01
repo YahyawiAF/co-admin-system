@@ -31,6 +31,7 @@ import {
   normalizeSource,
   pickDueBills,
   shareIn,
+  staffCanSee,
   type CategoryDef,
 } from './expense-amount';
 import { addMonths, subMonths } from 'date-fns';
@@ -316,24 +317,26 @@ export class ExpensesService {
     });
   }
 
-  async findOneDailyExpense(id: string) {
+  /** `staffOnly`: only what a STAFF account may see (staffCanSee). */
+  async findOneDailyExpense(id: string, staffOnly = false) {
     const row = await this.prisma.dailyExpense.findUnique({
       where: { id },
       include: withExpense,
     });
-    return row ? this.present(row, await this.categories()) : null;
+    const cats = await this.categories();
+    return row && (!staffOnly || staffCanSee(row, cats)) ? this.present(row, cats) : null;
   }
 
-  async findAllDailyExpenses() {
+  async findAllDailyExpenses(staffOnly = false) {
     const rows = await this.prisma.dailyExpense.findMany({
       include: withExpense,
       orderBy: { createdAt: 'desc' },
     });
     const cats = await this.categories();
-    return rows.map((r) => this.present(r, cats));
+    return rows.filter((r) => !staffOnly || staffCanSee(r, cats)).map((r) => this.present(r, cats));
   }
 
-  async listDaily(from?: string, to?: string) {
+  async listDaily(from?: string, to?: string, staffOnly = false) {
     const start = startOfDay(parseLocalDay(from ?? null));
     const end = endOfDay(parseLocalDay(to ?? from ?? null));
     const rows = await this.prisma.dailyExpense.findMany({
@@ -342,7 +345,7 @@ export class ExpensesService {
       orderBy: { createdAt: 'desc' },
     });
     const cats = await this.categories();
-    return rows.map((r) => this.present(r, cats));
+    return rows.filter((r) => !staffOnly || staffCanSee(r, cats)).map((r) => this.present(r, cats));
   }
 
   /** Daily purchases per day over the last `days` complete days (for the end-of-month estimate). */
@@ -357,8 +360,8 @@ export class ExpensesService {
   }
 
   /** What was bought lately, most frequent first: « Récents » and each category's items (nothing is saved as a template). */
-  async suggestions() {
-    const [rows, cats] = await Promise.all([
+  async suggestions(staffOnly = false) {
+    const [all, cats] = await Promise.all([
       this.prisma.dailyExpense.findMany({
         where: { expenseId: null, date: { gte: subDays(new Date(), 90) } },
         include: { expense: true },
@@ -367,6 +370,7 @@ export class ExpensesService {
       }),
       this.categories(),
     ]);
+    const rows = staffOnly ? all.filter((r) => staffCanSee(r, cats)) : all;
     const byLabel = new Map<string, { label: string; lastAmount: number; lastSource: string; category: string | null; count: number; lastAt: Date }>();
     for (const r of rows) {
       const label = expenseLabel(r);

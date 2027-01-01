@@ -1,9 +1,11 @@
+import { Public } from 'common/decorator/access.decorator';
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { MemberOnboardingService } from './member-onboarding.service';
 
 @ApiTags('Mobile')
 @Controller('mobile')
+@Public()
 export class MemberOnboardingController {
   constructor(private readonly onboarding: MemberOnboardingService) {}
 

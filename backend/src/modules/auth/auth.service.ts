@@ -252,6 +252,7 @@ export class AuthService {
       where: { id: user.id },
       data: { accessToken: payload.accessToken },
     });
+    this.staffAccess.invalidate(user.id);
     return payload as any;
   }
 
@@ -267,6 +268,7 @@ export class AuthService {
         where: { id: userId },
         data: { refreshToken: null, accessToken: null },
       });
+      this.staffAccess.invalidate(userId);
     } catch (error) {
       console.error('Error during logout:', error);
       throw new InternalServerErrorException('Failed to logout');

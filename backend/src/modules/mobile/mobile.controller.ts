@@ -1,3 +1,4 @@
+import { Public } from 'common/decorator/access.decorator';
 import {
   BadRequestException,
   ForbiddenException,
@@ -56,26 +57,31 @@ export class MobileController {
   ) {}
 
   @Post('auth/register')
+  @Public()
   register(@Body() dto: MobileRegisterDto) {
     return this.mobileService.register(dto);
   }
 
   @Post('auth/login')
+  @Public()
   login(@Body() dto: MobileLoginDto) {
     return this.mobileService.login(dto);
   }
 
   @Post('auth/pin-login')
+  @Public()
   pinLogin(@Body() body: { phone: string; pin: string; orgSlug?: string }) {
     return this.mobileService.loginWithPin(body);
   }
 
   @Post('auth/set-pin')
+  @Public()
   setPin(@Body() body: { memberId: string; pin: string }) {
     return this.mobileService.setPin(body);
   }
 
   @Post('auth/magic-consume')
+  @Public()
   magicConsume(
     @Body() body: {
       token?: string;
@@ -93,11 +99,13 @@ export class MobileController {
   }
 
   @Post('auth/quick-register')
+  @Public()
   quickRegister(@Body() dto: QuickRegisterDto) {
     return this.mobileService.quickRegister(dto);
   }
 
   @Get('tarifs')
+  @Public()
   async tarifs(@Query('org') org?: string) {
     let organizationId: string | undefined;
     if (org) {
@@ -112,11 +120,13 @@ export class MobileController {
   }
 
   @Get('seat-settings')
+  @Public()
   seatSettings(@Query('org') org?: string) {
     return this.mobileService.getSeatSettings(org);
   }
 
   @Get('floor-plan')
+  @Public()
   floorPlan(
     @Query('org') org?: string,
     @Query('memberId') memberId?: string,
@@ -126,6 +136,7 @@ export class MobileController {
 
   /** The answer depends on the caller's network (onSpaceWifi): never reuse a stored copy unchecked */
   @Get('status/:memberId')
+  @Public()
   @Header('Cache-Control', 'private, no-cache')
   async status(
     @Param('memberId', ParseUUIDPipe) memberId: string,
@@ -145,6 +156,7 @@ export class MobileController {
   }
 
   @Get('points/:memberId')
+  @Public()
   getPoints(
     @Param('memberId', ParseUUIDPipe) memberId: string,
     @Query('pwa') pwa?: string,
@@ -156,11 +168,13 @@ export class MobileController {
   }
 
   @Post('points/award')
+  @Public()
   awardPoints(@Body() dto: AwardPointsDto) {
     return this.mobileService.awardPoints(dto);
   }
 
   @Post('points/claim')
+  @Public()
   claimPoints(@Body() dto: ClaimPendingPointsDto) {
     return this.mobileService.claimPendingPoints(dto.memberId, dto.isPwa);
   }
@@ -176,31 +190,37 @@ export class MobileController {
   }
 
   @Get('history/:memberId')
+  @Public()
   history(@Param('memberId', ParseUUIDPipe) memberId: string, @Query('since') since?: string) {
     return this.mobileService.getVisitHistory(memberId, since);
   }
 
   @Get('subscriptions/:memberId')
+  @Public()
   subscriptions(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.listMemberSubscriptions(memberId);
   }
 
   @Patch('profile')
+  @Public()
   updateProfile(@Body() dto: UpdateMobileProfileDto) {
     return this.mobileService.updateProfile(dto);
   }
 
   @Get('community')
+  @Public()
   community(@Query('memberId') memberId?: string) {
     return this.mobileService.listCommunity(memberId);
   }
 
   @Get('community/feed')
+  @Public()
   communityFeed(@Query('memberId') memberId?: string) {
     return this.mobileService.communityFeed(memberId);
   }
 
   @Get('community/member/:id')
+  @Public()
   communityMember(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('viewerId') viewerId?: string,
@@ -209,16 +229,19 @@ export class MobileController {
   }
 
   @Get('products')
+  @Public()
   products(@Query('org') org?: string) {
     return this.mobileService.listProducts(org);
   }
 
   @Post('order')
+  @Public()
   createOrder(@Body() dto: CreateMobileOrderDto) {
     return this.mobileService.createOrder(dto);
   }
 
   @Patch('order/:id')
+  @Public()
   updateOrder(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateMobileOrderDto,
@@ -227,6 +250,7 @@ export class MobileController {
   }
 
   @Patch('order/:id/cancel')
+  @Public()
   cancelOrder(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { memberId: string },
@@ -235,6 +259,7 @@ export class MobileController {
   }
 
   @Get('orders/:memberId')
+  @Public()
   orders(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.listOrders(memberId);
   }
@@ -323,11 +348,13 @@ export class MobileController {
   }
 
   @Get('messages/:memberId')
+  @Public()
   inbox(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.listInbox(memberId);
   }
 
   @Get('messages/:memberId/thread/:peerId')
+  @Public()
   thread(
     @Param('memberId', ParseUUIDPipe) memberId: string,
     @Param('peerId', ParseUUIDPipe) peerId: string,
@@ -336,27 +363,32 @@ export class MobileController {
   }
 
   @Post('messages')
+  @Public()
   sendMessage(@Body() dto: CreateCommunityMessageDto) {
     return this.mobileService.sendMessage(dto);
   }
 
   @Get('resume')
+  @Public()
   resume(@Query('phone') phone: string) {
     return this.mobileService.resumeByPhone(phone);
   }
 
   @Post('session/start')
+  @Public()
   startSession(@Body() dto: StartDaySessionDto) {
     return this.mobileService.startDaySession(dto);
   }
 
   @Post('session/scan-in')
+  @Public()
   scanIn(@Body() dto: ScanInDto) {
     return this.mobileService.scanIn(dto.memberId);
   }
 
   /** The member app's only pointage: checked against the space Wi-Fi (reception's scan-in is not) */
   @Post('session/start-auto')
+  @Public()
   async startAutoSession(
     @Body() dto: StartAutoSessionDto,
     @Req() req: { headers: Record<string, string | string[] | undefined>; ip?: string },
@@ -383,6 +415,7 @@ export class MobileController {
   }
 
   @Get('pricing-context')
+  @Public()
   pricingContext(
     @Query('org') org?: string,
     @Query('organizationId') organizationId?: string,
@@ -391,6 +424,7 @@ export class MobileController {
   }
 
   @Post('session/claim-seat')
+  @Public()
   claimSeat(@Body() dto: ClaimSeatDto) {
     return this.mobileService.claimSeat(
       dto.memberId,
@@ -401,6 +435,7 @@ export class MobileController {
   }
 
   @Patch('session/:id/checkout')
+  @Public()
   checkout(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CheckoutSessionDto,
@@ -438,6 +473,7 @@ export class MobileController {
   }
 
   @Post('subscription/start')
+  @Public()
   startSubscription(@Body() dto: StartSubscriptionDto) {
     return this.mobileService.startSubscription(dto);
   }
@@ -478,11 +514,13 @@ export class MobileController {
   }
 
   @Post('visit-request')
+  @Public()
   createVisitRequest(@Body() dto: CreateVisitRequestDto) {
     return this.mobileService.createVisitRequest(dto);
   }
 
   @Get('visit-request/:id')
+  @Public()
   getVisitRequest(@Param('id', ParseUUIDPipe) id: string) {
     return this.mobileService.getVisitRequest(id);
   }
@@ -521,6 +559,7 @@ export class MobileController {
   }
 
   @Patch('visit-request/:id/cancel')
+  @Public()
   cancelVisitRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { memberId: string },
@@ -534,6 +573,7 @@ export class MobileController {
   }
 
   @Post('staff-message')
+  @Public()
   sendVisitorStaffMessage(
     @Body() body: { memberId: string; text: string },
   ) {
@@ -546,6 +586,7 @@ export class MobileController {
   }
 
   @Patch('staff-thread/:memberId/read')
+  @Public()
   markStaffThreadRead(
     @Param('memberId', ParseUUIDPipe) memberId: string,
     @Body() body: { as?: 'member' | 'staff' },
@@ -557,6 +598,7 @@ export class MobileController {
   }
 
   @Get('staff-messages/:memberId')
+  @Public()
   listStaffMessages(
     @Param('memberId', ParseUUIDPipe) memberId: string,
     @Query('unread') unread?: string,
@@ -565,16 +607,19 @@ export class MobileController {
   }
 
   @Patch('staff-messages/:id/read')
+  @Public()
   markStaffMessageRead(@Param('id', ParseUUIDPipe) id: string) {
     return this.mobileService.markStaffMessageRead(id);
   }
 
   @Get('push/vapid-public-key')
+  @Public()
   vapidPublicKey() {
     return this.mobileService.getVapidPublicKey();
   }
 
   @Post('push/subscribe')
+  @Public()
   pushSubscribe(
     @Body()
     body: {
@@ -588,16 +633,19 @@ export class MobileController {
   }
 
   @Post('push/unsubscribe')
+  @Public()
   pushUnsubscribe(@Body() body: { memberId?: string; endpoint: string }) {
     return this.mobileService.removePushSubscription(body);
   }
 
   @Post('auth/lookup-phone')
+  @Public()
   lookupPhone(@Body() body: { phone: string; orgSlug?: string }) {
     return this.mobileService.lookupPhone(body);
   }
 
   @Post('booking-request')
+  @Public()
   createBooking(
     @Body()
     body: {
@@ -619,6 +667,7 @@ export class MobileController {
 
   /** Seats / rooms already requested on that date + time (shown as occupied). */
   @Get('booking-availability')
+  @Public()
   bookingAvailability(
     @Query('org') org: string,
     @Query('date') date: string,
@@ -634,21 +683,25 @@ export class MobileController {
   }
 
   @Get('review/:memberId')
+  @Public()
   reviewPrompt(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.reviewPrompt(memberId);
   }
 
   @Get('popups/:memberId')
+  @Public()
   popupSettings(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.popupSettings(memberId);
   }
 
   @Get('house-rules/:memberId')
+  @Public()
   houseRules(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.houseRules(memberId);
   }
 
   @Post('house-rules/:memberId/accept')
+  @Public()
   acceptHouseRules(
     @Param('memberId', ParseUUIDPipe) memberId: string,
     @Body() body: { version: number },
@@ -657,6 +710,7 @@ export class MobileController {
   }
 
   @Post('review/:memberId/:action')
+  @Public()
   markReview(
     @Param('memberId', ParseUUIDPipe) memberId: string,
     @Param('action') action: string,
@@ -669,21 +723,25 @@ export class MobileController {
 
   /** Profile QR ("Mon QR"): reception scans it to give this member a place. */
   @Get('qr/:memberId')
+  @Public()
   memberQr(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.memberQr(memberId);
   }
 
   @Get('referral/:memberId')
+  @Public()
   referral(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.referral(memberId);
   }
 
   @Post('referral/claim')
+  @Public()
   claimReferral(@Body() body: { memberId: string; code: string }) {
     return this.mobileService.claimReferral(body.memberId, body.code);
   }
 
   @Post('public/booking-request')
+  @Public()
   publicBooking(
     @Body()
     body: {
@@ -705,11 +763,13 @@ export class MobileController {
   }
 
   @Get('booking-request/:memberId')
+  @Public()
   memberBookings(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.listMemberBookingRequests(memberId);
   }
 
   @Patch('booking-request/:id/cancel')
+  @Public()
   cancelBooking(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { memberId: string },
@@ -719,6 +779,7 @@ export class MobileController {
 
   /** Came early, keeps the slot: nothing billed until they start */
   @Patch('booking-request/:id/wait')
+  @Public()
   waitForBooking(@Param('id', ParseUUIDPipe) id: string, @Body() body: { memberId: string }) {
     if (!isUUID(body?.memberId)) throw new BadRequestException('Membre requis');
     return this.mobileService.waitForBooking({ id, memberId: body.memberId });
@@ -805,6 +866,7 @@ export class MobileController {
   }
 
   @Get('member/:memberId/booking-fees')
+  @Public()
   memberBookingFees(@Param('memberId', ParseUUIDPipe) memberId: string) {
     return this.mobileService.openBookingFees(memberId);
   }

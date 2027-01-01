@@ -12,6 +12,8 @@ export class JwtAuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
+    // Already checked by StaffAccessGuard (admins may be signed in on several devices)
+    if ((request as { sessionChecked?: boolean }).sessionChecked) return true;
     const token = this.extractTokenFromHeader(request);
 
     if (!token) {
@@ -28,7 +30,8 @@ export class JwtAuthGuard implements CanActivate {
 
     try {
       const payload = this.jwtService.verify(token);
-      request.user = payload;
+      // The role of today, not the one from when the token was made
+      request.user = { ...payload, role: user.role };
       return true;
     } catch (error) {
       throw new UnauthorizedException('Token invalide ou expiré');

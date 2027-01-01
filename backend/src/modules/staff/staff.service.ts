@@ -9,12 +9,11 @@ import * as bcrypt from 'bcrypt';
 import { isEmail, isMobilePhone } from 'class-validator';
 import { PrismaService } from 'database/prisma.service';
 import { normalizePermissions } from './permissions';
-import { StaffAccessGuard } from './staff-access.guard';
+import { ADMIN_ROLES, StaffAccessGuard } from './staff-access.guard';
 import { StaffAuditService } from './staff-audit.service';
 
 export type Actor = { userId: string; role: Role };
 
-const ADMIN_ROLES: Role[] = [Role.SUPER_ADMIN, Role.ADMIN, Role.ORG_ADMIN, Role.FACILITY_ADMIN];
 const PLATFORM_ROLES: Role[] = [Role.SUPER_ADMIN, Role.ADMIN];
 
 @Injectable()
