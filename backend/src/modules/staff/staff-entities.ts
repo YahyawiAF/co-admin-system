@@ -6,6 +6,7 @@ export type EntityType =
   | 'seatBooking'
   | 'bookingRequest'
   | 'member'
+  | 'expense'
   | 'other';
 
 /** Rows that support "hide" (soft delete waiting for admin review). */
@@ -28,6 +29,8 @@ const ROUTES: Array<{ re: RegExp; type: EntityType; idGroup?: number }> = [
   { re: /^\/booking$/, type: 'seatBooking' },
   { re: new RegExp(`^/mobile/admin/booking-requests/${UUID}`), type: 'bookingRequest', idGroup: 1 },
   { re: /^\/members$/, type: 'member' },
+  { re: new RegExp(`^/staff-shifts/my/expenses/${UUID}`), type: 'expense', idGroup: 1 },
+  { re: /^\/staff-shifts\/my\/expenses$/, type: 'expense' },
 ];
 
 export function resolveTarget(path: string): { type: EntityType; id?: string } {
@@ -45,6 +48,7 @@ export const ENTITY_LABEL: Record<EntityType, string> = {
   seatBooking: 'Réservation de place',
   bookingRequest: 'Demande de réservation',
   member: 'Membre',
+  expense: 'Dépense de la caisse',
   other: 'Opération',
 };
 

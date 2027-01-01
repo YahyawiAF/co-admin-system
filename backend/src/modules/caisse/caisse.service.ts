@@ -190,7 +190,7 @@ export class CaisseService {
       }),
       this.prisma.dailyExpense.findMany({
         where: { date: { gte: start, lte: end } },
-        include: { expense: true },
+        include: { expense: true, createdBy: { select: { fullname: true } } },
         orderBy: { createdAt: 'desc' },
       }),
       this.getOrNull(date),

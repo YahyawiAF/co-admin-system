@@ -73,7 +73,7 @@ function spreadInput(v: number | null | undefined) {
   return n;
 }
 
-const withExpense = { expense: true, coffreEntry: { select: { id: true } } } as const;
+const withExpense = { expense: true, coffreEntry: { select: { id: true } }, createdBy: { select: { fullname: true } } } as const;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -243,7 +243,8 @@ export class ExpensesService {
     });
   }
 
-  async createDailyExpense(data: QuickExpenseInput) {
+  /** `by`: a worker's dépense, inside the caller's transaction. Never filled from a request body. */
+  async createDailyExpense(data: QuickExpenseInput, by: { db?: Tx; id?: string; createdById?: string } = {}) {
     let amount = data.amount != null ? Number(data.amount) : null;
     let label = data.label?.trim() || null;
     let kind = data.kind ?? ExpenseType.JOURNALIER;
@@ -259,9 +260,11 @@ export class ExpensesService {
     }
     const source = normalizeSource(data.source ?? (kind === 'MENSUEL' ? 'AUTRE' : 'CAISSE'));
     const cat = await this.categoryFor(data.category, label);
-    const row = await this.prisma.$transaction(async (tx) => {
+    const save = async (tx: Tx) => {
       const de = await tx.dailyExpense.create({
         data: {
+          id: by.id,
+          createdById: by.createdById,
           expenseId: data.expenseId || null,
           date: parseLocalDay(data.date ?? null),
           amount: round2(amount!),
@@ -277,18 +280,19 @@ export class ExpensesService {
       });
       await this.syncCoffre(tx, de);
       return tx.dailyExpense.findUniqueOrThrow({ where: { id: de.id }, include: withExpense });
-    });
+    };
+    const row = by.db ? await save(by.db) : await this.prisma.$transaction(save);
     return this.present(row, await this.categories());
   }
 
-  async updateDailyExpense(id: string, data: QuickExpenseInput) {
+  async updateDailyExpense(id: string, data: QuickExpenseInput, db?: Tx) {
     const current = await this.prisma.dailyExpense.findUnique({ where: { id } });
     if (!current) throw new NotFoundException('Dépense introuvable');
     if (data.amount != null && !(Number(data.amount) > 0)) {
       throw new BadRequestException('Montant invalide');
     }
     const cat = data.category ? await this.categoryFor(data.category, data.label ?? current.label) : null;
-    const row = await this.prisma.$transaction(async (tx) => {
+    const save = async (tx: Tx) => {
       const de = await tx.dailyExpense.update({
         where: { id },
         data: {
@@ -307,7 +311,8 @@ export class ExpensesService {
       });
       await this.syncCoffre(tx, de);
       return tx.dailyExpense.findUniqueOrThrow({ where: { id }, include: withExpense });
-    });
+    };
+    const row = db ? await save(db) : await this.prisma.$transaction(save);
     return this.present(row, await this.categories());
   }
 

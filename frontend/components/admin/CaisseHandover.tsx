@@ -5,8 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ListPager } from "@/components/ui/list-pager";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { CashCounter, cashCounted } from "@/components/admin/finance/FinanceCaisseTab";
-import { caisseApi, staffShiftsApi, type StaffShiftBoardRow } from "@/lib/api/resources";
+import { Gap } from "@/components/admin/CaisseCountReview";
+import { CashCounter, cashCounted } from "@/components/admin/CashCounter";
+import { caisseApi, staffShiftsApi, type CaisseCountStatus, type StaffShiftBoardRow } from "@/lib/api/resources";
 import { dt, invalidateMoney } from "@/lib/finance-queries";
 import { cn } from "@/lib/utils";
 
@@ -17,23 +18,19 @@ const errMsg = (e: unknown) =>
   (e as { response?: { data?: { message?: string } } })?.response?.data?.message ||
   (e instanceof Error ? e.message : "Erreur");
 
-function Gap({ gap }: { gap: number }) {
-  if (!gap) return <b className="text-emerald-700 dark:text-emerald-400">✓ Juste</b>;
-  return (
-    <b className={gap < 0 ? "text-rose-700 dark:text-rose-400" : "text-amber-700 dark:text-amber-400"}>
-      {gap < 0 ? "Manque" : "En plus"} {dt(Math.abs(gap), 2)}
-    </b>
-  );
-}
-
 /** Équipe card: give the drawer to this worker, then take it back (owner, 30 Dec 2026). */
 export function CaisseTill({ r, taken }: { r: StaffShiftBoardRow; taken: boolean }) {
   const [open, setOpen] = useState(false);
   const c = r.caisse;
   const running = !!r.shift && !r.shift.endedAt;
-  if (!c && (!running || taken)) return null;
+  if (!c && !r.notCounted && (!running || taken)) return null;
   return (
     <>
+      {r.notCounted || c?.forgotten ? (
+        <p className="staff-row-in mt-4 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          ⚠︎ {c?.forgotten ? "Caisse non comptée" : "Caisse pas comptée"}
+        </p>
+      ) : null}
       {c ? (
         <div className="staff-row-in mt-4 rounded-xl border border-teal-200 bg-teal-50 p-3 dark:border-teal-900 dark:bg-teal-950/30">
           <p className="text-sm text-muted-foreground">Doit rendre · depuis {hhmm(c.startedAt)}</p>
@@ -85,6 +82,7 @@ function CountSheet({ r, onDone }: { r: StaffShiftBoardRow; onDone: () => void }
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["staff-shifts-board"] });
     void qc.invalidateQueries({ queryKey: ["caisse-handovers"] });
+    void qc.invalidateQueries({ queryKey: ["caisse-counts-pending"] });
     invalidateMoney(qc);
   };
   const give = useMutation({
@@ -174,6 +172,14 @@ function CountSheet({ r, onDone }: { r: StaffShiftBoardRow; onDone: () => void }
   );
 }
 
+const STATE: Record<CaisseCountStatus, { text: string; cls: string }> = {
+  PENDING: { text: "En attente", cls: "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200" },
+  CONFIRMED: { text: "Confirmé", cls: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" },
+  REFUSED: { text: "Refusé", cls: "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300" },
+  MISSING: { text: "Non comptée", cls: "bg-muted text-muted-foreground" },
+};
+
+/** Every count, refused ones included. */
 export function CaisseHistory() {
   const [page, setPage] = useState(1);
   const { data } = useQuery({
@@ -184,21 +190,32 @@ export function CaisseHistory() {
   if (!data?.total) return null;
   return (
     <div className="staff-row-in rounded-2xl border bg-card p-4">
-      <p className="mb-2 font-semibold">Caisses rendues</p>
+      <p className="mb-2 font-semibold">Comptes de caisse</p>
       <div className="divide-y text-sm">
         {data.data.map((h) => (
-          <div key={h.id} className="staff-row-in flex items-center gap-3 py-2.5">
+          <div key={h.id} className="staff-row-in flex items-start gap-3 py-2.5">
             <div className="min-w-0 flex-1">
-              <p className="font-semibold">{h.fullname}</p>
-              <p className="text-muted-foreground">
-                {new Date(h.startedAt).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })} ·{" "}
-                {hhmm(h.startedAt)} → {hhmm(h.endedAt)}
+              <p className="font-semibold">
+                {h.fullname} · {h.kind === "START" ? "début" : "fin"}
               </p>
+              <p className="text-muted-foreground">
+                {new Date(h.at).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })} · {hhmm(h.at)}
+                {h.countedBy ? ` · par ${h.countedBy}` : ""}
+              </p>
+              {h.note ? <p className="break-words text-muted-foreground">« {h.note} »</p> : null}
             </div>
-            <span className="tabular-nums">{dt(h.counted, 2)}</span>
-            <span className="min-w-24 text-right tabular-nums">
-              <Gap gap={h.gap} />
-            </span>
+            <div className="shrink-0 text-right tabular-nums">
+              <p>
+                {h.amount == null ? "—" : dt(h.amount, 2)}
+                {h.gap == null ? null : (
+                  <>
+                    {" · "}
+                    <Gap gap={h.gap} />
+                  </>
+                )}
+              </p>
+              <span className={cn("mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold", STATE[h.status].cls)}>{STATE[h.status].text}</span>
+            </div>
           </div>
         ))}
       </div>

@@ -12,6 +12,7 @@ import { StaffService } from './staff.service';
 import { StaffShiftsController } from './staff-shifts.controller';
 import { StaffShiftsService } from './staff-shifts.service';
 import { CaisseHandoverService } from './caisse-handover.service';
+import { StaffExpensesService } from './staff-expenses.service';
 import { CaisseModule } from '../caisse/caisse.module';
 import { ExpensesModule } from '../expense/expense.module';
 import { PushModule } from '../push/push.module';
@@ -32,6 +33,7 @@ import { PushModule } from '../push/push.module';
     StaffService,
     StaffShiftsService,
     CaisseHandoverService,
+    StaffExpensesService,
     { provide: APP_GUARD, useExisting: StaffAccessGuard },
     { provide: APP_INTERCEPTOR, useClass: StaffAuditInterceptor },
   ],

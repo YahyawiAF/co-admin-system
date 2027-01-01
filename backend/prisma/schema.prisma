@@ -29,6 +29,7 @@ model User {
   staffShifts             StaffShift[]             @relation("StaffShiftWorker")
   staffDayAccess          StaffDayAccess[]
   caisseHandovers         CaisseHandover[]
+  createdExpenses         DailyExpense[]           @relation("ExpenseCreator")
   reviewedStaffActions    StaffAction[]            @relation("StaffActionReviewer")
 
   @@map("users")
@@ -739,6 +740,9 @@ model DailyExpense {
   afterCount    Boolean        @default(false)
   /// Dépense perso : sort de la caisse mais ne compte pas dans le bénéfice du business
   isPersonal    Boolean        @default(false)
+  /// Worker who added it during their shift (null = owner, or before 1 Jan 2027)
+  createdById   String?
+  createdBy     User?          @relation("ExpenseCreator", fields: [createdById], references: [id], onDelete: SetNull)
   coffreEntry   CoffreEntry?
   stockPurchase StockPurchase?
   moneyGapLine  MoneyGapLine?
@@ -2079,9 +2083,43 @@ model CaisseHandover {
   countedAmount  Float?
   /// Left in the drawer; the rest went to the coffre
   keptAmount     Float?
+  counts         CaisseCount[]
 
   @@index([organizationId, startedAt])
   @@map("caisse_handovers")
+}
+
+/// Every count of the drawer, by the worker or the owner; a refused one stays as history (1 Jan 2027)
+model CaisseCount {
+  id             String         @id @default(uuid())
+  handoverId     String
+  handover       CaisseHandover @relation(fields: [handoverId], references: [id], onDelete: Cascade)
+  organizationId String
+  /// START | END
+  kind           String
+  /// PENDING | CONFIRMED | REFUSED | MISSING (the shift ended without a count)
+  status         String
+  /// Null while MISSING
+  amount         Float?
+  /// What the drawer should have held at that moment, frozen. Never sent to a worker.
+  expected       Float?
+  /// END only, frozen with `expected`: money received and dépenses since the start
+  moneyIn        Float?
+  spent          Float?
+  /// Who counted: the worker, the next worker (forgotten count) or the owner
+  countedById    String?
+  /// Forgotten count closed by the next worker: their START count
+  fromCountId    String?
+  /// Owner's words when refused
+  note           String?
+  answeredAt     DateTime?
+  answeredById   String?
+  createdAt      DateTime       @default(now())
+
+  @@index([handoverId, kind])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, status])
+  @@map("caisse_counts")
 }
 
 enum SurveyStatus {

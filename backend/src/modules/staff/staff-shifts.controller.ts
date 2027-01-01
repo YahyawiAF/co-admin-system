@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from 'common/guards/accessToken.guard';
 import { requestIp } from '../mobile/wifi-presence';
 import { CaisseHandoverService } from './caisse-handover.service';
+import { StaffExpensesService, type StaffExpenseInput } from './staff-expenses.service';
 import { StaffService } from './staff.service';
 import { StaffShiftsService } from './staff-shifts.service';
 
@@ -18,6 +19,12 @@ function actorOf(req: AuthedRequest) {
   return { userId: (req.user?.userId || req.user?.sub) as string, role: req.user?.role as Role };
 }
 
+/** Routes of the worker's own day: the account and organisation come from the session, never from the body. */
+function workerOf(req: AuthedRequest) {
+  if (!req.staff) throw new ForbiddenException('Réservé à l’équipe');
+  return { userId: actorOf(req).userId, organizationId: req.staff.organizationId };
+}
+
 @Controller('staff-shifts')
 @ApiTags('staff')
 @ApiBearerAuth()
@@ -27,6 +34,7 @@ export class StaffShiftsController {
     private readonly shifts: StaffShiftsService,
     private readonly staff: StaffService,
     private readonly handovers: CaisseHandoverService,
+    private readonly expenses: StaffExpensesService,
   ) {}
 
   /** Staff screen heartbeat: starts the shift on the space Wi-Fi, returns hours (no money). */
@@ -35,6 +43,46 @@ export class StaffShiftsController {
     if (!req.staff) return { onWifi: true, today: null, weekMinutes: 0, monthMinutes: 0 };
     return this.shifts.beat(actorOf(req).userId, req.staff.organizationId, requestIp(req));
   }
+
+  /* ───────────── the worker's own day ───────────── */
+
+  @Post('my/count')
+  countStart(@Req() req: AuthedRequest, @Body() body: { amount: number }) {
+    const w = workerOf(req);
+    return this.shifts.countStart(w.userId, w.organizationId, body.amount);
+  }
+
+  @Post('my/end')
+  endMine(@Req() req: AuthedRequest, @Body() body: { amount?: number | null }) {
+    const w = workerOf(req);
+    return this.shifts.endMine(w.userId, w.organizationId, body.amount);
+  }
+
+  @Get('my/expense-categories')
+  expenseCategories(@Req() req: AuthedRequest) {
+    workerOf(req);
+    return this.expenses.categories();
+  }
+
+  @Post('my/expenses')
+  addExpense(@Req() req: AuthedRequest, @Body() body: StaffExpenseInput) {
+    const w = workerOf(req);
+    return this.expenses.add(w.userId, w.organizationId, body);
+  }
+
+  @Patch('my/expenses/:id')
+  updateExpense(@Req() req: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: StaffExpenseInput) {
+    const w = workerOf(req);
+    return this.expenses.update(w.userId, w.organizationId, id, body);
+  }
+
+  @Delete('my/expenses/:id')
+  removeExpense(@Req() req: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const w = workerOf(req);
+    return this.expenses.remove(w.userId, w.organizationId, id);
+  }
+
+  /* ───────────── owner ───────────── */
 
   @Get('board')
   async board(@Req() req: AuthedRequest, @Query('organizationId') organizationId: string) {
@@ -52,7 +100,45 @@ export class StaffShiftsController {
     return this.shifts.list(organizationId, actorOf(req).userId, Number(page) || 1);
   }
 
-  /** Caisses given back, newest first */
+  /** Counts the owner has to answer, with their details */
+  @Get('caisse/pending')
+  async pendingCounts(@Req() req: AuthedRequest, @Query('organizationId') organizationId: string) {
+    await this.staff.assertOrgAdmin(actorOf(req), organizationId);
+    return this.handovers.pending(organizationId);
+  }
+
+  @Post('caisse/counts/:id/confirm')
+  async confirmCount(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { organizationId: string; kept?: number | null },
+  ) {
+    await this.staff.assertOrgAdmin(actorOf(req), body.organizationId);
+    return this.handovers.confirm(id, body.organizationId, actorOf(req).userId, body.kept);
+  }
+
+  @Post('caisse/counts/:id/refuse')
+  async refuseCount(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { organizationId: string; note?: string | null },
+  ) {
+    await this.staff.assertOrgAdmin(actorOf(req), body.organizationId);
+    return this.handovers.refuse(id, body.organizationId, actorOf(req).userId, body.note);
+  }
+
+  /** The owner counted instead of the worker */
+  @Post('caisse/counts/:id/own')
+  async ownCount(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { organizationId: string; amount: number; kept?: number | null },
+  ) {
+    await this.staff.assertOrgAdmin(actorOf(req), body.organizationId);
+    return this.handovers.ownCount(id, body.organizationId, actorOf(req).userId, body.amount, body.kept);
+  }
+
+  /** Every count, newest first */
   @Get('caisse')
   async caisseList(
     @Req() req: AuthedRequest,
@@ -70,7 +156,7 @@ export class StaffShiftsController {
     @Body() body: { organizationId: string; amount: number },
   ) {
     await this.staff.assertOrgAdmin(actorOf(req), body.organizationId);
-    return this.handovers.give(userId, body.organizationId, body.amount);
+    return this.handovers.give(userId, body.organizationId, actorOf(req).userId, body.amount);
   }
 
   @Post('caisse/:id/collect')

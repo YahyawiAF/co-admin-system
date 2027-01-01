@@ -56,6 +56,8 @@ export class StaffAuditService {
               select: { id: true, firstName: true, lastName: true, phone: true, email: true },
             }),
           );
+        case 'expense':
+          return toJson(await this.prisma.dailyExpense.findUnique({ where: { id } }));
         default:
           return null;
       }
@@ -87,7 +89,7 @@ export class StaffAuditService {
     const parts = [
       ENTITY_LABEL[type],
       who,
-      snap.serviceName || snap.seatLabel || snap.seatId || null,
+      snap.serviceName || snap.seatLabel || snap.seatId || (type === 'expense' ? snap.label : null) || null,
       amount != null ? `${amount} DT` : null,
     ].filter(Boolean);
     return parts.join(' · ');
