@@ -21,6 +21,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { SeatField, SeatPickerScreen } from "@/components/admin/seats/SeatPickerScreen";
+import { useArrivalPopupsHeld } from "@/lib/arrival-screen";
+import { useIsNarrow } from "@/lib/use-is-phone";
 import { FloorPlanCanvas } from "@/components/admin/FloorPlanCanvas";
 import {
   bookingApi,
@@ -35,6 +38,7 @@ import {
   priceAllowsWholeIn,
   spacesForPrice,
 } from "@/lib/space-occupy";
+import { memberLabel as personLabel } from "@/lib/member-label";
 
 function isHoursPoolRequest(req: VisitRequest | null) {
   return (
@@ -64,11 +68,7 @@ function wantsWholeSpace(req: VisitRequest | null) {
 }
 
 function memberLabel(req: VisitRequest) {
-  const name = req.member?.firstName || "Visiteur";
-  const num = req.member?.visitorNumber
-    ? ` #${req.member.visitorNumber}`
-    : "";
-  return `${name}${num}`;
+  return personLabel(req.member);
 }
 
 export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) {
@@ -82,6 +82,9 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const [seatLabel, setSeatLabel] = useState<string | null>(null);
   const [allowOverflow, setAllowOverflow] = useState(false);
+  const narrow = useIsNarrow();
+  const { held, ref: heldRef } = useArrivalPopupsHeld();
+  const [picking, setPicking] = useState(false);
 
   const { data: pending = [] } = useQuery({
     queryKey: queryKeys.visitRequestsPending,
@@ -166,6 +169,7 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
     };
     const onArrival = (payload: VisitRequest) => {
       invalidateAll();
+      if (heldRef.current) return;
       setCurrent(null);
       setArrivalsOpen(true);
       setFocusArrivalId(payload.id);
@@ -178,7 +182,7 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
       autoApproved?: boolean;
     }) => {
       invalidateAll();
-      if (payload.autoApproved) {
+      if (payload.autoApproved && !heldRef.current) {
         setCurrent(null);
         setArrivalsOpen(true);
         if (payload.id) setFocusArrivalId(payload.id);
@@ -398,7 +402,7 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
   };
 
   const pendingDialogOpen =
-    !!current && current.status === "PENDING" && !arrivalsOpen;
+    !!current && current.status === "PENDING" && !arrivalsOpen && !held;
 
   return (
     <>
@@ -499,6 +503,21 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
         </DropdownMenuContent>
       </DropdownMenu>
 
+      <SeatPickerScreen
+        open={picking && pendingDialogOpen && narrow}
+        onOpenChange={setPicking}
+        title={current ? memberLabel(current) : "Place"}
+        onlySpaces={visibleSpaces.map((s) => s.id)}
+        memberId={current?.memberId}
+        value={seatLabel && spaceId ? [{ label: seatLabel, spaceId }] : undefined}
+        action={(label) => `Choisir la place ${label}`}
+        onConfirm={([seat]) => {
+          setSpaceId(seat.spaceId);
+          setSeatLabel(seat.label);
+          setPicking(false);
+        }}
+      />
+
       {/* Pending approve / assign seat */}
       <Dialog
         open={pendingDialogOpen}
@@ -524,7 +543,10 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
           </DialogHeader>
           {current ? (
             <div className="grid min-h-0 flex-1 gap-4 overflow-hidden text-sm lg:grid-cols-[1.35fr_1fr]">
-              <div className="flex min-h-0 flex-col gap-2">
+              {narrow ? (
+                <SeatField labels={seatLabel ? [seatLabel] : []} onOpen={() => setPicking(true)} />
+              ) : null}
+              <div className="flex min-h-0 flex-col gap-2 max-md:hidden">
                 <div className="flex flex-wrap gap-2">
                   {spaceStats.map(
                     ({
@@ -710,7 +732,7 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
 
       {/* Auto arrivals: acknowledge reception saw them */}
       <Dialog
-        open={arrivalsOpen && arrivals.length > 0}
+        open={arrivalsOpen && arrivals.length > 0 && !held}
         onOpenChange={(o) => {
           if (!o) {
             setArrivalsOpen(false);
@@ -728,7 +750,8 @@ export function VisitRequestBell({ openRequest = 0 }: { openRequest?: number }) 
             </DialogTitle>
           </DialogHeader>
           <div className="grid min-h-0 flex-1 gap-4 overflow-hidden text-sm lg:grid-cols-[1.35fr_1fr]">
-            <div className="flex min-h-0 flex-col gap-2">
+            {/* Phones: each arrival below says its place */}
+            <div className="flex min-h-0 flex-col gap-2 max-md:hidden">
               <div className="flex flex-wrap gap-2">
                 {spaces.map((space) => {
                   const n = arrivals.filter(

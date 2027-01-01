@@ -21,6 +21,7 @@ import { AvgCostDialog, BuyDialog, PayDialog, type BuyTarget } from "@/component
 import { SaleDialog, VentesTab, salesKey, type SaleTarget } from "@/components/admin/stock/VentesTab";
 import { StockView, type StockSub } from "@/components/admin/stock/StockView";
 import { HistorySheet, MovesTab, movesKey } from "@/components/admin/stock/StockMoves";
+import { memberLabel } from "@/lib/member-label";
 
 type Tab = "achats" | "ventes" | "stock" | "moves";
 const TABS: { id: Tab; label: string; dot: string }[] = [
@@ -291,8 +292,7 @@ export default function ProductsPage() {
               <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm">
                 <div className="min-w-0">
                   <p className="truncate font-medium">
-                    {o.memberName || "Visiteur"}
-                    {o.visitorNumber ? ` #${o.visitorNumber}` : ""}
+                    {memberLabel(o)}
                   </p>
                   <p className="text-muted-foreground">
                     {o.quantity}× {o.productName} · {o.amount.toFixed(2)} DT

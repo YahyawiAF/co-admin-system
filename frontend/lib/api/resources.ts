@@ -1744,6 +1744,59 @@ export type MobileStatusResponse = {
   checkedAt?: number;
 };
 
+/** What became of the staff QR the member scanned */
+export type ScanOutcome = "linked" | "seat-taken" | "used" | "expired" | "unknown";
+
+export type ScanPerson = Pick<Member, "id" | "firstName" | "lastName" | "ref" | "avatarUrl">;
+type ScanSeat = { label: string; spaceId: string };
+
+/** One QR of « Faire scanner » */
+export type ScanCodeView = {
+  id: string;
+  code: string;
+  state: "WAITING" | "USED" | "EXPIRED";
+  seatLabel: string | null;
+  seatSpaceId: string | null;
+  /** The chosen place was taken before the scan */
+  seatProblem: "TAKEN" | null;
+  /** Other people who scanned the same QR: they came in without the place */
+  extraScans: number;
+  expiresAt: string;
+  createdAt: string;
+  usedAt: string | null;
+  journalId: string | null;
+  member: ScanPerson | null;
+  seat: ScanSeat | null;
+};
+
+/** Result of « Scanner » */
+export type ScanFound = {
+  member: ScanPerson;
+  journal: { id: string; registredTime: string } | null;
+  seat: ScanSeat | null;
+};
+
+export const scanApi = {
+  create(seat?: { label: string; spaceId: string } | null) {
+    return http.post<ScanCodeView>("/mobile/admin/scan-codes", seat ? { seatLabel: seat.label, spaceId: seat.spaceId } : {});
+  },
+  recent() {
+    return http.get<ScanCodeView[]>("/mobile/admin/scan-codes");
+  },
+  setSeat(id: string, seat: { label: string; spaceId: string } | null) {
+    return http.patch<ScanCodeView & { seatSaved: boolean }>(`/mobile/admin/scan-codes/${id}/seat`, {
+      seatLabel: seat?.label ?? null,
+      spaceId: seat?.spaceId ?? null,
+    });
+  },
+  lookup(code: string) {
+    return http.post<ScanFound>("/mobile/admin/scan-lookup", { code });
+  },
+  checkIn(memberId: string) {
+    return http.post<ScanFound>("/mobile/admin/scan-checkin", { memberId });
+  },
+};
+
 export const mobileApi = {
   quickCheckIn(data: {
     /** Required unless `auto` */
@@ -1764,6 +1817,8 @@ export const mobileApi = {
     hours?: number;
     seatLabel?: string;
     seatLabels?: string[];
+    /** Space of those seats: labels repeat between spaces */
+    seatSpaceId?: string;
     groupVisitId?: string;
     /** Gift-with-pass promos the client said yes to */
     bundleIds?: string[];
@@ -1814,10 +1869,11 @@ export const mobileApi = {
       memberPoints?: number;
     }>(`/mobile/session/${id}/checkout`, opts ?? {});
   },
-  startAutoSession(memberId: string) {
-    return http.post<MobileSession>(
+  /** scanCode: the QR shown by staff (« Faire scanner »), see lib/scan-code.ts */
+  startAutoSession(memberId: string, scanCode?: string | null) {
+    return http.post<MobileSession & { scan?: ScanOutcome }>(
       "/mobile/session/start-auto",
-      { memberId },
+      { memberId, ...(scanCode ? { scanCode } : {}) },
       { skipAuth: true },
     );
   },
@@ -3229,6 +3285,7 @@ export const surveysApi = {
         lastName: string | null;
         phone: string | null;
         visitorNumber: number | null;
+        ref?: string | null;
         createdAt: string;
       }>
     >(`/admin/surveys/${id}/responses/${responseId}/matches`);

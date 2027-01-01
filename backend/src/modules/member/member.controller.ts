@@ -43,8 +43,7 @@ export class MemberController {
   }
 
   @Get()
-  // @Roles([Role.ADMIN, Role.USER])
-  // @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOkResponse({ type: MemberEntity, isArray: true })
   async findMany(
@@ -80,8 +79,7 @@ export class MemberController {
   }
 
   @Get('all')
-  // @Roles([Role.ADMIN])
-  // @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOkResponse({ type: MemberEntity, isArray: true })
   async findAll(

@@ -72,6 +72,9 @@ export class MemberEntity implements Member {
   @ApiProperty({ description: 'Admin-only visitor number', required: false })
   visitorNumber: number | null;
 
+  @ApiProperty({ description: 'Fixed 4-character name tag, e.g. 12AF (not a password)' })
+  ref: string;
+
   @ApiProperty({
     description: 'Subscription plan of the member',
     required: false,

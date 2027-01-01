@@ -77,6 +77,12 @@ describe('visitor login', () => {
     expect(await status(service.login({ orgSlug: 'hub', phone: PHONE.light } as any))).toBe(200);
   });
 
+  it('a label the app invented is replaced by the real name', async () => {
+    byId('light').firstName = 'Visiteur 42';
+    const r = await service.quickRegister({ orgSlug: 'hub', firstName: 'Sami', lastName: 'T', phone: PHONE.light } as any);
+    expect([r.member.firstName, r.member.lastName]).toEqual(['Sami', 'T']);
+  });
+
   it('a PIN is set only by the phone signed in to that account', async () => {
     const dto = { memberId: 'light', pin: '4321' };
     const { accessToken } = await service.login({ orgSlug: 'hub', phone: PHONE.light } as any);

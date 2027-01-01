@@ -11,6 +11,8 @@ import { PromotionModule } from '../promotion/promotion.module';
 import { StockModule } from '../stock/stock.module';
 import { MemberOnboardingController } from './member-onboarding.controller';
 import { MemberOnboardingService } from './member-onboarding.service';
+import { ScanCodeController } from './scan-code.controller';
+import { ScanCodeService } from './scan-code.service';
 
 @Module({
   imports: [
@@ -25,8 +27,8 @@ import { MemberOnboardingService } from './member-onboarding.service';
     PromotionModule,
     StockModule,
   ],
-  controllers: [MobileController, MemberOnboardingController],
-  providers: [MobileService, MemberOnboardingService, PrismaService],
+  controllers: [MobileController, MemberOnboardingController, ScanCodeController],
+  providers: [MobileService, MemberOnboardingService, ScanCodeService, PrismaService],
   exports: [MobileService],
 })
 export class MobileModule {}

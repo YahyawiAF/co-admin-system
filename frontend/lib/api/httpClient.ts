@@ -74,6 +74,12 @@ function contextHeaders(): Record<string, string> {
   return out;
 }
 
+/** Some answers have no body (freeing a seat): that is a success, not an error. */
+async function readBody<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
 interface RequestOptions extends RequestInit {
   skipAuth?: boolean;
   skipAutoRefresh?: boolean;
@@ -103,7 +109,7 @@ export async function httpClient<T = unknown>(
       throw parseApiError(error);
     }
     if (response.status === 204) return undefined as T;
-    return response.json();
+    return readBody<T>(response);
   }
 
   let currentToken = getStoredToken();
@@ -165,7 +171,7 @@ export async function httpClient<T = unknown>(
     throw parseApiError(error);
   }
   if (response.status === 204) return undefined as T;
-  return response.json();
+  return readBody<T>(response);
 }
 
 export const http = {

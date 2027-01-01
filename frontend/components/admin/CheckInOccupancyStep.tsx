@@ -7,7 +7,6 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { bookedLabelsForSpace } from "@/lib/seat-booking";
 import { FloorPlanCanvas } from "@/components/admin/FloorPlanCanvas";
 import { RelocateSeatDialog } from "@/components/admin/RelocateSeatDialog";
 import {
@@ -21,6 +20,8 @@ import type { Journal, Price, SeatOccupant, Space, SpaceSeat } from "@/lib/types
 import { PriceCategory } from "@/lib/types";
 import { spaceHasCategory } from "@/lib/tarif-labels";
 import { isActiveVisit, visitorLabel } from "@/lib/journal-utils";
+import { SeatField, SeatPickerScreen } from "@/components/admin/seats/SeatPickerScreen";
+import { useIsNarrow } from "@/lib/use-is-phone";
 
 type Props = {
   prices: Price[];
@@ -32,6 +33,9 @@ type Props = {
   seatLabels: string[];
   onSeatLabel: (label: string) => void;
   onSeatLabels: (labels: string[]) => void;
+  /** Space of the chosen seats (labels repeat between spaces); null = several spaces */
+  seatSpaceId?: string | null;
+  onSeatSpace?: (id: string | null) => void;
   reserveKind: ReserveKind;
   spaceId: string;
   tableId?: string;
@@ -52,6 +56,8 @@ export function CheckInOccupancyStep({
   seatLabels,
   onSeatLabel,
   onSeatLabels,
+  seatSpaceId,
+  onSeatSpace,
   reserveKind,
   spaceId,
   tableId,
@@ -61,6 +67,8 @@ export function CheckInOccupancyStep({
   blockers,
   onBlockersCleared,
 }: Props) {
+  const narrow = useIsNarrow();
+  const [phoneOpen, setPhoneOpen] = useState(false);
   const [mapSpaceId, setMapSpaceId] = useState<string | null>(null);
 
   const { data: layout } = useQuery({
@@ -107,6 +115,15 @@ export function CheckInOccupancyStep({
     return all.filter((s) => wanted.includes(s.label)).map((s) => s.id);
   }, [activeSpace, occupyMode, seatLabel, seatLabels]);
 
+  const phoneValue = useMemo(
+    () =>
+      (occupyMode === "group" ? seatLabels : seatLabel ? [seatLabel] : []).map((label) => ({
+        label,
+        spaceId: mapSpaceId ?? "",
+      })),
+    [occupyMode, seatLabels, seatLabel, mapSpaceId],
+  );
+
   const pickSeat = (seat: SpaceSeat) => {
     const taken = bookings.find(
       (b) =>
@@ -121,6 +138,7 @@ export function CheckInOccupancyStep({
     if (occupyMode === "bureau") {
       onSeatLabel(seat.label);
       onSeatLabels([]);
+      onSeatSpace?.(activeSpace?.id ?? null);
       return;
     }
     if (occupyMode === "group") {
@@ -128,6 +146,9 @@ export function CheckInOccupancyStep({
         ? seatLabels.filter((l) => l !== seat.label)
         : [...seatLabels, seat.label];
       onSeatLabels(next);
+      onSeatSpace?.(
+        !seatLabels.length || seatSpaceId === activeSpace?.id ? (activeSpace?.id ?? null) : null
+      );
       onSeatLabel("");
     }
   };
@@ -205,7 +226,40 @@ export function CheckInOccupancyStep({
         ))}
       </div>
 
-      {occupyMode === "bureau" || occupyMode === "group" ? (
+      {narrow && occupyMode !== "whole" ? (
+        <>
+          <SeatField
+            labels={occupyMode === "group" ? seatLabels : seatLabel ? [seatLabel] : []}
+            empty={occupyMode === "group" ? "Choisir les places" : "Choisir une place"}
+            onOpen={() => setPhoneOpen(true)}
+          />
+          <SeatPickerScreen
+            open={phoneOpen}
+            onOpenChange={setPhoneOpen}
+            title={occupyMode === "group" ? "Places du groupe" : "Sa place"}
+            multiple={occupyMode === "group"}
+            spaceId={mapSpaceId}
+            value={phoneValue}
+            action={(labels) =>
+              occupyMode === "group" && labels.includes(",")
+                ? `Garder ${labels.split(", ").length} places`
+                : `Garder la place ${labels}`
+            }
+            onConfirm={(seats) => {
+              setMapSpaceId(seats[0].spaceId);
+              onSeatSpace?.(seats[0].spaceId);
+              if (occupyMode === "group") {
+                onSeatLabels(seats.map((s) => s.label));
+                onSeatLabel("");
+              } else {
+                onSeatLabel(seats[0].label);
+                onSeatLabels([]);
+              }
+              setPhoneOpen(false);
+            }}
+          />
+        </>
+      ) : occupyMode === "bureau" || occupyMode === "group" ? (
         <>
           <div className="flex flex-wrap gap-2">
             {allSpaces.map((s) => (
@@ -235,14 +289,6 @@ export function CheckInOccupancyStep({
               Cliquez une place libre (open space ou salle).
             </p>
           )}
-          {activeSpace ? (
-            <PhoneSeatList
-              space={activeSpace}
-              booked={bookedLabelsForSpace(bookings, activeSpace.id)}
-              selectedIds={selectedIds}
-              onPick={pickSeat}
-            />
-          ) : null}
           <div className="min-h-[min(52vh,520px)] overflow-hidden rounded-lg border bg-muted/20 p-1 max-sm:min-h-0">
             {activeSpace ? (
               <FloorPlanCanvas
@@ -290,66 +336,6 @@ export function CheckInOccupancyStep({
           }}
         />
       ) : null}
-    </div>
-  );
-}
-
-const byName = (a: string, b: string) => a.localeCompare(b, "fr", { numeric: true });
-
-/** Phones: seats on the plan are too small for a finger, so big buttons per table. */
-function PhoneSeatList({
-  space,
-  booked,
-  selectedIds,
-  onPick,
-}: {
-  space: Space;
-  booked: Set<string>;
-  selectedIds: string[];
-  onPick: (seat: SpaceSeat) => void;
-}) {
-  const tables = space.tables || [];
-  const inTables = new Set(tables.flatMap((t) => (t.seats || []).map((s) => s.id)));
-  const groups = [
-    ...tables
-      .map((t) => ({ id: t.id, name: t.name, seats: t.seats || [] }))
-      .sort((x, y) => byName(x.name, y.name)),
-    {
-      id: "loose",
-      name: "Autres places",
-      seats: (space.seats || []).filter((s) => !inTables.has(s.id)),
-    },
-  ]
-    .filter((g) => g.seats.length)
-    .map((g) => ({ ...g, seats: [...g.seats].sort((x, y) => byName(x.label, y.label)) }));
-  return (
-    <div key={space.id} className="animate-in fade-in-0 space-y-3 duration-200 motion-reduce:animate-none sm:hidden">
-      {groups.map((g) => (
-        <div key={g.id}>
-          <p className="mb-1.5 text-[13px] font-bold">{g.name}</p>
-          <div className={cn("grid gap-1.5", g.id === "loose" ? "grid-cols-2" : "grid-cols-6")}>
-            {g.seats.map((seat) => {
-              const on = selectedIds.includes(seat.id);
-              return (
-                <button
-                  key={seat.id}
-                  type="button"
-                  aria-pressed={on}
-                  aria-label={`Place ${seat.label}`}
-                  disabled={booked.has(seat.label)}
-                  onClick={() => onPick(seat)}
-                  className={cn(
-                    "h-11 truncate rounded-xl border px-1 text-sm font-bold tabular-nums transition-colors duration-150 disabled:border-transparent disabled:bg-muted disabled:text-muted-foreground disabled:line-through motion-reduce:transition-none",
-                    on ? "border-indigo-600 bg-indigo-600 text-white" : "border-emerald-300 bg-emerald-50 text-emerald-800"
-                  )}
-                >
-                  {g.id === "loose" ? seat.label : seat.isOverflow ? "X" : seat.label.split("-").pop()}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

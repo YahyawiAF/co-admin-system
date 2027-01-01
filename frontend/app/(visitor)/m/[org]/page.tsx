@@ -63,6 +63,14 @@ import { isEarly } from "@/lib/booking-arrival";
 import { BookingFeeNotice } from "@/components/visitor/BookingFeeNotice";
 import { TodayVisits } from "@/components/visitor/TodayVisits";
 import { useHouseRules } from "@/components/visitor/HouseRules";
+import {
+  forgetScanCode,
+  readScanCode,
+  rememberScanCode,
+  saveScanNote,
+  scanNoteFor,
+  scanRefusedNote,
+} from "@/lib/scan-code";
 
 export default function MobileHomePage() {
   const router = useRouter();
@@ -152,6 +160,7 @@ export default function MobileHomePage() {
         markCheckinReward(slug, !!res.firstVisit);
       }
       clearQrEntry(slug);
+      forgetScanCode(slug);
       setFromQr(false);
       void refetch();
       window.location.replace(href("/session"));
@@ -162,8 +171,11 @@ export default function MobileHomePage() {
   /** A refused start is final for this QR intent: the member retries by hand (button or sheet). */
   const showStartError = useCallback(
     (e: Error) => {
+      const scanned = !!readScanCode(slug);
       clearQrEntry(slug);
+      forgetScanCode(slug);
       setFromQr(false);
+      if (scanned) return void toast.error(scanRefusedNote(e.message).text, { duration: 8000 });
       // Server refuses app pointage off the space Wi-Fi (Espace › Pointage Wi-Fi « Bloquer »)
       if (e.message === "OFF_WIFI") setWifiGateOpen(true);
       else toast.error(e.message);
@@ -173,9 +185,12 @@ export default function MobileHomePage() {
 
   /** Abonnement session when it covers today, otherwise the AUTO counter (tiers). */
   const startAuto = useMutation({
-    mutationFn: () => mobileApi.startAutoSession(memberId!),
+    mutationFn: () => mobileApi.startAutoSession(memberId!, readScanCode(slug)),
     networkMode: "always",
-    onSuccess: (res) => goSession(res),
+    onSuccess: (res) => {
+      saveScanNote(slug, scanNoteFor(res?.scan, res?.seat?.seatLabel));
+      goSession(res);
+    },
     onSettled: () => {
       startingRef.current = false;
     },
@@ -241,6 +256,20 @@ export default function MobileHomePage() {
       !statusIsPlaceholder &&
       !String(status.session.id || "").startsWith("optimistic");
     const pending = !!status?.pendingRequest && !statusIsPlaceholder;
+
+    if (liveSession && readScanCode(slug)) {
+      // Already here and scanned the team's QR: link it (place), never a second visit
+      qrAutoStartedRef.current = true;
+      setFromQr(false);
+      void startFromQrEntry({ org: slug, memberId, force: true })
+        .catch((e: Error) => saveScanNote(slug, scanRefusedNote(e.message)))
+        .finally(() => {
+          clearQrEntry(slug);
+          forgetScanCode(slug);
+          window.location.replace(href("/session"));
+        });
+      return;
+    }
 
     if (liveSession) {
       qrAutoStartedRef.current = true;
@@ -490,6 +519,10 @@ export default function MobileHomePage() {
           pending={startAuto.isPending}
           error={scanError}
           onStart={() => startSession()}
+          onScan={(code) => {
+            rememberScanCode(slug, code);
+            startSession();
+          }}
         />
       ) : null}
 

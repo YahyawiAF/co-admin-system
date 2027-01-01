@@ -6,6 +6,8 @@ import { BookingResponse } from './dtos/BookingResponseDto';
 import { BookSeatsDto } from './dtos/books.dtos';
 import { OpsEventsService } from '../modules/ops-events/ops-events.service';
 
+const SEAT_TAKEN = 'Cette place est déjà prise';
+
 /** Local seat booking — no Seats.io. Persistence only in PostgreSQL. */
 @Injectable()
 export class ProxyService {
@@ -68,6 +70,8 @@ export class ProxyService {
           return created;
         });
     } catch (error) {
+      // Two admins on the same place: the unique index keeps the first one
+      if ((error as { code?: string }).code === 'P2002') throw new Error(SEAT_TAKEN);
       this.logger.error('Booking error', (error as Error).stack);
       throw error;
     }
@@ -208,7 +212,7 @@ export class ProxyService {
     });
     if (existingBookings.length > 0) {
       const bookedSeats = existingBookings.map((b) => b.seatId);
-      throw new Error(`Seats already booked: ${bookedSeats.join(', ')}`);
+      throw new Error(`${SEAT_TAKEN} (${bookedSeats.join(', ')})`);
     }
   }
 

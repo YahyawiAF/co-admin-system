@@ -81,6 +81,7 @@ export function VisitorSessionProvider({
         firstName: member.firstName,
         lastName: member.lastName,
         visitorNumber: member.visitorNumber,
+        ref: member.ref,
       },
       accessToken,
       orgSlug

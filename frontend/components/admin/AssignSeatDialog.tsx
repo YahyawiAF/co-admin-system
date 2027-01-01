@@ -19,15 +19,21 @@ import { bookingApi, facilityApi, mobileApi } from "@/lib/api/resources";
 import { BOOKING_EVENT_KEY } from "@/lib/facility-spaces";
 import type { Journal, SpaceSeat } from "@/lib/types";
 import { memberOf } from "@/lib/journal-utils";
+import { memberLabel, shortLabel } from "@/lib/member-label";
+import { SeatPickerScreen } from "@/components/admin/seats/SeatPickerScreen";
+import { useIsNarrow } from "@/lib/use-is-phone";
 
 type Props = {
   journal: Journal | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** A place was given, changed or freed (not just closed) */
+  onDone?: () => void;
 };
 
-export function AssignSeatDialog({ journal, open, onOpenChange }: Props) {
+export function AssignSeatDialog({ journal, open, onOpenChange, onDone }: Props) {
   const queryClient = useQueryClient();
+  const narrow = useIsNarrow();
   const [seatLabel, setSeatLabel] = useState<string | null>(null);
   const [allowOverflow, setAllowOverflow] = useState(false);
   const [spaceId, setSpaceId] = useState<string | null>(null);
@@ -123,26 +129,22 @@ export function AssignSeatDialog({ journal, open, onOpenChange }: Props) {
   }, [seatLabel, activeSpace]);
 
   const assign = useMutation({
-    mutationFn: async (nextLabel: string) => {
+    mutationFn: async ({ label: nextLabel, spaceId: toSpaceId }: { label: string; spaceId?: string }) => {
       if (currentBooking) {
         return mobileApi.moveSeat({
           memberId: member?.id,
           fromSeatLabel: currentBooking.seatId,
           fromSpaceId: currentBooking.spaceId,
           toSeatLabel: nextLabel,
-          toSpaceId: activeSpace?.id,
+          toSpaceId,
         });
       }
       if (!member?.id) throw new Error("Membre manquant");
-      const occupant = bookedBySeat.get(nextLabel);
-      if (occupant && occupant.memberId !== member.id) {
-        throw new Error("Cette place est déjà prise");
-      }
       return bookingApi.create({
         eventKey: BOOKING_EVENT_KEY,
         seats: [nextLabel],
         memberId: member.id,
-        spaceId: activeSpace?.id,
+        spaceId: toSpaceId,
       });
     },
     onSuccess: () => {
@@ -152,8 +154,13 @@ export function AssignSeatDialog({ journal, open, onOpenChange }: Props) {
       queryClient.invalidateQueries({ queryKey: ["seat-history"] });
       setSeatLabel(null);
       onOpenChange(false);
+      onDone?.();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      toast.error(e.message);
+      // Someone else was faster: show the real state before choosing again
+      queryClient.invalidateQueries({ queryKey: ["bookings"] });
+    },
   });
 
   const release = useMutation({
@@ -167,6 +174,7 @@ export function AssignSeatDialog({ journal, open, onOpenChange }: Props) {
       queryClient.invalidateQueries({ queryKey: ["facility-occupancy"] });
       queryClient.invalidateQueries({ queryKey: ["seat-history"] });
       onOpenChange(false);
+      onDone?.();
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -180,6 +188,39 @@ export function AssignSeatDialog({ journal, open, onOpenChange }: Props) {
     }
     setSeatLabel(seat.label);
   };
+
+  if (narrow) {
+    const who = shortLabel(member);
+    return (
+      <SeatPickerScreen
+        open={open}
+        onOpenChange={onOpenChange}
+        title={memberLabel(member)}
+        note={currentBooking ? `Place actuelle : ${currentBooking.seatId}` : undefined}
+        memberId={member?.id}
+        current={
+          currentBooking
+            ? { label: currentBooking.seatId, spaceId: currentBooking.spaceId ?? "" }
+            : null
+        }
+        action={(label) => (currentBooking ? `Déplacer ${who} à la place ${label}` : `Mettre ${who} à la place ${label}`)}
+        pending={assign.isPending || release.isPending}
+        onConfirm={([seat]) => assign.mutate(seat)}
+        second={
+          currentBooking ? (
+            <button
+              type="button"
+              disabled={release.isPending || assign.isPending}
+              onClick={() => release.mutate()}
+              className="h-12 w-full rounded-2xl border-2 border-rose-200 text-[15px] font-bold text-rose-700 transition-colors duration-150 active:bg-rose-50 disabled:opacity-50 dark:border-rose-900 dark:text-rose-300"
+            >
+              Libérer la place {currentBooking.seatId}
+            </button>
+          ) : null
+        }
+      />
+    );
+  }
 
   return (
     <Dialog
@@ -196,8 +237,7 @@ export function AssignSeatDialog({ journal, open, onOpenChange }: Props) {
         <DialogHeader>
           <DialogTitle>Assigner une place</DialogTitle>
           <DialogDescription>
-            {member?.firstName || "Visiteur"}
-            {member?.visitorNumber ? ` #${member.visitorNumber}` : ""}
+            {memberLabel(member)}
             {currentBooking
               ? ` — actuellement : ${currentBooking.seatId}`
               : " — aucune place"}
@@ -278,7 +318,7 @@ export function AssignSeatDialog({ journal, open, onOpenChange }: Props) {
                 seatLabel === currentBooking?.seatId ||
                 assign.isPending
               }
-              onClick={() => seatLabel && assign.mutate(seatLabel)}
+              onClick={() => seatLabel && assign.mutate({ label: seatLabel, spaceId: activeSpace?.id })}
             >
               {assign.isPending ? "…" : currentBooking ? "Déplacer" : "Assigner"}
             </Button>

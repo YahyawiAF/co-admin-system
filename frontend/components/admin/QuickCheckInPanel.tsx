@@ -72,6 +72,7 @@ import {
 } from "@/components/admin/CheckInFiche";
 import { Badge } from "@/components/ui/badge";
 import { UnpaidDebtBadge } from "@/components/admin/UnpaidDebtBadge";
+import { parseMemberRef } from "@/lib/member-label";
 
 type Props = {
   presentMemberIds: string[];
@@ -156,6 +157,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
   const [occupyMode, setOccupyMode] = useState<OccupyMode>("bureau");
   const [seatLabel, setSeatLabel] = useState("");
   const [seatLabels, setSeatLabels] = useState<string[]>([]);
+  const [seatSpaceId, setSeatSpaceId] = useState<string | null>(null);
   const [blockers, setBlockers] = useState<SeatOccupant[]>([]);
   const [now, setNow] = useState(() => new Date());
   const [timeMode, setTimeMode] = useState<TimeMode>("auto");
@@ -229,10 +231,14 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
   const filteredMembers = useMemo(() => {
     if (!search || search.length < 2) return members.slice(0, 12);
     const fuse = new Fuse(members, {
-      keys: ["firstName", "lastName", "phone", "visitorNumber"],
+      keys: ["firstName", "lastName", "phone", "visitorNumber", "ref"],
       threshold: 0.3,
     });
-    return fuse.search(search).map((r) => r.item).slice(0, 12);
+    // The reference said at the desk: that person first
+    const ref = parseMemberRef(search);
+    const owner = ref ? members.find((m) => m.ref === ref) : undefined;
+    const found = fuse.search(search).map((r) => r.item);
+    return (owner ? [owner, ...found.filter((m) => m.id !== owner.id)] : found).slice(0, 12);
   }, [members, search]);
 
   useEffect(() => setCursor(0), [search]);
@@ -560,6 +566,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
             const payload = {
               ...(line.auto ? { auto: true } : { priceId: line.pack!.id }),
               ...occupyFor(i),
+              seatSpaceId: seatLabel || seatLabels.length ? (seatSpaceId ?? undefined) : undefined,
               hours: line.hourly && line.hours > 0 ? line.hours : undefined,
               bundleIds: line.auto
                 ? undefined
@@ -917,7 +924,7 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                         className="h-11 rounded-xl"
                         placeholder={
                           isPhone
-                            ? "Nom ou téléphone"
+                            ? "Nom, téléphone ou 12AF"
                             : "Nom, téléphone ou #visiteur — Entrée pour ajouter, ↑↓ pour choisir"
                         }
                         value={search}
@@ -1326,6 +1333,8 @@ export function QuickCheckInPanel({ presentMemberIds, onDone, hotkey, openReques
                   seatLabels={seatLabels}
                   onSeatLabel={setSeatLabel}
                   onSeatLabels={setSeatLabels}
+                seatSpaceId={seatSpaceId}
+                onSeatSpace={setSeatSpaceId}
                   reserveKind={reserveKind}
                   spaceId={spaceId}
                   tableId={tableId}

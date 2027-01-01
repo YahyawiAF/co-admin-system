@@ -24,6 +24,8 @@ import {
   UserPlus,
   Volume2,
   type LucideIcon,
+  QrCode,
+  ScanLine,
 } from "lucide-react";
 import { useJournalAlertData } from "@/components/admin/JournalAlertCenter";
 import { useNavItems, type PhoneTab } from "@/components/admin/admin-nav";
@@ -417,6 +419,8 @@ function PhoneMenu({
 
 const ADD = [
   { do: "arrivee", tab: null, label: "Nouvelle arrivée", icon: UserPlus },
+  { do: "faire-scanner", tab: null, label: "Faire scanner", icon: QrCode },
+  { do: "scanner", tab: null, label: "Scanner", icon: ScanLine },
   { do: "cafe", tab: "cafe", label: "Vente café", icon: Coffee },
   { do: "resa", tab: null, label: "Réservation", icon: CalendarClock },
   { do: "depense", tab: "caisse", label: "Dépense", icon: Receipt },

@@ -33,7 +33,6 @@ import {
   X,
   UserRound,
   Banknote,
-  ScanLine,
   MoreHorizontal,
   CalendarDays,
   Check,
@@ -192,11 +191,13 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { PHONE_TABS, type PhoneTab } from "@/components/admin/admin-nav";
+import { memberLabel, personName } from "@/lib/member-label";
+import { AddNameButton, AppMark } from "@/components/admin/MemberTag";
+import { ArrivalScanButtons, ArrivalScanScreens, type ArrivalScanKind } from "@/components/admin/ArrivalScan";
 
 // Windows opened on demand: kept out of the first download so the Journal shows sooner on phones
 const JournalEditSheet = dynamic(() => import("@/components/admin/JournalEditSheet").then((m) => m.JournalEditSheet));
 const AssignSeatDialog = dynamic(() => import("@/components/admin/AssignSeatDialog").then((m) => m.AssignSeatDialog));
-const CheckInScanDialog = dynamic(() => import("@/components/admin/CheckInScanDialog").then((m) => m.CheckInScanDialog));
 const BuyDialog = dynamic(() => import("@/components/admin/stock/BuyDialogs").then((m) => m.BuyDialog));
 const MemberDetailSheet = dynamic(() => import("@/components/admin/MemberDetailSheet").then((m) => m.MemberDetailSheet));
 const MemberLedgerDialog = dynamic(() => import("@/components/admin/MemberLedgerDialog").then((m) => m.MemberLedgerDialog));
@@ -268,15 +269,25 @@ export default function JournalClient() {
   const [resaRequest, setResaRequest] = useState(0);
   const [cafeRequest, setCafeRequest] = useState(0);
   const doParam = searchParams.get("do");
+  // The screen opens once the address is clean: opened while the page is still changing,
+  // it loses the focus and fights with the next screen on top (seat picker).
+  const askedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!doParam) return;
-    const q = new URLSearchParams(window.location.search);
-    q.delete("do");
-    router.replace(q.size ? `/journal?${q}` : "/journal", { scroll: false });
-    if (doParam === "arrivee") setCheckInRequest((n) => n + 1);
-    if (doParam === "resa") setResaRequest((n) => n + 1);
-    if (doParam === "cafe") setCafeRequest((n) => n + 1);
-    if (doParam === "depense") setExpensesOpen(true);
+    if (doParam) {
+      askedRef.current = doParam;
+      const q = new URLSearchParams(window.location.search);
+      q.delete("do");
+      router.replace(q.size ? `/journal?${q}` : "/journal", { scroll: false });
+      return;
+    }
+    const asked = askedRef.current;
+    askedRef.current = null;
+    if (asked === "arrivee") setCheckInRequest((n) => n + 1);
+    if (asked === "scanner") setScanKind("scan");
+    if (asked === "faire-scanner") setScanKind("share");
+    if (asked === "resa") setResaRequest((n) => n + 1);
+    if (asked === "cafe") setCafeRequest((n) => n + 1);
+    if (asked === "depense") setExpensesOpen(true);
   }, [doParam, router]);
   const isPhone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches;
   const [search, setSearch] = useState("");
@@ -304,7 +315,7 @@ export default function JournalClient() {
   );
   const [editRow, setEditRow] = useState<Journal | null>(null);
   const [seatRow, setSeatRow] = useState<Journal | null>(null);
-  const [scanOpen, setScanOpen] = useState(false);
+  const [scanKind, setScanKind] = useState<ArrivalScanKind | null>(null);
   const [occupancyOpen, setOccupancyOpen] = useState(false);
   const [expensesOpen, setExpensesOpen] = useState(false);
   const openExpenses = useCallback(() => setExpensesOpen(true), []);
@@ -861,6 +872,7 @@ export default function JournalClient() {
           guestName: r.guestName,
           phone: m?.phone,
           visitorNumber: m?.visitorNumber,
+          ref: m?.ref,
           extra: [r.prices?.name, r.price?.name],
         };
       });
@@ -1339,9 +1351,9 @@ export default function JournalClient() {
 
   // Any other dialog opened from the phone sheet takes its place.
   useEffect(() => {
-    if (reglerRow || editRow || seatRow || detailMember || occupancyOpen || identityRow)
+    if (reglerRow || editRow || seatRow || scanKind || detailMember || occupancyOpen || identityRow)
       setSheetId(null);
-  }, [reglerRow, editRow, seatRow, detailMember, occupancyOpen, identityRow]);
+  }, [reglerRow, editRow, seatRow, scanKind, detailMember, occupancyOpen, identityRow]);
 
   /** What the visit costs now, café included (same sums as the table's À payer). */
   const visitTotal = (row: JournalListRow, cafe: number) =>
@@ -1405,6 +1417,8 @@ export default function JournalClient() {
     const badges = (
       <>
         <BookingChip row={row} />
+        {row.viaApp ? <AppMark /> : null}
+        {row.memberID && !personName(m) ? <AddNameButton memberId={row.memberID} refLabel={m?.ref} /> : null}
         {row.offWifi ? (
           <span
             title="Pointé depuis l’app hors du Wi-Fi de l’espace"
@@ -1563,12 +1577,6 @@ export default function JournalClient() {
                 </>
               ) : (
                 <>
-                  {m?.visitorNumber &&
-                  !visitorLabel(row).includes(`#${m.visitorNumber}`) ? (
-                    <span className="font-semibold text-foreground/70">
-                      #{m.visitorNumber} ·{" "}
-                    </span>
-                  ) : null}
                   {m?.phone || "—"}
                 </>
               )}
@@ -2177,14 +2185,6 @@ export default function JournalClient() {
           </button>
           <button
             type="button"
-            onClick={() => setScanOpen(true)}
-            aria-label="Scanner le QR de session d’un visiteur"
-            className="grid h-14 w-14 place-items-center rounded-full border border-white/35 bg-white/15 transition-transform duration-150 active:scale-95"
-          >
-            <ScanLine className="h-6 w-6" />
-          </button>
-          <button
-            type="button"
             onClick={() => setOccupancyOpen(true)}
             aria-label="Plan & places"
             className="relative grid h-14 w-14 place-items-center rounded-full border border-white/35 bg-white/15 transition-transform duration-150 active:scale-95"
@@ -2197,6 +2197,7 @@ export default function JournalClient() {
             ) : null}
           </button>
         </div>
+        <ArrivalScanButtons glass onOpen={setScanKind} className="mt-4" />
       </div>
 
       {/* Wide screens: the date and « Accueil » live in the top bar, always visible while scrolling */}
@@ -2243,16 +2244,7 @@ export default function JournalClient() {
           />
           <JournalRelances />
           <JournalRappelsButton open={rappelsOpen} onOpenChange={setRappelsOpen} />
-          <Button
-            variant="outline"
-            size="lg"
-            className="h-10 px-4 max-sm:hidden"
-            onClick={() => setScanOpen(true)}
-            title="Scanner le QR de session d’un visiteur"
-          >
-            <ScanLine className="mr-2 h-4 w-4" />
-            Scanner
-          </Button>
+          <ArrivalScanButtons onOpen={setScanKind} className="max-sm:hidden [&>button]:h-10 [&>button]:rounded-md [&>button]:border [&>button]:px-4 [&>button]:text-sm [&>button]:font-semibold" />
           <div className="contents sm:[&>button]:h-10 sm:[&>button]:px-4 max-sm:[&>button]:h-14 max-sm:[&>button]:w-full max-sm:[&>button]:rounded-2xl">
             <ReservationPanel
               journalDate={selectedDate}
@@ -2876,6 +2868,7 @@ export default function JournalClient() {
                             <p className="truncate font-bold text-slate-900 dark:text-foreground">
                               {visitorLabel(row)}
                             </p>
+                            {row.viaApp ? <AppMark /> : null}
                             <PeopleChip row={row} />
                             <BookingChip row={row} />
                             {chip ? (
@@ -2889,7 +2882,12 @@ export default function JournalClient() {
                               </span>
                             ) : null}
                           </div>
-                          <p className="truncate text-xs tabular-nums text-slate-500">
+                          <p className="truncate text-[13px] tabular-nums text-slate-500">
+                            {v.status === "present" ? (
+                              <strong className={resolveSeat(row) ? "text-indigo-700 dark:text-indigo-300" : "text-amber-700"}>
+                                {resolveSeat(row) ? `Place ${resolveSeat(row)!.seatId}` : "Sans place"} ·{" "}
+                              </strong>
+                            ) : null}
                             {v.status === "reservation"
                               ? row.booking?.waitingSince
                                 ? `En attente depuis ${slotTime(row.booking.waitingSince)}`
@@ -2901,6 +2899,7 @@ export default function JournalClient() {
                                 } · ${durationLabel(row)}`}
                             {v.p?.name ? ` · ${v.p.name}` : ""}
                           </p>
+                          {row.memberID && !personName(v.m) ? <AddNameButton memberId={row.memberID} refLabel={v.m?.ref} /> : null}
                         </div>
                         <div
                           className="flex shrink-0 flex-col items-end gap-1"
@@ -3292,14 +3291,7 @@ export default function JournalClient() {
           if (!o) setDetailMember(null);
         }}
       />
-      <CheckInScanDialog
-        open={scanOpen}
-        onOpenChange={setScanOpen}
-        onFound={(j) => {
-          toast.success(`${visitorLabel(j)} · pointé à ${format(new Date(j.registredTime), "HH:mm")}`);
-          setSeatRow(j);
-        }}
-      />
+      <ArrivalScanScreens open={scanKind} setOpen={setScanKind} />
       <AssignSeatDialog
         journal={seatRow}
         open={!!seatRow}
@@ -3355,8 +3347,7 @@ export default function JournalClient() {
                   <SelectContent>
                     {allMembers.map((m) => (
                       <SelectItem key={m.id} value={m.id}>
-                        {m.firstName || "Visiteur"}
-                        {m.visitorNumber ? ` #${m.visitorNumber}` : ""}
+                        {memberLabel(m)}
                         {m.phone ? ` · ${m.phone}` : ""}
                       </SelectItem>
                     ))}

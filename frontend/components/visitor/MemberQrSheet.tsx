@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Loader2, QrCode } from "lucide-react";
+import { Check, Copy, Loader2, QrCode } from "lucide-react";
 import { QuestSheet } from "@/components/visitor/quest/QuestSheet";
 import { VisitorAvatar } from "@/components/visitor/MobileHeader";
 import { mobileApi } from "@/lib/api/resources";
 import { formatCheckInCode } from "@/lib/check-in-code";
 import { useMobileStatus } from "@/lib/hooks/use-mobile-status";
+import { personName } from "@/lib/member-label";
+import { useCopyRef, useMyRef } from "@/components/visitor/MemberRef";
 import { usePlayer } from "@/lib/hooks/use-player";
 import { readLocalCache, writeLocalCache } from "@/lib/visitor-local-cache";
 import QRCode from "qrcode";
@@ -20,7 +22,7 @@ function useQrImage(data: string | null) {
   useEffect(() => {
     let alive = true;
     if (!data) return setSrc(null);
-    QRCode.toDataURL(data, { width: 480, margin: 2 })
+    QRCode.toDataURL(data, { width: 720, margin: 2 })
       .then((url) => alive && setSrc(url))
       .catch(() => alive && setSrc(null));
     return () => {
@@ -52,7 +54,7 @@ export function MemberQrSheet({
 }) {
   const { data: status } = useMobileStatus({ intervalMs: open ? 4_000 : undefined });
   const { player } = usePlayer(memberId);
-  const { data: qr, isLoading, isError, refetch } = useQuery({
+  const { data: qr, isLoading, refetch } = useQuery({
     queryKey: ["member-qr", memberId],
     queryFn: async () => {
       const fresh = await mobileApi.memberQr(memberId);
@@ -93,8 +95,9 @@ export function MemberQrSheet({
   }, [open, seat]);
 
   const member = status?.member;
-  const name =
-    [member?.firstName, member?.lastName].filter(Boolean).join(" ") || "Visiteur";
+  const name = personName(member) ?? "Membre";
+  const myRef = useMyRef();
+  const { copied, copy } = useCopyRef(myRef);
   const code = qr?.checkInCode ?? null;
   const qrSrc = useQrImage(qr?.payload ?? null);
   const offline = typeof navigator !== "undefined" && !navigator.onLine;
@@ -106,7 +109,7 @@ export function MemberQrSheet({
       eyebrow="Mon QR"
       icon={<QrCode className="h-5 w-5" />}
       title="Montrez-le à l’accueil"
-      subtitle="L’accueil choisit votre place, puis scanne ce code."
+      subtitle="L’accueil le scanne et choisit votre place."
       banner={
         <div className="mt-3 flex items-center gap-2.5">
           <VisitorAvatar
@@ -118,7 +121,6 @@ export function MemberQrSheet({
             <span className="block truncate text-sm font-extrabold">{name}</span>
             <span className="block truncate text-xs text-indigo-100">
               {player ? `Niveau ${player.level.name}` : "Membre"}
-              {member?.visitorNumber ? ` · #${member.visitorNumber}` : ""}
             </span>
           </span>
           {code ? (
@@ -146,7 +148,7 @@ export function MemberQrSheet({
       }
     >
       <div className="flex flex-col items-stretch gap-3 pb-2">
-        <div className="relative mx-auto flex h-60 w-60 items-center justify-center rounded-3xl bg-white shadow-[0_12px_28px_-14px_rgba(15,23,42,0.35)] ring-1 ring-slate-200">
+        <div className="relative mx-auto flex aspect-square w-[min(74vw,290px)] items-center justify-center rounded-3xl bg-white shadow-[0_12px_28px_-14px_rgba(15,23,42,0.35)] ring-1 ring-slate-200">
           {(
             [
               "left-2 top-2 border-l-4 border-t-4 rounded-tl-[10px]",
@@ -159,16 +161,11 @@ export function MemberQrSheet({
           ))}
           {!qr && offline ? (
             <span className="px-6 text-center text-sm font-semibold text-slate-600">
-              Hors ligne · donnez votre n°
-              {member?.visitorNumber ? (
-                <span className="mt-1 block text-4xl font-black tabular-nums text-indigo-700">
-                  #{member.visitorNumber}
-                </span>
-              ) : null}
+              Hors ligne. Donne ta référence, juste en dessous.
             </span>
           ) : isLoading || (qr && !qrSrc) ? (
             <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
-          ) : isError || !qr ? (
+          ) : !qr ? (
             <button
               type="button"
               onClick={() => void refetch()}
@@ -181,15 +178,9 @@ export function MemberQrSheet({
             <img
               src={qrSrc!}
               alt="QR code de votre profil"
-              className="h-[200px] w-[200px]"
+              className="h-[86%] w-[86%] [image-rendering:pixelated]"
             />
           )}
-          {!assigned && qr ? (
-            <span
-              aria-hidden
-              className="v-laser absolute inset-x-4 h-[3px] rounded-full bg-gradient-to-r from-indigo-600/0 via-indigo-600 to-indigo-600/0 shadow-[0_0_12px_2px] shadow-indigo-500/60"
-            />
-          ) : null}
           {assigned ? (
             <span className="v-rise absolute inset-0 flex items-center justify-center rounded-3xl bg-white/90">
               {SPARKS.map((s) => (
@@ -207,6 +198,23 @@ export function MemberQrSheet({
             </span>
           ) : null}
         </div>
+
+        {myRef ? (
+          <button
+            type="button"
+            onClick={() => void copy()}
+            aria-label={`Ma référence ${myRef.split("").join(" ")}, toucher pour copier`}
+            className="mx-auto flex min-h-[72px] flex-col items-center justify-center rounded-2xl px-6 transition-colors duration-150 active:bg-indigo-50"
+          >
+            <span className="pl-[0.16em] font-mono text-[52px] font-black leading-none tracking-[0.16em] text-slate-950">
+              {myRef}
+            </span>
+            <span className="mt-1 flex items-center gap-1 text-[13px] font-bold text-slate-600">
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" strokeWidth={3} /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? "Copiée" : "Ma référence"}
+            </span>
+          </button>
+        ) : null}
 
         {assigned ? (
           <div className="v-rise flex items-center gap-2.5 rounded-2xl bg-emerald-50 px-3 py-2.5 ring-1 ring-emerald-200">
@@ -241,7 +249,7 @@ export function MemberQrSheet({
                   <strong className="tracking-[0.08em] text-slate-900">{formatCheckInCode(code)}</strong>
                 </>
               ) : (
-                "Pointez d’abord votre arrivée pour recevoir une place."
+                "L’accueil peut aussi vous pointer avec ce QR."
               )}
             </p>
           </>

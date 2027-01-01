@@ -9,6 +9,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FloorPlanCanvas } from "@/components/admin/FloorPlanCanvas";
 import { bookingApi, facilityApi, mobileApi } from "@/lib/api/resources";
 import type { SeatOccupant, Space, SpaceSeat } from "@/lib/types";
+import { SeatPickerScreen } from "@/components/admin/seats/SeatPickerScreen";
+import { useIsNarrow } from "@/lib/use-is-phone";
+import type { SeatRef } from "@/lib/seat-plan";
 
 type Props = {
   occupants: SeatOccupant[];
@@ -23,6 +26,10 @@ export function RelocateSeatDialog({
   onMoved,
 }: Props) {
   const queryClient = useQueryClient();
+  const narrow = useIsNarrow();
+  /** Phones: one person at a time */
+  const [phoneFor, setPhoneFor] = useState<SeatOccupant | null>(null);
+  const [moved, setMoved] = useState<string[]>([]);
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [activeFrom, setActiveFrom] = useState<string | null>(
@@ -69,6 +76,39 @@ export function RelocateSeatDialog({
     return all.find((s) => s.label === label)?.id || null;
   }, [targets, activeFrom, activeSpace]);
 
+  /** Labels repeat between spaces: the place to leave is the one this person really holds */
+  const fromSpaceOf = (occ: SeatOccupant) => {
+    const held = bookings.filter((b) => b.isBooked && b.seatId === occ.seatLabel);
+    const own = occ.memberId ? held.find((b) => b.memberId === occ.memberId) : undefined;
+    const named = spaces.find((s) => s.name === occ.spaceName)?.id;
+    return own?.spaceId ?? named ?? held[0]?.spaceId ?? undefined;
+  };
+
+  const moveOne = useMutation({
+    mutationFn: ({ occ, to }: { occ: SeatOccupant; to: SeatRef }) =>
+      mobileApi.moveSeat({
+        memberId: occ.memberId || undefined,
+        fromSeatLabel: occ.seatLabel,
+        fromSpaceId: fromSpaceOf(occ),
+        toSeatLabel: to.label,
+        toSpaceId: to.spaceId,
+      }),
+    onSuccess: (_r, { occ }) => {
+      for (const key of ["bookings", "facility-occupancy", "journal", "seat-history"]) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
+      const next = [...moved, occ.seatLabel];
+      setMoved(next);
+      setPhoneFor(null);
+      toast.success(`${occ.name} déplacé`);
+      if (occupants.every((o) => next.includes(o.seatLabel))) onMoved?.();
+    },
+    onError: (e: Error) => {
+      toast.error(e.message);
+      queryClient.invalidateQueries({ queryKey: ["bookings"] });
+    },
+  });
+
   const move = useMutation({
     mutationFn: async () => {
       for (const occ of occupants) {
@@ -77,7 +117,7 @@ export function RelocateSeatDialog({
         await mobileApi.moveSeat({
           memberId: occ.memberId || undefined,
           fromSeatLabel: occ.seatLabel,
-          fromSpaceId: spaceId || undefined,
+          fromSpaceId: fromSpaceOf(occ),
           toSeatLabel: to,
           toSpaceId: spaceId || undefined,
         });
@@ -112,6 +152,45 @@ export function RelocateSeatDialog({
   };
 
   if (!occupants.length) return null;
+
+  if (narrow) {
+    return (
+      <div className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 dark:bg-amber-950/40">
+        <p className="text-sm font-bold">
+          {occupants.length > 1 ? "Ces personnes sont déjà assises" : "Cette personne est déjà assise"}
+        </p>
+        {occupants.map((o) => {
+          const done = moved.includes(o.seatLabel);
+          return (
+            <button
+              key={o.seatLabel}
+              type="button"
+              disabled={done}
+              onClick={() => setPhoneFor(o)}
+              className="flex min-h-[56px] w-full items-center gap-2 rounded-2xl bg-card px-4 text-left disabled:opacity-60"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-base font-bold">{o.name}</span>
+                <span className="block text-[13px] text-muted-foreground">Place {o.seatLabel}</span>
+              </span>
+              <span className="text-sm font-bold text-indigo-700 dark:text-indigo-300">{done ? "Déplacé" : "Déplacer"}</span>
+            </button>
+          );
+        })}
+        <SeatPickerScreen
+          open={!!phoneFor}
+          onOpenChange={(o) => !o && setPhoneFor(null)}
+          title={phoneFor?.name ?? ""}
+          note={phoneFor ? `Place actuelle : ${phoneFor.seatLabel}` : undefined}
+          current={phoneFor ? { label: phoneFor.seatLabel, spaceId: fromSpaceOf(phoneFor) ?? "" } : null}
+          memberId={phoneFor?.memberId}
+          action={(label) => `Déplacer à la place ${label}`}
+          pending={moveOne.isPending}
+          onConfirm={([to]) => phoneFor && moveOne.mutate({ occ: phoneFor, to })}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-xl border border-amber-300 bg-amber-50/60 p-3">

@@ -16,6 +16,7 @@ import { useOrg } from "@/lib/org";
 import { useVisitorSession } from "@/lib/visitor-session";
 import {
   clearPendingRegister,
+  clearQrEntry,
   loadPendingRegister,
   markInstallNudgePending,
 } from "@/lib/visitorCache";
@@ -26,11 +27,12 @@ import {
 import type { Member } from "@/lib/types";
 import { VisitorLoginDialog } from "@/components/visitor/VisitorLoginDialog";
 import { markHouseRulesAfterSignup } from "@/components/visitor/HouseRules";
+import { forgetScanCode, readScanCode, saveScanNote, scanRefusedNote } from "@/lib/scan-code";
 
 function splitFullName(full: string): { firstName: string; lastName: string } {
   const parts = full.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return { firstName: "", lastName: "" };
-  if (parts.length === 1) return { firstName: parts[0], lastName: parts[0] };
+  if (parts.length === 1) return { firstName: parts[0], lastName: "" };
   return {
     firstName: parts[0],
     lastName: parts.slice(1).join(" "),
@@ -75,6 +77,14 @@ export function WelcomeRegister() {
         window.location.replace(href("/session"));
         return;
       } catch (e) {
+        if (readScanCode(slug)) {
+          // The team's QR was refused: say it once, no second try alone
+          saveScanNote(slug, scanRefusedNote(e instanceof Error ? e.message : "Pointage impossible"));
+          clearQrEntry(slug);
+          forgetScanCode(slug);
+          window.location.replace(href());
+          return;
+        }
         // OFF_WIFI: Accueil opens the « Connecte-toi au Wi-Fi » sheet instead
         if (!(e instanceof Error && e.message === "OFF_WIFI")) {
           toast.error(
