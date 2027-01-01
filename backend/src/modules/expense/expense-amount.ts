@@ -172,3 +172,40 @@ export function pickDueBills(
     )
     .sort((a, b) => a.days - b.days);
 }
+
+/**
+ * What a STAFF account may see: everyday purchases paid from the drawer.
+ * Never a salary, a personal or coffre / bank dépense, or a monthly charge.
+ * One without a category is hidden too: it may be a salary nobody filed yet.
+ */
+export function staffCanSee(
+  de: {
+    label?: string | null;
+    category?: string | null;
+    source?: string | null;
+    kind?: string | null;
+    isPersonal?: boolean | null;
+    Summary?: string | null;
+    expense?: { amount: number; name?: string; type?: string } | null;
+  },
+  cats: CategoryDef[] = DEFAULT_CATEGORIES,
+): boolean {
+  const label = expenseLabel(de);
+  const category = normalizeCategory(de.category, label, cats);
+  // The owner may have edited the words of the category: the built-in ones always count
+  const salary = [label, de.Summary, de.expense?.name].some(
+    (t) => guessCategory(t, cats) === 'SALAIRES' || guessCategory(t, SALARY_ONLY) === 'SALAIRES',
+  );
+  return (
+    !!category &&
+    category !== 'SALAIRES' &&
+    !salary &&
+    normalizeSource(de.source) === 'CAISSE' &&
+    de.kind !== 'MENSUEL' &&
+    de.expense?.type !== 'MENSUEL' &&
+    !de.isPersonal &&
+    !cats.find((c) => c.key === category)?.excludeFromProfit
+  );
+}
+
+const SALARY_ONLY = DEFAULT_CATEGORIES.filter((c) => c.key === 'SALAIRES');

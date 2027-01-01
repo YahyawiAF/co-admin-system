@@ -29,3 +29,13 @@ export function cashTotal(r: {
 export function dueAmount(d: { start: number; base: number; now: number; lateVisits: number; lateOrders: number; closedToCoffre: number }) {
   return round2(d.start + d.now - d.base + d.lateVisits + d.lateOrders - d.closedToCoffre);
 }
+
+/** What the drawer should hold now = what the last count found + what moved since. */
+export function drawerNow(d: { held: number; dueThen: number; dueNow: number }) {
+  return round2(d.held + d.dueNow - d.dueThen);
+}
+
+/** A start counted again later: the cash of the start, without what came in and out since. */
+export function backdatedStart(d: { counted: number; start: number; dueNow: number }) {
+  return round2(d.counted - (d.dueNow - d.start));
+}

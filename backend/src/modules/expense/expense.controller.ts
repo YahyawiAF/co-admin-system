@@ -10,12 +10,16 @@ import {
   HttpCode,
   HttpStatus,
   Query,
+  Req,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { CategoryInput, ExpensesService, QuickExpenseInput } from './expense.service';
 import { ExpenseEntity } from './entities/exp.entitie';
 import { CreateExpenseDto } from './dtos/createExp.dto';
 import { UpdateExpDto } from './dtos/updateExp.dto';
+
+/** `staff` is set by StaffAccessGuard for STAFF accounts only. */
+type StaffRequest = { staff?: unknown };
 
 @Controller('expenses')
 @ApiTags('Expenses')
@@ -86,20 +90,20 @@ export class ExpensesController {
 
   @Get('daily')
   @ApiOperation({ summary: 'Spent amounts between two days (yyyy-MM-dd)' })
-  async listDaily(@Query('from') from?: string, @Query('to') to?: string) {
-    return this.expensesService.listDaily(from, to);
+  async listDaily(@Req() req: StaffRequest, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.expensesService.listDaily(from, to, !!req.staff);
   }
 
   @Get('daily/suggestions')
   @ApiOperation({ summary: 'Recent quick-expense descriptions' })
-  async suggestions() {
-    return this.expensesService.suggestions();
+  async suggestions(@Req() req: StaffRequest) {
+    return this.expensesService.suggestions(!!req.staff);
   }
 
   @Get('daily/all')
   @ApiOperation({ summary: 'Get all daily expenses' })
-  async findAllDailyExpenses() {
-    return this.expensesService.findAllDailyExpenses();
+  async findAllDailyExpenses(@Req() req: StaffRequest) {
+    return this.expensesService.findAllDailyExpenses(!!req.staff);
   }
 
   @Patch('daily/:id')
@@ -123,8 +127,8 @@ export class ExpensesController {
   @Get('daily/:id')
   @ApiOperation({ summary: 'Get daily expense by ID' })
   @ApiParam({ name: 'id', description: 'Daily expense ID' })
-  async findOneDailyExpense(@Param('id') id: string) {
-    return this.expensesService.findOneDailyExpense(id);
+  async findOneDailyExpense(@Req() req: StaffRequest, @Param('id') id: string) {
+    return this.expensesService.findOneDailyExpense(id, !!req.staff);
   }
 
   @Get(':id')

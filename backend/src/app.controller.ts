@@ -1,7 +1,9 @@
+import { Public } from 'common/decorator/access.decorator';
 import { Controller, Get } from '@nestjs/common';
 import { AppService } from './app.service';
 
 @Controller()
+@Public()
 export class AppController {
   constructor(private readonly appService: AppService) {}
 

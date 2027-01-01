@@ -1,5 +1,7 @@
 "use client";
 
+import { CashCounter, cashCounted } from "@/components/admin/CashCounter";
+import { WaitingCounts } from "@/components/admin/CaisseCountReview";
 import { useExpenseCategories } from "@/lib/expense-categories";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -185,51 +187,6 @@ export function MovementDialog({
   );
 }
 
-const DENOMS = [50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1];
-export const cashCounted = (c: Record<number, number>) =>
-  Math.round(DENOMS.reduce((a, d) => a + d * (c[d] ?? 0), 0) * 100) / 100;
-
-/** Count the drawer with bill / coin buttons: tap « 20 » three times = 60 DT. */
-export function CashCounter({ counts, onChange, disabled }: { counts: Record<number, number>; onChange: (c: Record<number, number>) => void; disabled?: boolean }) {
-  const add = (d: number, by: number) => onChange({ ...counts, [d]: Math.max(0, (counts[d] ?? 0) + by) });
-  return (
-    <div className="grid grid-cols-3 gap-2">
-      {DENOMS.map((d) => {
-        const n = counts[d] ?? 0;
-        return (
-          <div key={d} className="relative">
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => add(d, 1)}
-              className={cn(
-                "grid w-full justify-items-center rounded-2xl border-2 px-2 py-2.5 transition-[background-color,border-color,transform] duration-150 active:scale-95 disabled:opacity-60 motion-reduce:transition-none",
-                n ? "border-teal-600 bg-teal-50 dark:bg-teal-950/40" : "border-transparent bg-muted/60 hover:bg-muted",
-              )}
-            >
-              <span className="text-lg font-extrabold tabular-nums">
-                {String(d).replace(".", ",")}
-                {d >= 5 ? <span className="text-xs font-semibold text-muted-foreground"> DT</span> : null}
-              </span>
-              <span className="text-xs font-semibold tabular-nums text-muted-foreground">×{n}</span>
-            </button>
-            {n && !disabled ? (
-              <button
-                type="button"
-                aria-label={`Retirer un ${d}`}
-                onClick={() => add(d, -1)}
-                className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-background text-sm font-bold shadow-sm animate-in zoom-in-50 duration-150 motion-reduce:animate-none"
-              >
-                −
-              </button>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 export function CloseDialog({
   open,
   onOpenChange,
@@ -334,6 +291,7 @@ export function CloseDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-5">
+          <WaitingCounts />
           <div className="space-y-1.5">
             <Label className="text-sm">1. Comptez les espèces dans le tiroir</Label>
             <CashCounter
@@ -629,7 +587,7 @@ export function FinanceCaisseTab({ initialDate }: { initialDate?: string | null 
         id: `e-${e.id}`,
         at: e.createdAt,
         label: e.label,
-        sub: `Dépense · ${EXPENSE_SOURCE_LABEL[e.source]}`,
+        sub: ["Dépense", EXPENSE_SOURCE_LABEL[e.source], e.createdBy?.fullname].filter(Boolean).join(" · "),
         amount: e.amount,
         sign: "−",
         icon: Receipt,

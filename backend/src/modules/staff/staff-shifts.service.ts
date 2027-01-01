@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Role, StaffShift } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from 'database/prisma.service';
-import { CaisseHandoverService } from './caisse-handover.service';
+import { CaisseHandoverService, type Db } from './caisse-handover.service';
 import { ExpensesService } from '../expense/expense.service';
 import { wifiVerdict } from '../mobile/wifi-presence';
 import { PushService } from '../push/push.service';
@@ -16,6 +16,7 @@ import {
   tunisDayStart,
   tunisDbDay,
   tunisWeekMonthStart,
+  withinRest,
 } from './shift-rules';
 
 const PER_PAGE = 20;
@@ -50,7 +51,7 @@ export class StaffShiftsService {
   }
 
   /** End shifts left open past closing time (owner forgot): ended at closing, flagged to check. */
-  private async closeStale(organizationId: string) {
+  async closeStale(organizationId: string) {
     const open = await this.prisma.staffShift.findMany({ where: { organizationId, endedAt: null } });
     if (!open.length) return;
     const facility = await this.prisma.facility.findFirst({
@@ -61,28 +62,38 @@ export class StaffShiftsService {
     const now = new Date();
     for (const s of open) {
       const end = autoEndAt(s.startedAt, facility ?? { closeHour: 25, alwaysOpen: false });
-      if (end && end <= now) await this.finish(s, end, null, true);
+      if (end && end <= now && (await this.finish(s, end, null, { autoEnded: true }))) {
+        await this.handovers.markUncounted(s.userId, organizationId, s.startedAt);
+      }
     }
   }
 
-  private async finish(s: StaffShift, endedAt: Date, endedById: string | null, autoEnded = false) {
-    const m = await this.prisma.organizationMembership.findUnique({
+  /** `again` = the owner corrects the end of a shift already over; else only a running shift ends (null = too late). */
+  private async finish(
+    s: StaffShift,
+    endedAt: Date,
+    endedById: string | null,
+    opts: { autoEnded?: boolean; again?: boolean; db?: Db } = {},
+  ) {
+    const db = opts.db ?? this.prisma;
+    const m = await db.organizationMembership.findUnique({
       where: { userId_organizationId: { userId: s.userId, organizationId: s.organizationId } },
       select: { payMode: true, payRate: true },
     });
     const mode = m?.payMode ?? 'HOUR';
     const rate = m?.payRate ?? 0;
-    return this.prisma.staffShift.update({
-      where: { id: s.id },
+    const { count } = await db.staffShift.updateMany({
+      where: { id: s.id, ...(opts.again ? {} : { endedAt: null }) },
       data: {
         endedAt,
         endedById,
-        autoEnded,
+        autoEnded: !!opts.autoEnded,
         payMode: mode,
         payRate: rate,
         amount: shiftPay(mode, rate, shiftMinutes(s.startedAt, endedAt)),
       },
     });
+    return count ? db.staffShift.findUniqueOrThrow({ where: { id: s.id } }) : null;
   }
 
   /* ───────────── staff side ───────────── */
@@ -115,6 +126,13 @@ export class StaffShiftsService {
         where: { userId, organizationId, startedAt: { gte: tunisDayStart(now) } },
       });
       if (today || !onWifi) return null;
+      // A shift that ended after midnight: the tab still open must not start the next day's shift
+      const previous = await tx.staffShift.findFirst({
+        where: { userId, organizationId, endedAt: { not: null } },
+        orderBy: { endedAt: 'desc' },
+        select: { endedAt: true },
+      });
+      if (withinRest(previous?.endedAt, now)) return null;
       const m = await tx.organizationMembership.findUnique({
         where: { userId_organizationId: { userId, organizationId } },
         select: { freeStart: true, user: { select: { fullname: true } } },
@@ -139,23 +157,81 @@ export class StaffShiftsService {
         )
         .catch(() => undefined);
     }
-    const [hours, caisse] = await Promise.all([
+    const [hours, till] = await Promise.all([
       this.myHours(userId, organizationId),
-      this.handovers.mine(userId, organizationId),
+      this.handovers.state(userId, organizationId),
     ]);
-    return { onWifi, ...hours, caisse };
+    return { onWifi, ...hours, till };
+  }
+
+  /** Worker's count of the drawer (first count, « Prendre la caisse », or after a refusal). */
+  async countStart(userId: string, organizationId: string, amount: number) {
+    await this.closeStale(organizationId);
+    const c = await this.handovers.startCount(userId, organizationId, amount);
+    this.tellOwner(userId, organizationId, c, 'au début');
+    return { ok: true };
+  }
+
+  /**
+   * « Terminer ma journée »: the shift ends now; who has the drawer counts it first. Also the count
+   * of a shift already stopped at closing time, and the recount of a refused one (hours unchanged).
+   */
+  async endMine(userId: string, organizationId: string, amount?: number | null) {
+    await this.closeStale(organizationId);
+    const count = await this.handovers.locked(organizationId, async (db) => {
+      const [shift, h] = await Promise.all([
+        this.handovers.runningShift(db, userId, organizationId),
+        this.handovers.mineOpen(db, userId, organizationId),
+      ]);
+      if (!shift && !h) return this.handovers.recountEnd(db, userId, organizationId, amount as number);
+      const now = new Date();
+      if (h && amount == null) throw new BadRequestException('Compte la caisse pour terminer');
+      const c = h ? await this.handovers.endCount(db, h, amount as number, userId, now) : null;
+      if (shift) await this.finish(shift, now, userId, { db });
+      return c;
+    });
+    this.guard.invalidate(userId);
+    if (count) this.tellOwner(userId, organizationId, count, 'à la fin');
+    return { ok: true };
+  }
+
+  /** To the owners only, never to the other workers' phones. */
+  private tellOwner(userId: string, organizationId: string, c: { id: string; amount: number | null; expected: number | null }, when: string) {
+    void (async () => {
+      const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { fullname: true } });
+      const gap = Math.round(((c.amount ?? 0) - (c.expected ?? 0)) * 100) / 100;
+      await this.push.sendToOrgAdmins(
+        organizationId,
+        {
+          title: `💵 ${u?.fullname || 'Employé'} a compté ${when} : ${c.amount} DT`,
+          body: !gap ? 'Juste · à confirmer' : `${gap < 0 ? 'Manque' : 'En plus'} ${Math.abs(gap)} DT · à confirmer`,
+          tag: `caisse-count-${c.id}`,
+          url: '/equipe',
+        },
+        userId,
+      );
+    })().catch(() => undefined);
   }
 
   private async myHours(userId: string, organizationId: string) {
     const now = new Date();
     const { week: weekStart, month: monthStart } = tunisWeekMonthStart(now);
     const rows = await this.prisma.staffShift.findMany({
-      where: { userId, organizationId, startedAt: { gte: monthStart < weekStart ? monthStart : weekStart } },
+      where: {
+        userId,
+        organizationId,
+        // A shift still running since last month stays in
+        OR: [{ startedAt: { gte: monthStart < weekStart ? monthStart : weekStart } }, { endedAt: null }],
+      },
       orderBy: { startedAt: 'desc' },
     });
     const mins = (s: StaffShift) => shiftMinutes(s.startedAt, s.endedAt ?? now);
     const sum = (from: Date) => rows.filter((s) => s.startedAt >= from).reduce((a, s) => a + mins(s), 0);
-    const today = rows.find((s) => s.startedAt >= tunisDayStart(now));
+    // Past midnight: the running shift, or the one that has just ended
+    const today =
+      rows.find((s) => !s.endedAt) ??
+      rows.find((s) => s.startedAt >= tunisDayStart(now)) ??
+      rows.find((s) => withinRest(s.endedAt, now));
     return {
       today: today
         ? { startedAt: today.startedAt, endedAt: today.endedAt, minutes: mins(today) }
@@ -216,14 +292,19 @@ export class StaffShiftsService {
       },
     });
     const ids = members.map((m) => m.userId);
-    const [todayShifts, unpaid] = await Promise.all([
+    const [todayShifts, unpaid, taken] = await Promise.all([
       this.prisma.staffShift.findMany({
-        where: { organizationId, userId: { in: ids }, startedAt: { gte: tunisDayStart(now) } },
+        // A shift can pass midnight: it stays on the board while it runs
+        where: { organizationId, userId: { in: ids }, OR: [{ startedAt: { gte: tunisDayStart(now) } }, { endedAt: null }] },
         orderBy: { startedAt: 'desc' },
       }),
       this.prisma.staffShift.findMany({
         where: { organizationId, userId: { in: ids }, endedAt: { not: null }, dailyExpenseId: null },
         select: { userId: true, startedAt: true, endedAt: true, amount: true },
+      }),
+      this.prisma.caisseHandover.findMany({
+        where: { organizationId, startedAt: { gte: tunisDayStart(now, -1) } },
+        select: { userId: true, startedAt: true },
       }),
     ]);
     return {
@@ -242,6 +323,12 @@ export class StaffShiftsService {
           override,
           openToday: dayOpen(m.workDays, override, now, m.freeStart),
           caisse: caisse?.userId === m.userId ? caisse : null,
+          /** Working, nobody has the drawer, and not counted yet */
+          notCounted:
+            !!s &&
+            !s.endedAt &&
+            (!caisse || caisse.forgotten) &&
+            !taken.some((h) => h.userId === m.userId && h.startedAt >= s.startedAt),
           shift: s
             ? {
                 id: s.id,
@@ -311,7 +398,8 @@ export class StaffShiftsService {
     if (Number.isNaN(end.getTime())) throw new BadRequestException('Heure de fin invalide');
     if (end > now) end = now;
     if (end <= s.startedAt) throw new BadRequestException('La fin doit être après le début');
-    const done = await this.finish(s, end, actorId);
+    const done = (await this.finish(s, end, actorId, { again: true }))!;
+    await this.handovers.markUncounted(s.userId, organizationId, s.startedAt);
     this.guard.invalidate(s.userId);
     return done;
   }

@@ -40,6 +40,12 @@ export function dayOpen(workDays: number[], override: boolean | null | undefined
   return freeStart || workDays.includes(tunisWeekday(date));
 }
 
+/** After the end of a shift, an open tab does not start another one: 4 h, or 8 h in the night (midnight to 6:00). */
+export function withinRest(endedAt: Date | null | undefined, now: Date) {
+  const hours = wall(now).getUTCHours() < 6 ? 8 : 4;
+  return !!endedAt && now.getTime() - endedAt.getTime() < hours * 3_600_000;
+}
+
 /** Paid minutes: start → end. */
 export function shiftMinutes(startedAt: Date, endedAt: Date) {
   return Math.max(0, Math.floor((endedAt.getTime() - startedAt.getTime()) / 60_000));

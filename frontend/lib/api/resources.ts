@@ -239,6 +239,8 @@ export type DailyExpense = {
   afterCount?: boolean;
   /** Perso : sort de la caisse, hors bénéfice business */
   isPersonal?: boolean;
+  /** Worker who added it during their shift (null = owner) */
+  createdBy?: { fullname: string | null } | null;
   /** In a month overview: the part of the expense that counts in this month */
   share?: number;
   /** In a month overview: the full amount paid */
@@ -2989,7 +2991,11 @@ export type StaffShiftBoardRow = {
     due: number;
     unpaidCafe: number;
     dayClosed: boolean;
+    /** The shift ended without a count */
+    forgotten: boolean;
   } | null;
+  /** Working, nobody has the drawer, not counted yet */
+  notCounted: boolean;
   /** Super admin only */
   payMode?: "HOUR" | "SHIFT";
   payRate?: number;
@@ -3013,22 +3019,122 @@ export type MyShiftHours = {
   today: { startedAt: string; endedAt: string | null; minutes: number } | null;
   weekMinutes: number;
   monthMinutes: number;
-  /** Drawer in my hands: starting amount only */
-  caisse?: { startedAt: string; startAmount: number } | null;
+  /** Undefined while an older API answers (deploy window) */
+  till?: MyTill;
 };
 
-export type CaisseHandoverRow = {
+/** The worker's own count: never what the drawer should hold, nor the gap. */
+export type MyCount = { amount: number; status: CaisseCountStatus; note: string | null; at: string };
+export type MyExpense = {
   id: string;
+  label: string;
+  amount: number;
+  category: string | null;
+  at: string;
+  editable: boolean;
+};
+export type MyTill = {
+  /** Shift running, nobody has the drawer, this shift has not counted it */
+  mustCount: boolean;
+  canTake: boolean;
+  holds: boolean;
+  /** Shift over, drawer not counted back */
+  lateCount: boolean;
+  countToEnd: boolean;
+  /** Another worker has it */
+  holder: string | null;
+  start: MyCount | null;
+  end: MyCount | null;
+  recount: "START" | "END" | null;
+  /** Clients still checked in */
+  stillIn: number;
+  expenses: MyExpense[];
+};
+export type MyExpenseInput = { id?: string; amount: number; label: string; category: string };
+
+export type CaisseCountStatus = "PENDING" | "CONFIRMED" | "REFUSED" | "MISSING";
+
+/** A count the owner has to answer (REFUSED = waiting for the recount). */
+export type CaisseCountPending = {
+  id: string;
+  kind: "START" | "END";
+  status: "PENDING" | "REFUSED";
   fullname: string | null;
+  at: string;
   startedAt: string;
-  endedAt: string;
-  counted: number;
+  endedAt: string | null;
+  amount: number;
+  expected: number;
   gap: number;
+  unpaidCafe: number;
+  note: string | null;
+  /** Forgotten: counted by the next worker */
+  countedBy: string | null;
+  canRecount: boolean;
+  /* End only */
+  startAmount?: number;
+  moneyIn?: number;
+  spent?: number;
+  moved?: number;
+  expenses?: { id: string; label: string; amount: number; by: string | null; at: string }[];
+  dayClosed?: boolean;
+  /** Another worker has the drawer now */
+  holder?: string | null;
+};
+
+export type CaisseCountRow = {
+  id: string;
+  kind: "START" | "END";
+  status: CaisseCountStatus;
+  fullname: string | null;
+  at: string;
+  amount: number | null;
+  gap: number | null;
+  note: string | null;
+  countedBy: string | null;
 };
 
 export const staffShiftsApi = {
   beat() {
     return http.post<MyShiftHours>("/staff-shifts/beat", {});
+  },
+  countStart(amount: number) {
+    return http.post<{ ok: true }>("/staff-shifts/my/count", { amount });
+  },
+  endMine(amount?: number) {
+    return http.post<{ ok: true }>("/staff-shifts/my/end", { amount });
+  },
+  myExpenseCategories() {
+    return http.get<{ key: string; name: string; emoji: string; color: string }[]>("/staff-shifts/my/expense-categories");
+  },
+  addMyExpense(data: MyExpenseInput) {
+    return http.post<{ id: string }>("/staff-shifts/my/expenses", data);
+  },
+  updateMyExpense(id: string, data: MyExpenseInput) {
+    return http.patch<{ id: string }>(`/staff-shifts/my/expenses/${id}`, data);
+  },
+  removeMyExpense(id: string) {
+    return http.delete<{ id: string }>(`/staff-shifts/my/expenses/${id}`);
+  },
+  pendingCounts() {
+    return http.get<CaisseCountPending[]>(withOrgQuery("/staff-shifts/caisse/pending"));
+  },
+  /** `kept` stays in the drawer, the rest goes to the coffre (end count) */
+  confirmCount(id: string, kept?: number) {
+    return http.post<{ toCoffre: number }>(`/staff-shifts/caisse/counts/${id}/confirm`, {
+      organizationId: getAdminOrganizationId(),
+      kept,
+    });
+  },
+  refuseCount(id: string, note: string) {
+    return http.post(`/staff-shifts/caisse/counts/${id}/refuse`, { organizationId: getAdminOrganizationId(), note });
+  },
+  ownCount(id: string, amount: number, kept?: number) {
+    return http.post<{ toCoffre: number }>(`/staff-shifts/caisse/counts/${id}/own`, {
+      organizationId: getAdminOrganizationId(),
+      amount,
+      kept,
+    });
   },
   board() {
     return http.get<{ money: boolean; caisseTaken: boolean; staff: StaffShiftBoardRow[] }>(withOrgQuery("/staff-shifts/board"));
@@ -3073,7 +3179,7 @@ export const staffShiftsApi = {
     );
   },
   caisses(page: number) {
-    return http.get<{ total: number; page: number; perPage: number; data: CaisseHandoverRow[] }>(
+    return http.get<{ total: number; page: number; perPage: number; data: CaisseCountRow[] }>(
       withOrgQuery(`/staff-shifts/caisse?page=${page}`)
     );
   },

@@ -1,3 +1,4 @@
+import { Public } from 'common/decorator/access.decorator';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { PromotionService } from './promotion.service';
 
@@ -29,12 +30,14 @@ export class PromotionController {
 
   /** Member app: live offers for this member (golden card popup). */
   @Get('mobile/promotions')
+  @Public()
   forMember(@Query('orgSlug') orgSlug: string, @Query('memberId') memberId?: string) {
     return this.promotions.forMember(orgSlug, memberId || null);
   }
 
   /** Member app: gift-with-pass vouchers of the open visit. */
   @Get('mobile/promotions/vouchers')
+  @Public()
   vouchers(@Query('memberId') memberId?: string) {
     return memberId ? this.promotions.vouchersForMember(memberId) : [];
   }
@@ -52,6 +55,7 @@ export class PromotionController {
   }
 
   @Post('mobile/promotions/:id/track')
+  @Public()
   track(@Param('id') id: string, @Body() body: { kind?: string }) {
     return this.promotions.track(id, body?.kind === 'click' ? 'click' : 'view');
   }

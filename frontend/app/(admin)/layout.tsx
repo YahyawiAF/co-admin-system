@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useStaffAccess } from "@/lib/staff-access";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { CaisseCountReview } from "@/components/admin/CaisseCountReview";
+import { StaffCaisseProvider } from "@/components/admin/StaffCaisse";
 import { StaffStartReview } from "@/components/admin/StaffStartReview";
 import { SpaceAddressPrompt } from "@/components/admin/SpaceWifiSettings";
 
@@ -41,9 +43,15 @@ export default function AdminLayout({
   if (!isAuthenticated) return null;
 
   return (
+    <StaffCaisseProvider enabled={isStaff}>
     <AdminShell>
       <SpaceAddressPrompt />
-      {isStaff ? null : <StaffStartReview />}
+      {isStaff ? null : (
+        <div className="pointer-events-none fixed inset-x-3 bottom-[calc(118px+env(safe-area-inset-bottom))] z-40 grid gap-2 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-80">
+          <StaffStartReview />
+          <CaisseCountReview />
+        </div>
+      )}
       {blocked ? (
         <div className="mx-auto mt-20 max-w-md text-center text-sm text-muted-foreground">
           {homePath
@@ -54,5 +62,6 @@ export default function AdminLayout({
         children
       )}
     </AdminShell>
+    </StaffCaisseProvider>
   );
 }

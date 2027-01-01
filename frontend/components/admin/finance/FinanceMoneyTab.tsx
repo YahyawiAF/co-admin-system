@@ -3,22 +3,24 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { moneyCheckApi } from "@/lib/api/resources";
 import { CATEGORY_CORNER, DIRECTOR_KEY, directorApi, metricWatch } from "@/lib/api/director";
 import { managerApi, type MoneyIdea } from "@/lib/api/manager";
+import { Fold, plural } from "./finance-ui";
 import { MoneyTab } from "./MoneyTab";
 import { QUESTIONS_KEY, QuestionsTab } from "./MoneyQuestions";
 import { MONEY_CHECK_KEY, MoneyCheckTab } from "./MoneyCheckTab";
 
 /**
- * Finance › Argent: how much to keep, how much can be invested (caisse + coffre + banque
- * − charges − réserve), and the few answers that make the calculation right.
+ * Finance › Disponible: how much can be used (caisse + coffre + banque − charges − réserve).
+ * The questions open one by one; checking a month and the ideas are folded below.
  */
 export function FinanceMoneyTab({ onGoTab }: { onGoTab?: (tab: string) => void } = {}) {
   const qc = useQueryClient();
-  const [view, setView] = useState<"calcul" | "controle" | "questions">("calcul");
+  const [view, setView] = useState<"calcul" | "questions">("calcul");
   const questions = useQuery({ queryKey: QUESTIONS_KEY, queryFn: managerApi.questions });
   const toAsk = questions.data?.toAsk ?? 0;
   // Finished months where money left without a record
@@ -44,50 +46,32 @@ export function FinanceMoneyTab({ onGoTab }: { onGoTab?: (tab: string) => void }
     onError: (e: Error) => toast.error(e.message),
   });
 
+  if (view === "questions") {
+    return (
+      <div className="space-y-4 duration-300 animate-in fade-in-0">
+        <Button variant="ghost" className="-ml-2 gap-1.5" onClick={() => setView("calcul")}>
+          <ArrowLeft className="h-4 w-4" />
+          Argent disponible
+        </Button>
+        <QuestionsTab onShowMoney={() => setView("calcul")} />
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex rounded-xl bg-muted p-1 text-sm max-sm:w-full" role="tablist" aria-label="Argent disponible">
-          {(
-            [
-              ["calcul", "Garder ou investir"],
-              ["controle", "Vérifier le mois"],
-              ["questions", "À répondre"],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={view === k}
-              onClick={() => setView(k)}
-              className={cn(
-                "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 font-semibold leading-tight max-sm:flex-1 sm:px-3.5 transition-[background-color,color,box-shadow] duration-200",
-                view === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {label}
-              {k === "questions" && toAsk ? (
-                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{toAsk}</span>
-              ) : null}
-              {k === "controle" && toCheck ? (
-                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-orange-500 px-1.5 text-xs text-white">{toCheck}</span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-        <Link href="/directeur" className="inline-flex min-h-11 items-center text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300">
+    <div className="space-y-4 duration-300 animate-in fade-in-0">
+      <MoneyTab toAsk={toAsk} onAnswer={() => setView("questions")} onStartTest={(idea) => start.mutate(idea)} onGoTab={onGoTab}>
+        <Fold title="Vérifier le mois" hint={toCheck ? `${plural(toCheck, "mois", "mois")} avec de l’argent sorti sans trace` : "où est passé l’argent, mois par mois"}>
+          <MoneyCheckTab onGoTab={onGoTab} />
+        </Fold>
+      </MoneyTab>
+      <div className="flex flex-wrap gap-x-6">
+        <button type="button" onClick={() => setView("questions")} className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
+          Voir ou changer mes réponses
+        </button>
+        <Link href="/directeur" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
           Que faire de cet argent ? Directeur →
         </Link>
-      </div>
-      <div key={view} className="animate-in fade-in-0 slide-in-from-bottom-1 duration-300 motion-reduce:animate-none">
-        {view === "calcul" ? (
-          <MoneyTab onAnswer={() => setView("questions")} onStartTest={(idea) => start.mutate(idea)} onGoTab={onGoTab} />
-        ) : view === "controle" ? (
-          <MoneyCheckTab onGoTab={onGoTab} />
-        ) : (
-          <QuestionsTab onShowMoney={() => setView("calcul")} />
-        )}
       </div>
     </div>
   );

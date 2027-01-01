@@ -31,6 +31,7 @@ import {
   normalizeSource,
   pickDueBills,
   shareIn,
+  staffCanSee,
   type CategoryDef,
 } from './expense-amount';
 import { addMonths, subMonths } from 'date-fns';
@@ -72,7 +73,7 @@ function spreadInput(v: number | null | undefined) {
   return n;
 }
 
-const withExpense = { expense: true, coffreEntry: { select: { id: true } } } as const;
+const withExpense = { expense: true, coffreEntry: { select: { id: true } }, createdBy: { select: { fullname: true } } } as const;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -242,7 +243,8 @@ export class ExpensesService {
     });
   }
 
-  async createDailyExpense(data: QuickExpenseInput) {
+  /** `by`: a worker's dépense, inside the caller's transaction. Never filled from a request body. */
+  async createDailyExpense(data: QuickExpenseInput, by: { db?: Tx; id?: string; createdById?: string } = {}) {
     let amount = data.amount != null ? Number(data.amount) : null;
     let label = data.label?.trim() || null;
     let kind = data.kind ?? ExpenseType.JOURNALIER;
@@ -258,9 +260,11 @@ export class ExpensesService {
     }
     const source = normalizeSource(data.source ?? (kind === 'MENSUEL' ? 'AUTRE' : 'CAISSE'));
     const cat = await this.categoryFor(data.category, label);
-    const row = await this.prisma.$transaction(async (tx) => {
+    const save = async (tx: Tx) => {
       const de = await tx.dailyExpense.create({
         data: {
+          id: by.id,
+          createdById: by.createdById,
           expenseId: data.expenseId || null,
           date: parseLocalDay(data.date ?? null),
           amount: round2(amount!),
@@ -276,18 +280,19 @@ export class ExpensesService {
       });
       await this.syncCoffre(tx, de);
       return tx.dailyExpense.findUniqueOrThrow({ where: { id: de.id }, include: withExpense });
-    });
+    };
+    const row = by.db ? await save(by.db) : await this.prisma.$transaction(save);
     return this.present(row, await this.categories());
   }
 
-  async updateDailyExpense(id: string, data: QuickExpenseInput) {
+  async updateDailyExpense(id: string, data: QuickExpenseInput, db?: Tx) {
     const current = await this.prisma.dailyExpense.findUnique({ where: { id } });
     if (!current) throw new NotFoundException('Dépense introuvable');
     if (data.amount != null && !(Number(data.amount) > 0)) {
       throw new BadRequestException('Montant invalide');
     }
     const cat = data.category ? await this.categoryFor(data.category, data.label ?? current.label) : null;
-    const row = await this.prisma.$transaction(async (tx) => {
+    const save = async (tx: Tx) => {
       const de = await tx.dailyExpense.update({
         where: { id },
         data: {
@@ -306,7 +311,8 @@ export class ExpensesService {
       });
       await this.syncCoffre(tx, de);
       return tx.dailyExpense.findUniqueOrThrow({ where: { id }, include: withExpense });
-    });
+    };
+    const row = db ? await save(db) : await this.prisma.$transaction(save);
     return this.present(row, await this.categories());
   }
 
@@ -316,24 +322,26 @@ export class ExpensesService {
     });
   }
 
-  async findOneDailyExpense(id: string) {
+  /** `staffOnly`: only what a STAFF account may see (staffCanSee). */
+  async findOneDailyExpense(id: string, staffOnly = false) {
     const row = await this.prisma.dailyExpense.findUnique({
       where: { id },
       include: withExpense,
     });
-    return row ? this.present(row, await this.categories()) : null;
+    const cats = await this.categories();
+    return row && (!staffOnly || staffCanSee(row, cats)) ? this.present(row, cats) : null;
   }
 
-  async findAllDailyExpenses() {
+  async findAllDailyExpenses(staffOnly = false) {
     const rows = await this.prisma.dailyExpense.findMany({
       include: withExpense,
       orderBy: { createdAt: 'desc' },
     });
     const cats = await this.categories();
-    return rows.map((r) => this.present(r, cats));
+    return rows.filter((r) => !staffOnly || staffCanSee(r, cats)).map((r) => this.present(r, cats));
   }
 
-  async listDaily(from?: string, to?: string) {
+  async listDaily(from?: string, to?: string, staffOnly = false) {
     const start = startOfDay(parseLocalDay(from ?? null));
     const end = endOfDay(parseLocalDay(to ?? from ?? null));
     const rows = await this.prisma.dailyExpense.findMany({
@@ -342,7 +350,7 @@ export class ExpensesService {
       orderBy: { createdAt: 'desc' },
     });
     const cats = await this.categories();
-    return rows.map((r) => this.present(r, cats));
+    return rows.filter((r) => !staffOnly || staffCanSee(r, cats)).map((r) => this.present(r, cats));
   }
 
   /** Daily purchases per day over the last `days` complete days (for the end-of-month estimate). */
@@ -357,8 +365,8 @@ export class ExpensesService {
   }
 
   /** What was bought lately, most frequent first: « Récents » and each category's items (nothing is saved as a template). */
-  async suggestions() {
-    const [rows, cats] = await Promise.all([
+  async suggestions(staffOnly = false) {
+    const [all, cats] = await Promise.all([
       this.prisma.dailyExpense.findMany({
         where: { expenseId: null, date: { gte: subDays(new Date(), 90) } },
         include: { expense: true },
@@ -367,6 +375,7 @@ export class ExpensesService {
       }),
       this.categories(),
     ]);
+    const rows = staffOnly ? all.filter((r) => staffCanSee(r, cats)) : all;
     const byLabel = new Map<string, { label: string; lastAmount: number; lastSource: string; category: string | null; count: number; lastAt: Date }>();
     for (const r of rows) {
       const label = expenseLabel(r);

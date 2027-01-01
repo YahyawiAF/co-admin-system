@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -73,7 +74,7 @@ const FIT: Record<MoneyIdea["fit"], { label: string; cls: string }> = {
   OVER_BUDGET: { label: "au-dessus du budget", cls: "bg-amber-100 text-amber-800" },
 };
 
-export function MoneyTab({ onAnswer, onStartTest, onGoTab }: { onAnswer: () => void; onStartTest: (idea: MoneyIdea) => void; onGoTab?: (tab: string) => void }) {
+export function MoneyTab({ toAsk, onAnswer, onStartTest, onGoTab, children }: { toAsk: number; onAnswer: () => void; onStartTest: (idea: MoneyIdea) => void; onGoTab?: (tab: string) => void; children?: ReactNode }) {
   const qc = useQueryClient();
   const data = useQuery({ queryKey: MONEY_KEY, queryFn: managerApi.money });
 
@@ -102,8 +103,9 @@ export function MoneyTab({ onAnswer, onStartTest, onGoTab }: { onAnswer: () => v
   const { plan } = view;
 
   return (
-    <div className="advisor-in flex flex-col gap-5">
-      <ArgentPanel plan={plan} onGoTab={onGoTab} />
+    <div className="advisor-in flex flex-col gap-4">
+      <ArgentPanel plan={plan} toAsk={toAsk} onAsk={onAnswer} onGoTab={onGoTab} />
+      {children}
     <Fold title="Idées et mois passés" hint="où investir, ce qui est rentré par mois, ce qu’on vous doit">
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-4">

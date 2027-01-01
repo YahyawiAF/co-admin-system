@@ -108,7 +108,13 @@ const SHARED_READS: RegExp[] = [
 ];
 
 /** Always reachable by a logged-in staff member. */
-const ALWAYS: RegExp[] = [/^\/auth\//, /^\/staff\/me$/, /^\/admin\/push\//, /^\/staff-shifts\/beat$/, /^\/organizations\/space-wifi\/beat$/];
+const ALWAYS: RegExp[] = [/^\/auth\//, /^\/staff\/me$/, /^\/admin\/push\//, /^\/staff-shifts\/beat$/, /^\/staff-shifts\/my\/(count|end|expense-categories)$/, /^\/organizations\/space-wifi\/beat$/];
+
+/**
+ * Dépenses from the drawer: the service checks the running shift, the drawer and the author.
+ * A module is set so every change goes to the audit log; the general expense routes stay closed.
+ */
+const MY_EXPENSES = new RegExp(`^/staff-shifts/my/expenses(/${UUID})?$`);
 
 export function methodToAction(method: string): StaffAction {
   const m = method.toUpperCase();
@@ -135,6 +141,7 @@ export function authorize(
 ): AccessDecision {
   if (method.toUpperCase() === 'OPTIONS') return { allowed: true };
   if (ALWAYS.some((r) => r.test(path))) return { allowed: true };
+  if (MY_EXPENSES.test(path)) return { allowed: true, module: 'journal', deleteMode: 'delete' };
 
   const action = methodToAction(method);
   const upper = method.toUpperCase();

@@ -103,6 +103,7 @@ import { SecondVisitGift } from "@/components/admin/SecondVisitGift";
 import { JournalDeskTasks } from "@/components/admin/JournalDeskTasks";
 import { JournalRelances } from "@/components/admin/JournalRelances";
 import { JournalCommandesRail } from "@/components/admin/JournalCommandesRail";
+import { StaffExpenseButton } from "@/components/admin/StaffCaisse";
 import { JournalExpenseCard } from "@/components/admin/JournalExpenseCard";
 import { JournalCaisseCard } from "@/components/admin/JournalCaisseCard";
 import { JournalDayStrip } from "@/components/admin/JournalDayStrip";
@@ -224,7 +225,7 @@ function firstArrivalMs(row: JournalListRow): number {
 }
 
 export default function JournalClient() {
-  const { can } = useStaffAccess();
+  const { can, isStaff } = useStaffAccess();
   const canDelete = can("journal", "delete");
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -433,6 +434,8 @@ export default function JournalClient() {
   const selectedDayKey = format(selectedDate, "yyyy-MM-dd");
   const { data: dayExpenses = [] } = useQuery({
     queryKey: ["expenses-day", selectedDayKey],
+    // Workers only see their own dépenses (StaffExpenseButton)
+    enabled: !isStaff,
     queryFn: () => dailyExpensesApi.list(selectedDayKey),
   });
   const dayExpensesTotal = dayExpenses.reduce((a, e) => a + e.amount, 0);
@@ -2408,7 +2411,11 @@ export default function JournalClient() {
           />
         </div>
         <div className={cn("min-w-0", tabCls("caisse"))}>
-          <JournalExpenseCard date={selectedDayKey} total={dayExpensesTotal} onOpen={openExpenses} />
+          {isStaff ? (
+            <StaffExpenseButton />
+          ) : (
+            <JournalExpenseCard date={selectedDayKey} total={dayExpensesTotal} onOpen={openExpenses} />
+          )}
         </div>
         <div className={cn("min-w-0", tabCls("caisse"))}>
           <JournalCaisseCard
