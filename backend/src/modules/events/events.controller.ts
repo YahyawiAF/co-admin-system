@@ -1,3 +1,4 @@
+import { Public } from 'common/decorator/access.decorator';
 import {
   Body,
   Controller,
@@ -77,6 +78,7 @@ export class EventsAdminReadController {
 
 /** Tracked share links (Story, WhatsApp…): public, counts each open. */
 @Controller('mobile/links')
+@Public()
 @ApiTags('mobile-events')
 export class MobileLinksController {
   constructor(private readonly eventsService: SpaceEventsService) {}
@@ -88,6 +90,7 @@ export class MobileLinksController {
 }
 
 @Controller('mobile/events')
+@Public()
 @ApiTags('mobile-events')
 export class MobileEventsController {
   constructor(private readonly eventsService: SpaceEventsService) {}

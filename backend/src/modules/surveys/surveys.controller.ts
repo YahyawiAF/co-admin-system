@@ -1,3 +1,4 @@
+import { Public } from 'common/decorator/access.decorator';
 import {
   Body,
   Controller,
@@ -232,6 +233,7 @@ function clientIp(req: Request): string {
 
 /** Public survey: no login, published surveys only, never returns answers. */
 @Controller('mobile/surveys')
+@Public()
 @ApiTags('mobile-surveys')
 export class SurveysPublicController {
   constructor(private readonly surveys: SurveysPublicService) {}

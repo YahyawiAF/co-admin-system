@@ -1,3 +1,4 @@
+import { Public } from 'common/decorator/access.decorator';
 import {
   Body,
   Controller,
@@ -21,6 +22,7 @@ import { JwtAuthGuard } from 'common/guards/accessToken.guard';
 import { Role } from '@prisma/client';
 
 @Controller('auth')
+@Public()
 @ApiTags('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}

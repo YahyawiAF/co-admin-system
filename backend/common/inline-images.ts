@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { mergeMap } from 'rxjs';
+import { Public } from './decorator/access.decorator';
 
 /**
  * Photos live in the DB as data: URLs (a member avatar ≈ 125 KB). Lists re-sent every photo on every
@@ -103,6 +104,7 @@ export function unlinkImagesMiddleware(req: Request, res: Response, next: NextFu
 }
 
 @Controller('img')
+@Public()
 export class InlineImagesController {
   @Get(':file')
   async serve(@Param('file') file: string, @Res() res: Response) {

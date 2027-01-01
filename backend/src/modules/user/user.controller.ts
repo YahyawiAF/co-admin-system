@@ -1,7 +1,9 @@
 // src/users/users.controller.ts
 
+import { AnyLogin } from 'common/decorator/access.decorator';
 import {
   Controller,
+  ForbiddenException,
   Get,
   Post,
   Body,
@@ -32,6 +34,16 @@ import { PaginatedResult } from 'prisma-pagination';
 import { LoginDto } from '../auth/dto/login.dto';
 import { AuthEntity } from '../auth/entity/auth.entity';
 import { ChangePasswordDto } from './dtos/change-password.dto';
+
+type AuthedRequest = { user?: { userId?: string; role?: Role } };
+
+/** An account reads and edits itself; only an admin touches the others. */
+export function assertSelfOrAdmin(req: AuthedRequest, id: string): 'self' | 'admin' {
+  if (req.user?.role === Role.ADMIN) return 'admin';
+  if (req.user?.userId && req.user.userId === id) return 'self';
+  throw new ForbiddenException('Accès refusé');
+}
+
 @Controller('users')
 @ApiTags('users')
 export class UsersController {
@@ -81,13 +93,16 @@ export class UsersController {
   }
 
   @Get(':id')
+  @AnyLogin()
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOkResponse({ type: UserEntity })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
+  async findOne(@Req() req: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    assertSelfOrAdmin(req, id);
     return new UserEntity(await this.usersService.findOne(id));
   }
   @Patch('change-password')
+  @AnyLogin()
   @UseGuards(JwtAuthGuard)
   @Roles([Role.ADMIN, Role.USER])
   @ApiBearerAuth()
@@ -105,20 +120,26 @@ export class UsersController {
     return new UserEntity(updatedUser);
   }
   @Patch(':id')
+  @AnyLogin()
   @Roles([Role.ADMIN, Role.USER])
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiCreatedResponse({ type: UserEntity })
   async update(
+    @Req() req: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateUserDto: UpdateUserDto,
   ) {
+    if (assertSelfOrAdmin(req, id) === 'self') {
+      delete updateUserDto.role;
+      delete updateUserDto.refreshToken;
+    }
     return new UserEntity(await this.usersService.update(id, updateUserDto));
   }
 
   @Delete(':id')
   @Roles([Role.ADMIN])
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiOkResponse({ type: UserEntity })
   async remove(@Param('id', ParseUUIDPipe) id: string) {
