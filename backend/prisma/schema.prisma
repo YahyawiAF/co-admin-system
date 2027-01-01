@@ -54,6 +54,8 @@ model Member {
   phone                    String?             @db.VarChar(32)
   passwordHash             String?
   pinHash                  String?
+  /// Goes up when the PIN changes: visitor tokens made before stop working
+  sessionVersion           Int                 @default(0)
   visitorNumber            Int?
   /// Public name tag (4 hex characters, at least one letter): fixed for life, never a password
   ref                      String              @default(dbgenerated("gen_member_ref()")) @db.VarChar(4)

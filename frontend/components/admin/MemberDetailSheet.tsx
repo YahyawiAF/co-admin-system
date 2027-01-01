@@ -94,7 +94,7 @@ function MemberAdminPin({
   }, [memberId, initialHasPin]);
 
   const save = useMutation({
-    mutationFn: () => mobileApi.setPin({ memberId, pin }),
+    mutationFn: () => mobileApi.adminSetPin(memberId, pin),
     onSuccess: () => {
       setHasPin(true);
       setPin("");

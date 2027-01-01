@@ -1,3 +1,5 @@
+import { visitorAuthHeader } from "@/lib/visitorCache";
+
 const STORAGE_KEY = "visitor-notify-enabled";
 const WARNED_KEY = "visitor-session-warned";
 
@@ -209,7 +211,7 @@ async function subscribePush(memberId: string): Promise<boolean> {
   try {
     const res = await fetch(`${api}/mobile/push/subscribe`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...visitorAuthHeader() },
       body: JSON.stringify({
         memberId,
         endpoint: json.endpoint,

@@ -1,4 +1,6 @@
 // Centralized HTTP client with automatic token refresh
+import { visitorAuthHeader } from "@/lib/visitorCache";
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
 let globalTokenRefreshCallback:
@@ -96,6 +98,7 @@ export async function httpClient<T = unknown>(
       ...fetchOptions,
       headers: {
         "Content-Type": "application/json",
+        ...visitorAuthHeader(),
         ...(fetchOptions.headers as Record<string, string>),
       },
     });
@@ -133,6 +136,7 @@ export async function httpClient<T = unknown>(
     ...(fetchOptions.headers as Record<string, string>),
   };
   if (currentToken) headers.Authorization = `Bearer ${currentToken}`;
+  else Object.assign(headers, visitorAuthHeader());
 
   let response = await fetch(fullUrl, {
     ...fetchOptions,

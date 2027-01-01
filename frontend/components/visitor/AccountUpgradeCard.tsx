@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { mobileApi } from "@/lib/api/resources";
+import { useOrg } from "@/lib/org";
+import { renewVisitorToken } from "@/lib/visitor-remember";
 import { useVisitorSession } from "@/lib/visitor-session";
 import { useMobileStatus } from "@/lib/hooks/use-mobile-status";
 import { isStandalonePwa } from "@/lib/visitor-notify";
@@ -31,6 +33,7 @@ export function AccountUpgradeCard({
   className,
 }: Props) {
   const queryClient = useQueryClient();
+  const { slug } = useOrg();
   const { memberId, confirm } = useVisitorSession();
   const { data: status, refetch } = useMobileStatus();
   const [isPwa, setIsPwa] = useState(false);
@@ -42,10 +45,11 @@ export function AccountUpgradeCard({
   }, []);
 
   const member = status?.member;
-  if (!memberId || member?.hasPin) return null;
-
   const save = useMutation({
-    mutationFn: () => mobileApi.setPin({ memberId, pin }),
+    mutationFn: async () => {
+      await renewVisitorToken(slug);
+      return mobileApi.setPin({ memberId: memberId!, pin });
+    },
     onSuccess: (res) => {
       confirm(res.member, res.accessToken);
       toast.success("Compte créé — PIN enregistré");
@@ -54,6 +58,8 @@ export function AccountUpgradeCard({
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  if (!memberId || member?.hasPin) return null;
 
   const pinOk = /^\d{4}$/.test(pin) && pin === pin2;
 
