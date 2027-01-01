@@ -1,3 +1,4 @@
+import { Public } from 'common/decorator/access.decorator';
 import {
   Body,
   Controller,
@@ -22,18 +23,21 @@ export class OrganizationsController {
   constructor(private readonly organizationsService: OrganizationsService) {}
 
   @Get()
+  @Public()
   list() {
     return this.organizationsService.list();
   }
 
   /** Public: used by the web app on every admin page (device token from the cookie) */
   @Get('admin-gate/check')
+  @Public()
   checkAdminGate(@Query('device') device?: string) {
     return this.organizationsService.checkAdminGate(device);
   }
 
   /** Public: the code from /<code>/admin */
   @Get('admin-gate/verify')
+  @Public()
   verifyAdminGate(@Query('key') key?: string) {
     return this.organizationsService.verifyAdminGateKey(key);
   }
@@ -169,6 +173,7 @@ export class OrganizationsController {
   }
 
   @Get(':slug')
+  @Public()
   findBySlug(@Param('slug') slug: string) {
     return this.organizationsService.findBySlug(slug);
   }
