@@ -412,12 +412,16 @@ export class MobileController {
   }
 
   @Patch('session/:id/fix-tariff')
+  @Public()
   fixSessionTariff(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: FixSessionTariffDto,
+    @Req() req: { user?: { userId?: string } },
   ) {
+    // Member app has no admin login. Admin powers only when reception is signed in:
+    // a body flag alone must not skip the member checks.
     return this.mobileService.fixSessionTariff(id, dto.priceId, {
-      byAdmin: !!dto.byAdmin,
+      byAdmin: !!dto.byAdmin && !!req.user?.userId,
       memberId: dto.memberId,
       bundleIds: dto.bundleIds,
     });

@@ -61,6 +61,7 @@ GET /mobile/resume
 POST /mobile/session/start
 POST /mobile/session/scan-in
 POST /mobile/session/start-auto
+PATCH /mobile/session/:id/fix-tariff
 GET /mobile/pricing-context
 POST /mobile/session/claim-seat
 PATCH /mobile/session/:id/checkout
